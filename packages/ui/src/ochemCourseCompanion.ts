@@ -107,8 +107,8 @@ const REACTION_PRIORITIES: Partial<Record<FunctionalGroupId, OchemReactionPriori
   ester: {
     id: 'acyl-substitution',
     label: 'Nucleophilic acyl substitution',
-    why: 'Esters react through addition to the carbonyl followed by leaving-group re-formation.',
-    typicalMove: 'Track the alkoxy group as the leaving path in hydrolysis, transesterification, or aminolysis.',
+    why: 'A nucleophile adds to the carbonyl carbon. The tetrahedral intermediate collapses as the C=O bond reforms and the leaving group departs.',
+    typicalMove: 'Trace the bond between the acyl carbon and the single-bonded oxygen during hydrolysis, transesterification, or aminolysis.',
   },
   anhydride: {
     id: 'activated-acyl-transfer',
@@ -132,7 +132,7 @@ const REACTION_PRIORITIES: Partial<Record<FunctionalGroupId, OchemReactionPriori
     id: 'strained-ring-opening',
     label: 'Strained ring opening',
     why: 'Ring strain makes epoxides much more reactive than ordinary ethers.',
-    typicalMove: 'Use acidic/basic conditions to choose the attacked carbon and anti opening pattern.',
+    typicalMove: 'Check whether the two ring carbons are equivalent. If they differ, consider how acidic or basic conditions affect the site of attack.',
   },
   nitrile: {
     id: 'nitrile-transformations',
@@ -195,11 +195,11 @@ const SPECTROSCOPY_CHECKS: Partial<Record<FunctionalGroupId, OchemSpectroscopyCh
   },
   aldehyde: {
     signal: 'NMR / aldehyde H',
-    reason: 'Aldehyde protons are strongly downfield and pair with a carbonyl signal.',
+    reason: 'The hydrogen bonded to the aldehyde carbonyl carbon usually gives a signal near 9–10 ppm in ¹H NMR.',
   },
   ketone: {
-    signal: 'IR / ketone C=O',
-    reason: 'A strong carbonyl stretch plus missing aldehyde O-H/N-H clues helps identify ketones.',
+    signal: 'IR and ¹H NMR / ketone',
+    reason: 'Look for a strong C=O stretch. A ketone has two carbon substituents on its carbonyl carbon, so it lacks the aldehydic proton signal in ¹H NMR.',
   },
   'carboxylic-acid': {
     signal: 'IR / broad acid O-H',
@@ -207,7 +207,7 @@ const SPECTROSCOPY_CHECKS: Partial<Record<FunctionalGroupId, OchemSpectroscopyCh
   },
   ester: {
     signal: 'IR / ester C=O',
-    reason: 'Esters show a strong carbonyl stretch and C-O bands without the broad acid O-H.',
+    reason: 'An ester gives a strong C=O stretch and C-O bands. A separate carboxylic acid group in the same molecule can add a broad O-H band.',
   },
   anhydride: {
     signal: 'IR / two anhydride C=O bands',
@@ -329,13 +329,13 @@ function buildReasoningSteps(
       label: 'Choose the first move',
       prompt: flags.hasAcidAndEster
         ? 'Acid-base first, then decide whether the ester is doing nucleophilic acyl substitution.'
-        : 'Pick acid-base, substitution, elimination, addition, or resonance before drawing arrows.',
+        : 'Consider how resonance affects reactive sites where electrons are delocalized. Decide whether to start with proton transfer, substitution, elimination, or addition.',
     },
     {
       label: 'Check the product',
       prompt: flags.hasArene
         ? 'Preserve aromaticity unless the reaction explicitly pays the cost to break it.'
-        : 'Conserve atoms, charge, stereochemistry, and the strongest resonance pattern.',
+        : 'Balance atoms and charge. Check how the mechanism affects stereochemistry at each reacting center.',
     },
   ];
 
