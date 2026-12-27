@@ -404,22 +404,58 @@ describe('lupi Cloudflare MCP worker', () => {
     expect(await res.text()).toBe('cdef');
   });
 
-  it.each(externalAssetPaths)('routes the shared external-asset allowlist through R2: %s', async (assetPath) => {
-    let requestedKey = '';
+  it.each(externalAssetPaths)('streams a full gallery asset with one R2 read: %s', async (assetPath) => {
+    const metadata = {
+      size: 2,
+      writeHttpMetadata: (headers: Headers) => headers.set('content-type', 'application/x-trajectory'),
+    };
+    const body = new Response('xy').body;
+    const head = vi.fn(async () => metadata);
+    const get = vi.fn(async () => ({ ...metadata, body }));
     const res = await handleRequest(req(`/${assetPath}`), {
-      ASSETS: {
-        head: async (key) => {
-          requestedKey = key;
-          return { size: 2, httpMetadata: { contentType: 'application/octet-stream' } };
-        },
-        get: async () => ({ size: 2, arrayBuffer: async () => new Uint8Array([1, 2]).buffer }),
-        put: async () => undefined,
-      },
+      ASSETS: { head, get, put: async () => undefined },
     });
 
+    expect(head).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith(assetPath);
     expect(res.status).toBe(200);
-    expect(requestedKey).toBe(assetPath);
     expect(res.headers.get('x-lupi-asset-source')).toBe('r2');
+    expect(res.headers.get('content-length')).toBe('2');
+    expect(res.headers.get('content-type')).toBe('application/x-trajectory');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(res.body).toBe(body);
+    expect(await res.text()).toBe('xy');
+  });
+
+  it('keeps gallery HEAD and unsatisfiable range requests metadata-only', async () => {
+    const head = vi.fn(async () => ({ size: 10 }));
+    const get = vi.fn(async () => null);
+    const env = { ASSETS: { head, get, put: async () => undefined } };
+    const path = `/${externalAssetPaths[0]}`;
+    const info = await handleRequest(req(path, { method: 'HEAD' }), env);
+    expect(info.status).toBe(200);
+    expect(info.headers.get('content-length')).toBe('10');
+    expect(info.body).toBeNull();
+    const invalid = await handleRequest(req(path, { headers: { range: 'bytes=10-' } }), env);
+    expect(invalid.status).toBe(416);
+    expect(invalid.headers.get('content-range')).toBe('bytes */10');
+    expect(head).toHaveBeenCalledTimes(2);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the external proxy when a full gallery asset is missing from R2', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('fallback')));
+    const head = vi.fn(async () => null);
+    const get = vi.fn(async () => null);
+    const res = await handleRequest(req(`/${externalAssetPaths[0]}`), {
+      ASSETS: { head, get, put: async () => undefined },
+      LUPI_LARGE_ASSET_BASE_URL: 'https://assets.lupi.live',
+    });
+    expect(head).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(res.headers.get('x-lupi-asset-source')).toBe('external-proxy');
+    expect(await res.text()).toBe('fallback');
   });
 
   it('rejects unsafe, empty, and duplicate external-asset configuration', () => {
