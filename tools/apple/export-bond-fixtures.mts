@@ -48,7 +48,7 @@ const GALLERY_FILES = [
   'c60_buckyball.xyz',
   'popular/water.xyz',
   'popular/benzene.xyz',
-  // Both atoms at the origin: the clash floor and d² = 0 path.
+  // Equilibrium separation of an isolated gas-phase NaCl pair.
   'popular/sodium_chloride.xyz',
   'popular/ethanol.xyz',
   'popular/glucose.xyz',
@@ -588,6 +588,7 @@ export function buildFixtures(): Record<string, unknown> {
     fromAtoms('diborane', diborane()),
     fromAtoms('ferrocene', ferrocene(), [0.45, 0.2, 1.2]),
     fromAtoms('sodium-hexaaqua', [['Na', 0, 0, 0], ...AXES.flatMap((d) => water(scale(d, 2.42)))]),
+    fromAtoms('coincident-ions', [['Cl', 0, 0, 0], ['Na', 0, 0, 0]]),
     fromAtoms('clash-0.35', [['C', 0, 0, 0], ['H', 0.35, 0, 0]]),
     fromAtoms('water', [['O', 0, 0, 0.1173], ['H', 0, 0.7572, -0.4692], ['H', 0, -0.7572, -0.4692]]),
     fromAtoms('methane', [at('C', [0, 0, 0]), ...TETRAHEDRAL.map((d) => at('H', scale(d, 1.09)))]),

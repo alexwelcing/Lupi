@@ -1,4 +1,4 @@
 2
-sodium chloride | source=rdkit-embed cid=5234
-Cl 0.0000 0.0000 0.0000
-Na 0.0000 0.0000 0.0000
+NaCl | isolated gas-phase pair | NIST Chemistry WebBook C7647145, X 1 Sigma+, re=2.360795 angstrom
+Cl -1.1803975 0.0 0.0
+Na 1.1803975 0.0 0.0
