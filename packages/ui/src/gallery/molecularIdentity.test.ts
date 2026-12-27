@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -7,6 +8,7 @@ import { parseXyzText } from '@atlas/parsers';
 import { GALLERY_NOMENCLATURE } from '../galleryNomenclature';
 import { FUNCTIONAL_GROUPS } from '../organicFunctionalGroups';
 import { EXAMPLES } from './catalog';
+import previews from './previews.json';
 
 const read = (file: string) => readFileSync(resolve('../../apps/web/public', file), 'utf8');
 function model(id: string) {
@@ -17,6 +19,16 @@ function model(id: string) {
 }
 
 describe('gallery molecular identity', () => {
+  it('keeps every gallery preview tied to the current title and coordinates', () => {
+    for (const id of previews.ids) {
+      const entry = EXAMPLES.find((example) => example.id === id)!;
+      const svg = read(`learn/${id}.svg`);
+      const source = read(entry.file).replace(/\r\n/g, '\n');
+      expect(svg, id).toContain(`<title>${entry.title.replace(/[<>&]/g, '')}</title>`);
+      expect(svg, id).toContain(createHash('sha256').update(source).digest('hex'));
+    }
+  });
+
   // A matching atom count alone cannot distinguish one compound from another.
   it.each(Object.keys(GALLERY_NOMENCLATURE))('%s matches its formula and has distinct atom positions', (id) => {
     const { types, positions } = model(id);
