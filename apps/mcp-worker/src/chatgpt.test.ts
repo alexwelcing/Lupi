@@ -412,6 +412,62 @@ describe('ChatGPT MCP Streamable HTTP integration', () => {
   });
 });
 
+describe('OMol25 opens through the default science routes', () => {
+  const water = {
+    row_idx: 7,
+    row: {
+      configuration_id: 'config-7', property_id: 'property-7', chemical_formula_hill: 'H2O',
+      atomic_numbers: '[8,1,1]', positions: [[0, 0, 0], [0.75, 0, 0], [-0.25, 0.7, 0]],
+    },
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('reads the source row once for metadata and coordinates, then reuses the pinned structure', async () => {
+    const upstream = vi.fn<typeof fetch>(async () => jsonResponse({ rows: [water] }));
+    vi.stubGlobal('fetch', upstream);
+    const service = new OmolService();
+    const { molecule, structureRef } = await service.load('neutral-train', 7);
+    expect(molecule).toMatchObject({
+      configurationId: 'config-7', propertyId: 'property-7', formula: 'H2O',
+      atoms: { elements: [8, 1, 1], positions: [0, 0, 0, 0.75, 0, 0, -0.25, 0.7, 0] },
+    });
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(requestUrl(upstream.mock.calls[0][0]).searchParams.get('length')).toBe('1');
+    upstream.mockClear();
+    expect((await service.fromRef(structureRef)).cacheHit).toBe(true);
+    expect(upstream).not.toHaveBeenCalled();
+
+    upstream.mockImplementation(async () => jsonResponse({ rows: [{ ...water, row: { ...water.row, configuration_id: 'changed' } }] }));
+    await expect(new OmolService().fromRef(structureRef)).rejects.toThrow(/source row changed/);
+  });
+
+  it('still checks the XYZ cache before converting a row', async () => {
+    const match = vi.fn(async () => new Response('3\nOMol25 neutral-train row=7 | bonds=not-provided\nO 0 0 0\nH 1 0 0\nH 0 1 0\n'));
+    const put = vi.fn();
+    vi.stubGlobal('caches', { default: { match, put } });
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ rows: [water] })));
+    const { molecule } = await new OmolService().load('neutral-train', 7);
+    expect(molecule.atoms.positions).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(match).toHaveBeenCalledTimes(1);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('rejects warming or invalid coordinates and fetches a fresh row on retry', async () => {
+    const upstream = vi.fn<typeof fetch>(async () => jsonResponse({ rows: [water] }))
+      .mockResolvedValueOnce(jsonResponse({ error: 'index is loading' }, 503))
+      .mockResolvedValueOnce(jsonResponse({ rows: [{ ...water, truncated_cells: ['positions'] }] }))
+      .mockResolvedValueOnce(jsonResponse({ rows: [{ ...water, row: { ...water.row, positions: [] } }] }));
+    vi.stubGlobal('fetch', upstream);
+    const service = new OmolService();
+    await expect(service.load('neutral-train', 7)).rejects.toThrow(/warming/);
+    await expect(service.load('neutral-train', 7)).rejects.toThrow(/truncated/);
+    await expect(service.load('neutral-train', 7)).rejects.toThrow(/inconsistent coordinate/);
+    await expect(service.load('neutral-train', 7)).resolves.toMatchObject({ cacheHit: false });
+    expect(upstream).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe('pinned PubChem identity and cache behavior through MCP', () => {
   it('bypasses cached data on refresh and preserves the earlier pinned snapshot', async () => {
     const { client, upstream } = await connected();

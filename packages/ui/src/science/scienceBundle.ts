@@ -1,6 +1,6 @@
 /** Canonical Z1 visualization-bundle registry and viewer adapter boundary. */
 import type { Trajectory } from '@atlas/core/types';
-import { EXAMPLES } from '../gallery/catalog';
+import { DEFAULT_Z1_SCIENCE_PATH_INDEX } from '../gallery/catalog';
 import { adaptVisualizationBundle, verifyVisualizationBundle } from './adaptVisualizationBundle';
 import {
   canonicalBundleForManifestSha256,
@@ -14,7 +14,11 @@ export interface ScienceViewerBundle {
   path: SciencePathData;
 }
 
-export const DEFAULT_Z1_SCIENCE_PATH_INDEX = 16;
+export {
+  DEFAULT_Z1_SCIENCE_PATH_INDEX,
+  scienceGalleryIdForPathIndex,
+  sciencePathIndexForGalleryId,
+} from '../gallery/catalog';
 
 type CampaignManifestFields = {
   campaign_id: string;
@@ -121,12 +125,4 @@ export async function verifiedScienceBundleForManifestSha256(
     console.error('[science-panel] canonical bundle verification failed — failing closed:', error);
     return null;
   }
-}
-
-export function scienceGalleryIdForPathIndex(pathIndex: number): string | null {
-  return EXAMPLES.find((example) => example.sciencePathIndex === pathIndex)?.id ?? null;
-}
-
-export function sciencePathIndexForGalleryId(id: string): number | null {
-  return EXAMPLES.find((example) => example.id === id)?.sciencePathIndex ?? null;
 }
