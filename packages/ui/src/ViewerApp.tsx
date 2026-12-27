@@ -42,7 +42,7 @@ import { openPubChemMolecule, parseMoleculeParam, pubchemSourceUrl } from './mol
 import {
   DEFAULT_Z1_SCIENCE_PATH_INDEX,
   scienceGalleryIdForPathIndex,
-} from './science/scienceBundle';
+} from './gallery/catalog';
 import { getBackdropRadiusLimit, useViewerSceneModel } from './viewer/useViewerSceneModel';
 import { ViewerCanvas, budgetAtomCount } from './viewer/ViewerCanvas';
 import { selectViewerFrames } from './viewer/artifactFrameSelection';
