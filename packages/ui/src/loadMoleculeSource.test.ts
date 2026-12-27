@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockFrame, createMockTrajectory } from '@atlas/core/test-utils';
+import { StreamingLoader } from '@atlas/parsers/StreamingLoader';
+import { clearStreamingFrameCoordinator } from './streamingFrameCoordinator';
+import { ViewerLoadSupersededError } from './viewer/loadGuard';
 import { getStoreState, resetStore } from './test-utils';
 import { markOpenEntry, takeOpenEntry } from './analytics/openEntry';
 import {
@@ -46,6 +49,11 @@ vi.mock('@atlas/parsers/StreamingLoader', () => ({
 
 describe('loadMoleculeSource strict remote mode', () => {
   const fetchMock = vi.fn();
+
+  afterEach(() => {
+    clearStreamingFrameCoordinator();
+    vi.restoreAllMocks();
+  });
 
   beforeEach(() => {
     resetStore();
@@ -123,6 +131,27 @@ describe('loadMoleculeSource strict remote mode', () => {
     await loadMoleculeSource('https://lupi.live/gallery/trajectory.glimbin', { strictRemote: true });
     expect(seams.constructorArgs).toHaveLength(1);
     expect(seams.constructorArgs[0][3]).toEqual({ redirect: 'error' });
+  });
+
+  it.each(['fetchHeader', 'fetchIndex'] as const)('stops a superseded stream after %s', async (phase) => {
+    seams.streaming = true;
+    const header = vi.spyOn(StreamingLoader.prototype, 'fetchHeader');
+    const index = vi.spyOn(StreamingLoader.prototype, 'fetchIndex');
+    const frame = vi.spyOn(StreamingLoader.prototype, 'fetchFrame');
+    const dispose = vi.spyOn(StreamingLoader.prototype, 'dispose');
+    const supersededBy = phase === 'fetchHeader' ? header : index;
+
+    await expect(loadMoleculeSource('https://lupi.live/gallery/trajectory.glimbin', {
+      strictRemote: true,
+      isCurrent: () => supersededBy.mock.calls.length === 0,
+    })).rejects.toThrow(ViewerLoadSupersededError);
+
+    expect(header).toHaveBeenCalledOnce();
+    expect(index).toHaveBeenCalledTimes(phase === 'fetchIndex' ? 1 : 0);
+    expect(frame).not.toHaveBeenCalled();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(getStoreState().file).toBeNull();
+    expect(getStoreState().error).toBeNull();
   });
 
   it('treats a redirect failure as terminal and makes no second request', async () => {

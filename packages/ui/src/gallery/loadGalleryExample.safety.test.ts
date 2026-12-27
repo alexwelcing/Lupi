@@ -156,9 +156,9 @@ describe("loadGalleryExample mobile atom safety contract", () => {
     expect(useStore.getState().file).toBeNull();
   });
 
-  it("cannot publish a stale GLIMBIN metadata rejection after navigation supersedes the load", async () => {
+  it.each(["fetchHeader", "fetchIndex"] as const)("stops a superseded GLIMBIN load after %s before checking atom counts", async (phase) => {
     let current = true;
-    streamingMocks.fetchIndex.mockImplementation(async () => {
+    streamingMocks[phase].mockImplementation(async () => {
       current = false;
     });
     streamingMocks.getMetadata.mockReturnValue({
@@ -179,6 +179,9 @@ describe("loadGalleryExample mobile atom safety contract", () => {
       ok: false,
       message: "Viewer load was superseded by newer navigation.",
     });
+    expect(streamingMocks.fetchHeader).toHaveBeenCalledOnce();
+    expect(streamingMocks.fetchIndex).toHaveBeenCalledTimes(phase === "fetchIndex" ? 1 : 0);
+    expect(streamingMocks.fetchFrame).not.toHaveBeenCalled();
     expect(streamingMocks.dispose).toHaveBeenCalledOnce();
     expect(streamingMocks.getMetadata).not.toHaveBeenCalled();
     expect(setFile).not.toHaveBeenCalled();
