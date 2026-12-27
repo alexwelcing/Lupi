@@ -834,7 +834,7 @@
   {
     "id": "benzaldehyde",
     "title": "Benzaldehyde",
-    "subtitle": "Aromatic aldehyde that ties carbonyl reactivity to conjugation and benzylic substitution patterns.",
+    "subtitle": "The aldehyde group is conjugated with the benzene ring. Compare its carbonyl with the one in acetaldehyde.",
     "domain": "Biomolecules",
     "atoms": "14",
     "frames": "1",
@@ -994,7 +994,7 @@
   {
     "id": "ethylene_oxide",
     "title": "Ethylene Oxide",
-    "subtitle": "Strained epoxide ring for studying ring opening, regioselectivity, and oxygen lone-pair geometry.",
+    "subtitle": "The two carbons of this strained epoxide are equivalent. Compare the products of opening the ring at either carbon.",
     "domain": "Biomolecules",
     "atoms": "7",
     "frames": "1",
