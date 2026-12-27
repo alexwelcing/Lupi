@@ -20,6 +20,9 @@ export interface Omol25Collection {
   license: 'CC-BY-4.0';
 }
 
+/** Largest page the OMol25 rows endpoint accepts, across all collections. */
+export const OMOL25_MAX_PAGE_SIZE = 36;
+
 /** Rows of the two complete neutral splits, for surfaces that need only the count (the landing). */
 export const OMOL25_NEUTRAL_TRAIN_ROWS = 34_335_828;
 export const OMOL25_NEUTRAL_VALIDATION_ROWS = 27_697;

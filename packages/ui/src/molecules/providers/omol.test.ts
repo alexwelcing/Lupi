@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { filterOmolRecords, searchOmolValidationPage, type OmolRecord } from './omol';
+import { filterOmolRecords, omolProvider, searchOmolValidationPage, type OmolRecord } from './omol';
 
 function record(i: number, formula: string): OmolRecord {
   return { id: `nval-${i}`, formula, elements: [...new Set(formula.match(/[A-Z][a-z]?/g) ?? [])].sort(), natoms: 12, gap: null, src: 'x' };
@@ -9,6 +9,31 @@ function record(i: number, formula: string): OmolRecord {
 const RECORDS = [...Array.from({ length: 60 }, (_, i) => record(i, `C6H6O${(i % 3) + 1}`)), record(60, 'C6H6'), record(61, 'CH4')];
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('OMol25 provider page limits', () => {
+  it('still searches neutral train at the 36-row limit', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ rows: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await omolProvider.search({ text: 'C6H6', limit: 36 })).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/v1/datasets/omol25/neutral-train/rows?offset=0&limit=36&formula=C6H6',
+      expect.anything(),
+    );
+  });
+
+  it.each([37, 50, 200])('uses the cached validation results directly for limit %i', async (limit) => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ records: RECORDS }));
+    vi.stubGlobal('fetch', fetchMock);
+    const query = { text: 'C6H6', limit };
+    const expected = await searchOmolValidationPage(query);
+    fetchMock.mockClear();
+
+    const hits = await omolProvider.search(query);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(hits).toHaveLength(Math.min(limit, 61));
+    expect(hits).toEqual(expected.hits);
+  });
+});
 
 describe('OMol25 validation search ranking', () => {
   it('puts exact formula matches first, before the page is cut', () => {

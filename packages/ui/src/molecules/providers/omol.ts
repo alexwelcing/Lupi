@@ -1,4 +1,5 @@
-﻿import {
+﻿import { OMOL25_MAX_PAGE_SIZE } from '@atlas/core/omol25';
+import {
   FUNCTIONAL_GROUPS,
   FUNCTIONAL_GROUP_BY_ID,
   type FunctionalGroupConcept,
@@ -296,18 +297,18 @@ export const omolProvider: MoleculeProvider = {
   isAvailable: () => typeof fetch === 'function',
   async search(query: MoleculeQuery): Promise<MoleculeHit[]> {
     const rawQuery = query.text.trim();
+    const limit = query.limit ?? 25;
     const wantElements = query.elements ?? [];
     const wantGroups = normalizeFunctionalGroups(query.functionalGroups);
-    // Query-less browse and ordinary text/formula search use the edge-backed
-    // complete neutral training split. Rich element/group facets stay on the
-    // compact validation index, where those derived facets are available.
-    if (wantElements.length === 0 && wantGroups.length === 0) {
+    // The edge rejects larger pages with HTTP 400. Keep their full limit
+    // on the validation index, which also handles element and group facets.
+    if (limit <= OMOL25_MAX_PAGE_SIZE && wantElements.length === 0 && wantGroups.length === 0) {
       try {
         const looksLikeFormula = rawQuery.length > 0 && /^[A-Z][A-Za-z0-9()[\]+.\-]*$/.test(rawQuery);
         const page = await remoteOmolPage({
           collection: 'neutral-train',
           offset: 0,
-          limit: query.limit ?? 25,
+          limit,
           ...(looksLikeFormula ? { formula: rawQuery } : rawQuery ? { query: rawQuery } : {}),
         });
         return page.rows.map(remoteOmolHit);

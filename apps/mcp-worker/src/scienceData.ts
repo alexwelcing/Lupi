@@ -8,6 +8,7 @@ import {
   OMOL25_ATTRIBUTION_URL,
   OMOL25_CITATION,
   OMOL25_COLLECTIONS,
+  OMOL25_MAX_PAGE_SIZE,
   OMOL25_PAPER_URL,
   OMOL25_VIEWER_BOND_RECIPE,
   omolStructurePath,
@@ -31,7 +32,6 @@ export interface ScienceDataOptions {
 
 const HF_DATASET_VIEWER_ORIGIN = 'https://datasets-server.huggingface.co';
 const OMOL_LICENSE = 'CC-BY-4.0';
-const OMOL_MAX_PAGE_SIZE = 36;
 const OMOL_MAX_ATOMS = 1_000;
 const MAX_EXTERNAL_RESEARCH_BYTES = 16 * 1024 * 1024;
 // The browser gives up at 20 s; answer well before it with an explicit state.
@@ -338,7 +338,7 @@ function omolManifest() {
       viewerBonds: { recipe: OMOL25_VIEWER_BOND_RECIPE, provenance: 'inferred' },
     },
     browserContract: {
-      maxRowsPerRequest: OMOL_MAX_PAGE_SIZE,
+      maxRowsPerRequest: OMOL25_MAX_PAGE_SIZE,
       storageModel: 'metadata pages and one selected XYZ are fetched on demand',
       completePublicLane: 'neutral-train',
     },
@@ -363,7 +363,7 @@ async function browseOmolRows(url: URL, dataset: OmolDatasetDefinition, options:
     url.searchParams.get('limit') ?? '24',
     'limit',
     1,
-    OMOL_MAX_PAGE_SIZE,
+    OMOL25_MAX_PAGE_SIZE,
   );
   if (requestedLimit instanceof Response) return requestedLimit;
   // A normal page-size request at the tail should return the remaining rows,
