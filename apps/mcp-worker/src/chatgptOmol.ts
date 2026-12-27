@@ -1,6 +1,6 @@
 /** OMol25 discovery for the ChatGPT plugin, backed by Lupi's existing data API. */
 import { moleculeFromOmol25Xyz, type Omol25Molecule, type Omol25RowIdentity } from '@atlas/core/omol25/widget';
-import { OMOL_DATASETS, routeScienceData } from './scienceData';
+import { OMOL_DATASETS, routeScienceData, type ScienceDataOptions } from './scienceData';
 
 type ScienceRoute = (request: Request) => Promise<Response | null>;
 export const OMOL_STRUCTURE_REF = /^omol25:([a-z0-9-]+):(\d+):([a-f0-9]{64})$/;
@@ -49,7 +49,7 @@ export class OmolService {
   private readonly rows = new Map<string, string>();
   private readonly pending = new Map<string, Promise<{ molecule: Omol25Molecule; structureRef: string }>>();
 
-  constructor(private readonly route: ScienceRoute = routeScienceData) {}
+  constructor(private readonly route?: ScienceRoute) {}
 
   list() {
     return {
@@ -63,7 +63,11 @@ export class OmolService {
     };
   }
 
-  async browse(input: OmolBrowseInput) {
+  browse(input: OmolBrowseInput) {
+    return this.browsePage(input, this.route ?? routeScienceData);
+  }
+
+  private async browsePage(input: OmolBrowseInput, route: ScienceRoute) {
     const collection = collectionDefinition(input.collection);
     if (!Number.isSafeInteger(input.offset) || input.offset < 0 || input.offset >= collection.indexedRows
       || !Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 24) {
@@ -75,7 +79,7 @@ export class OmolService {
     url.searchParams.set('limit', String(input.limit));
     if (input.query) url.searchParams.set('query', input.query);
     if (input.formula) url.searchParams.set('formula', input.formula);
-    const payload = await responseBody(await this.route(new Request(url)));
+    const payload = await responseBody(await route(new Request(url)));
     if (payload.dataset !== collection.id || !Array.isArray(payload.rows)) throw new Error('OMol25 browse response has the wrong collection.');
     return {
       source: 'OMol25' as const,
@@ -119,7 +123,10 @@ export class OmolService {
     if (inFlight) return { ...await inFlight, cacheHit: false };
     if (this.pending.size >= 4) throw new Error('Lupi is handling several OMol25 structures. Retry shortly.');
     const request = (async () => {
-      const page = await this.browse({ collection: collectionId, offset: rowIndex, limit: 1 });
+      // Both routes use the same Dataset Viewer URL on an XYZ cache miss.
+      const options: ScienceDataOptions = { rowMemo: new Map() };
+      const route = this.route ?? ((request: Request) => routeScienceData(request, options));
+      const page = await this.browsePage({ collection: collectionId, offset: rowIndex, limit: 1 }, route);
       const row = page.rows[0];
       if (!row || row.rowIndex !== rowIndex || typeof row.atomCount !== 'number' || typeof row.formula !== 'string') {
         throw new Error('The requested OMol25 row is unavailable.');
@@ -131,7 +138,7 @@ export class OmolService {
         name: typeof row.name === 'string' ? row.name : null,
         formula: row.formula, atomCount: row.atomCount,
       };
-      const response = await this.route(new Request(`https://lupi.live/v1/datasets/omol25/${collectionId}/structures/${rowIndex}.xyz`));
+      const response = await route(new Request(`https://lupi.live/v1/datasets/omol25/${collectionId}/structures/${rowIndex}.xyz`));
       if (!response) throw new Error('The OMol25 structure route is unavailable.');
       if (!response.ok) {
         const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
