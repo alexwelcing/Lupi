@@ -19,14 +19,9 @@ that manifest is what turns demo files into a dataset that gallery /
 library ingestion can trust.
 
 Scenarios:
-  cu-melt      Cu(100) slab heated through melting — the disorder front
-               nucleates at the free surfaces near Tm (~1340 K for
-               Cu_u3) and eats inward.
-  cu-solidify  Bulk liquid Cu quenched 2000→300 K (~4×10^13 K/s) into
-               an amorphous solid.
-  cu-sinter    Two misoriented Cu nanoparticles at 1000 K coalescing —
-               a neck forms by surface diffusion and grows, with a
-               grain boundary where the orientations meet.
+  cu-melt      Cu(100) slab with free surfaces heated from 300 to 1700 K.
+  cu-solidify  Bulk liquid Cu quenched from 2000 to 300 K.
+  cu-sinter    Two misoriented Cu nanoparticles heated from 300 to 1000 K.
 
 Usage:
   python3 tools/sims/make_phase_trajectories.py --list
@@ -35,7 +30,7 @@ Usage:
 
 Sizes: ci (~1k atoms, seconds; the committed test fixtures), demo
 (~7-12k atoms, minutes, >5 MB so drag-and-drop streams), showcase
-(~26-33k atoms, ~10 min).
+(~20-34k atoms, ~10 min).
 
 Requires: `pip install lammps` (the wheel ships the potential files).
 """
@@ -79,15 +74,11 @@ class Scenario:
     protocol: Callable[[dict], list]   # size params -> [Phase, ...]
     # Verification hint consumed by tools/verify-real-trajectory.mjs: the
     # minimum fraction of atoms expected to move > 1 lattice constant
-    # between first and last frame if the transformation really happened.
+    # between the first and last frames.
     min_moved_fraction: float = 0.3
 
 
-# ─── cu-melt: surface-nucleated melting of a Cu(100) slab ────────────
-# Slab geometry is the point: a perfect periodic crystal superheats, but
-# free surfaces melt AT Tm, so the transition is visible on a demo
-# timescale — and the fixed NVT box matches .glimbin's single-cell
-# layout exactly.
+# ─── cu-melt: heating a Cu(100) slab with two free surfaces ─────────
 
 def _melt_setup(p: dict, seed: int) -> str:
     nx, ny, nz = p["cells"]
@@ -115,11 +106,11 @@ def _melt_protocol(p: dict) -> list:
     return [
         Phase(300, 300, 2000, dump=False),          # crystal equilibration
         Phase(300, 1700, ramp),                     # heat through Tm
-        Phase(1700, 1700, max(2000, ramp // 6)),    # hold: fully liquid
+        Phase(1700, 1700, max(2000, ramp // 6)),    # hold at the final target
     ]
 
 
-# ─── cu-solidify: rapid quench of bulk liquid Cu into a glass ────────
+# ─── cu-solidify: rapid quench of bulk liquid Cu ────────
 
 def _solidify_setup(p: dict, seed: int) -> str:
     n = p["cells"]
@@ -141,19 +132,15 @@ timestep {TIMESTEP_PS}
 
 def _solidify_protocol(p: dict) -> list:
     return [
-        # 2500 K is above the homogeneous superheating limit: the lattice
-        # collapses to a true liquid in a few ps (no dump — frame 0 should
-        # be hot liquid, not collapsing crystal).
+        # Prepare the hot liquid before starting the recorded quench.
         Phase(2500, 2500, 6000, dump=False),
-        Phase(2000, 300, p["ramp_steps"]),  # ~4e13 K/s: vitrifies
+        Phase(2000, 300, p["ramp_steps"]),
     ]
 
 
-# ─── cu-sinter: two misoriented nanoparticles coalescing ─────────────
-# The second sphere is carved from a rotated lattice, so the neck that
-# forms is a real grain boundary. Sintering is surface-diffusion driven:
-# most of each particle stays crystalline while the neck grows — hence
-# the lower min_moved_fraction.
+# ─── cu-sinter: two misoriented nanoparticles ───────────────────────
+# Carve the second sphere from a rotated lattice. Atoms near the contact
+# can move while the cores stay ordered, hence the lower min_moved_fraction.
 
 def _sinter_setup(p: dict, seed: int) -> str:
     r = p["radius_cells"] * CU_LATTICE          # sphere radius, Å
@@ -187,7 +174,7 @@ def _sinter_protocol(p: dict) -> list:
     ramp = p["ramp_steps"]
     return [
         Phase(300, 300, 2000, dump=False),   # settle the carved surfaces
-        Phase(300, 1000, ramp // 3),         # heat to 0.75 Tm
+        Phase(300, 1000, ramp // 3),         # heat to the sintering target
         Phase(1000, 1000, ramp),             # neck formation and growth
     ]
 
@@ -197,11 +184,10 @@ SCENARIOS = {
     for s in [
         Scenario(
             name="cu-melt",
-            title="Cu(100) slab melting",
+            title="Cu(100) slab heating",
             description=(
-                "Copper slab heated 300→1700 K. Melting nucleates at the free "
-                "surfaces near Tm (~1340 K for Cu_u3) and the disorder front "
-                "propagates inward until the crystal dissolves."
+                "The thermostat target rises from 300 to 1700 K, then holds. "
+                "Compare the atomic layers at the free surfaces and in the interior."
             ),
             seed=4928459,
             sizes={
@@ -217,9 +203,8 @@ SCENARIOS = {
             name="cu-solidify",
             title="Liquid Cu rapid quench",
             description=(
-                "Bulk liquid copper quenched 2000→300 K at ~4×10^13 K/s — far "
-                "too fast for crystallization, so the melt vitrifies into an "
-                "amorphous solid."
+                "The thermostat target drops from 2000 to 300 K. "
+                "Compare the arrangement of atoms before and after the quench."
             ),
             seed=2384793,
             sizes={
@@ -235,9 +220,9 @@ SCENARIOS = {
             name="cu-sinter",
             title="Cu nanoparticle sintering",
             description=(
-                "Two misoriented copper nanoparticles at 1000 K (0.75 Tm) "
-                "coalesce: a neck forms by surface diffusion and grows, with a "
-                "grain boundary where the lattice orientations meet."
+                "Two copper particles start with different crystal orientations. "
+                "Watch the contact between them as the thermostat target rises "
+                "from 300 to 1000 K and then stays at 1000 K."
             ),
             seed=7771234,
             sizes={
