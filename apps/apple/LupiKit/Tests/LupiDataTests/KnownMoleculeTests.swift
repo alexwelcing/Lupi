@@ -11,7 +11,7 @@ struct KnownMoleculeTests {
 
     @Test func theIndexLoads() throws {
         let index = try KnownMolecules.bundledIndex()
-        #expect(index.count == 86)
+        #expect(index.count == 88)
         #expect(index.allSatisfy { $0.graph.isConnected && $0.graph.count <= 256 })
         #expect(index.filter { $0.source == .omol25 }.count == 20)
         #expect(index.first { $0.id == "ethanol" }?.name == "Ethanol")
@@ -38,7 +38,7 @@ struct KnownMoleculeTests {
     @Test func startersComeFirstAndOnce() throws {
         let known = try KnownMolecules.bundled(starters: Self.starters())
         // Seven starters are gallery pages: known once, under the starter's name.
-        #expect(known.count == 86 + 13 - 7)
+        #expect(known.count == 88 + 13 - 7)
         #expect(Array(known.molecules.prefix(13)).allSatisfy { $0.source == .starter })
         #expect(known.molecules.filter { $0.id == "water" }.count == 1)
     }

@@ -109,7 +109,7 @@ export const FUNCTIONAL_GROUPS: FunctionalGroupConcept[] = [
     commonConfusion: 'Amides also contain nitrogen, but carbonyl resonance makes amide nitrogen far less basic and less nucleophilic.',
     studyPrompt: 'Is the nitrogen lone pair free, protonated, tied into a carbonyl, or part of an aromatic system?',
     color: '#60a5fa',
-    exampleIds: ['dopamine', 'serotonin', 'psilocybin', 'lsd', 'alanine_dipeptide'],
+    exampleIds: ['dopamine', 'serotonin', 'psilocybin', 'lsd'],
     aliases: ['nitrogen', 'base', 'ammonium'],
   },
   {

@@ -766,11 +766,11 @@
   {
     "id": "alanine_dipeptide",
     "title": "Alanine Dipeptide",
-    "subtitle": "Ace-Ala-Nme with CHARMM potential",
+    "subtitle": "Capped L-alanine (Ace–L-Ala–NMe). Find the two amide bonds on either side of the chiral carbon in this single 3D conformer.",
     "domain": "Biomolecules",
-    "atoms": "70",
+    "atoms": "22",
     "frames": "1",
-    "file": "gallery/ala_dipeptide.lammpstrj",
+    "file": "gallery/curated/organic/alanine_dipeptide.xyz",
     "available": true,
     "colors": [
       "#ff6347",
@@ -778,11 +778,8 @@
       "#ffd700"
     ],
     "metadata": {
-      "method": "Biomolecular MD",
-      "potential": "CHARMM36",
-      "temperature": "300 K",
-      "ensemble": "NVT",
-      "reference": "Ramachandran sampling"
+      "method": "PubChem 3D conformer",
+      "reference": "PubChem CID 5484387 · (2S)-2-acetamido-N-methylpropanamide"
     },
     "featured": true
   },
@@ -2052,7 +2049,7 @@
   {
     "id": "sodium_chloride",
     "title": "Sodium Chloride",
-    "subtitle": "Sodium Chloride molecular structure (NaCl) — RDKit 3D-embedded from PubChem.",
+    "subtitle": "An isolated gas-phase NaCl pair at its 2.3608 Å equilibrium separation. Solid table salt forms an extended ionic lattice.",
     "domain": "Ceramics & Oxides",
     "atoms": "2",
     "frames": "1",
@@ -2064,9 +2061,8 @@
       "#94a3b8"
     ],
     "metadata": {
-      "method": "RDKit ETKDG 3D embed",
-      "potential": "XYZ coordinates",
-      "reference": "Lupi catalog molecule (lupishop pipeline)"
+      "method": "Diatomic equilibrium geometry",
+      "reference": "NIST Chemistry WebBook · ²³Na³⁵Cl ground state · 2.360795 Å"
     }
   },
   {
