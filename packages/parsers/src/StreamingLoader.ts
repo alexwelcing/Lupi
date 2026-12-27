@@ -114,7 +114,7 @@ export class StreamingLoader {
   /** AbortController for cancelling prefetch requests */
   private prefetchController: AbortController | null = null;
 
-  /** Total file size from HEAD request */
+  /** Total file size, or zero when the host doesn't expose it. */
   private fileSize = 0;
 
   /** Fallback for static hosts that ignore Range and return the full file. */
@@ -181,6 +181,14 @@ export class StreamingLoader {
         throw new Error(
           `Failed to fetch glimbin bytes ${start}-${end}: HTTP 206 returned ${buffer.byteLength} bytes; expected ${expectedLength}.`,
         );
+      }
+      if (start === 0 && end === HEADER_SIZE - 1 && this.fetchOptions.redirect !== 'error') {
+        // Content-Length on a 206 describes just the slice.
+        const range = /^bytes 0-(\d+)\/(\d+)$/i.exec(resp.headers?.get('Content-Range') ?? '');
+        const total = Number(range?.[2]);
+        if (Number(range?.[1]) === end && Number.isSafeInteger(total) && total > end) {
+          this.fileSize = total;
+        }
       }
       return buffer;
     }
@@ -284,14 +292,7 @@ export class StreamingLoader {
 
   // ── Phase 1: Header ─────────────────────────────────────────────
 
-  /**
-   * Fetch the 256-byte header. Returns dataset metadata instantly.
-   * Cost: 1 HTTP request, 256 bytes transferred.
-   */
-  async fetchHeader(): Promise<GlimbinHeader> {
-    this.events.onProgress?.('header', 0);
-
-    // Also get file size from HEAD
+  private async fetchFileSize(): Promise<void> {
     try {
       const headResp = await fetch(this.url, { method: 'HEAD', ...this.fetchOptions });
       if (this.fetchOptions.redirect === 'error' && headResp.redirected) {
@@ -303,8 +304,22 @@ export class StreamingLoader {
       if (this.fetchOptions.redirect === 'error') throw error;
       // Non-fatal: we can work without knowing file size
     }
+  }
 
+  /** Fetch the 256-byte header, normally in one request. */
+  async fetchHeader(): Promise<GlimbinHeader> {
+    this.events.onProgress?.('header', 0);
+
+    // Strict loads must still reject a redirect on HEAD before fetching bytes.
+    const strict = this.fetchOptions.redirect === 'error';
+    this.fileSize = 0;
+    if (strict) await this.fetchFileSize();
     const buffer = await this.fetchByteRange(0, HEADER_SIZE - 1);
+    if (!strict && !this.fileSize) {
+      // A host may ignore Range or hide Content-Range behind CORS.
+      if (this.fullFileBuffer) this.fileSize = this.fullFileBuffer.byteLength;
+      else await this.fetchFileSize();
+    }
     this.header = parseHeader(buffer);
     this.events.onProgress?.('header', 1);
     this.emitTelemetry();

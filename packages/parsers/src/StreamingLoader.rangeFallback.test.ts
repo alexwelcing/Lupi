@@ -57,7 +57,8 @@ describe('StreamingLoader bounded non-Range fallback', () => {
     const frame = await loader.fetchFrame(0);
 
     expect(Array.from(frame.positions)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(loader.getMetadata()?.fileSize).toBe(blob.size);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     loader.dispose();
   });
 
