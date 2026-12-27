@@ -60,7 +60,7 @@ jobs:
           VITE_LUPI_BUILD_SHA: ${{ github.sha }}
         run: |
           test -n "$VITE_FIREBASE_API_KEY"
-          pnpm build
+          pnpm cloudflare:build
 
       - name: Install the pinned Wrangler
         run: npm ci --ignore-scripts --omit=dev --prefix .github/wrangler-runtime
