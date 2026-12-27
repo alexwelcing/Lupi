@@ -404,22 +404,58 @@ describe('lupi Cloudflare MCP worker', () => {
     expect(await res.text()).toBe('cdef');
   });
 
-  it.each(externalAssetPaths)('routes the shared external-asset allowlist through R2: %s', async (assetPath) => {
-    let requestedKey = '';
+  it.each(externalAssetPaths)('streams a full gallery asset with one R2 read: %s', async (assetPath) => {
+    const metadata = {
+      size: 2,
+      writeHttpMetadata: (headers: Headers) => headers.set('content-type', 'application/x-trajectory'),
+    };
+    const body = new Response('xy').body;
+    const head = vi.fn(async () => metadata);
+    const get = vi.fn(async () => ({ ...metadata, body }));
     const res = await handleRequest(req(`/${assetPath}`), {
-      ASSETS: {
-        head: async (key) => {
-          requestedKey = key;
-          return { size: 2, httpMetadata: { contentType: 'application/octet-stream' } };
-        },
-        get: async () => ({ size: 2, arrayBuffer: async () => new Uint8Array([1, 2]).buffer }),
-        put: async () => undefined,
-      },
+      ASSETS: { head, get, put: async () => undefined },
     });
 
+    expect(head).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith(assetPath);
     expect(res.status).toBe(200);
-    expect(requestedKey).toBe(assetPath);
     expect(res.headers.get('x-lupi-asset-source')).toBe('r2');
+    expect(res.headers.get('content-length')).toBe('2');
+    expect(res.headers.get('content-type')).toBe('application/x-trajectory');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(res.body).toBe(body);
+    expect(await res.text()).toBe('xy');
+  });
+
+  it('keeps gallery HEAD and unsatisfiable range requests metadata-only', async () => {
+    const head = vi.fn(async () => ({ size: 10 }));
+    const get = vi.fn(async () => null);
+    const env = { ASSETS: { head, get, put: async () => undefined } };
+    const path = `/${externalAssetPaths[0]}`;
+    const info = await handleRequest(req(path, { method: 'HEAD' }), env);
+    expect(info.status).toBe(200);
+    expect(info.headers.get('content-length')).toBe('10');
+    expect(info.body).toBeNull();
+    const invalid = await handleRequest(req(path, { headers: { range: 'bytes=10-' } }), env);
+    expect(invalid.status).toBe(416);
+    expect(invalid.headers.get('content-range')).toBe('bytes */10');
+    expect(head).toHaveBeenCalledTimes(2);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the external proxy when a full gallery asset is missing from R2', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('fallback')));
+    const head = vi.fn(async () => null);
+    const get = vi.fn(async () => null);
+    const res = await handleRequest(req(`/${externalAssetPaths[0]}`), {
+      ASSETS: { head, get, put: async () => undefined },
+      LUPI_LARGE_ASSET_BASE_URL: 'https://assets.lupi.live',
+    });
+    expect(head).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(res.headers.get('x-lupi-asset-source')).toBe('external-proxy');
+    expect(await res.text()).toBe('fallback');
   });
 
   it('rejects unsafe, empty, and duplicate external-asset configuration', () => {
@@ -463,6 +499,13 @@ describe('lupi Cloudflare MCP worker', () => {
             },
           },
         },
+        thumbnail: {
+          mapValue: { fields: {
+            dataUrl: { stringValue: 'data:image/jpeg;base64,/9j/2Q==' },
+            width: { integerValue: '320' },
+            height: { integerValue: '180' },
+          } },
+        },
       },
     }), { headers: { 'content-type': 'application/json' } })));
 
@@ -473,10 +516,37 @@ describe('lupi Cloudflare MCP worker', () => {
     });
     const html = await res.text();
 
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const params = new URL(String(vi.mocked(fetch).mock.calls[0][0])).searchParams;
+    expect(params.get('key')).toBe('public-web-key');
+    expect(params.getAll('mask.fieldPaths').sort()).toEqual([
+      'molecule.atomCount', 'molecule.name', 'molecule.url', 'slug',
+      'thumbnail.dataUrl', 'thumbnail.height', 'thumbnail.width', 'title', 'visibility',
+    ]);
     expect(res.status).toBe(200);
     expect(html).toContain('Copper Publish | Lupi');
     expect(html).toContain('5,000 atoms');
     expect(html).toContain('https://lupi.live/#/view/copper-publish');
+    expect(html).toContain('https://lupi.live/view/copper-publish/card.jpg');
+    expect(html).toContain('property="og:image:width" content="320"');
+    expect(html).toContain('property="og:image:height" content="180"');
+  });
+
+  it('requests only visibility and image data for a saved-view card', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      fields: {
+        visibility: { stringValue: 'unlisted' },
+        thumbnail: { mapValue: { fields: { dataUrl: { stringValue: 'data:image/jpeg;base64,/9j/2Q==' } } } },
+      },
+    })));
+
+    const res = await handleRequest(req('/view/quiet-view/card.jpg'), { FIREBASE_PROJECT_ID: 'demo' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const params = new URL(String(vi.mocked(fetch).mock.calls[0][0])).searchParams;
+    expect(params.getAll('mask.fieldPaths').sort()).toEqual(['thumbnail.dataUrl', 'visibility']);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/jpeg');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(Uint8Array.of(255, 216, 255, 217));
   });
 
   it('serves unlisted saved views from their link with noindex', async () => {
