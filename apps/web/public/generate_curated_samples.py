@@ -1,3 +1,7 @@
+"""Synthetic geometry examples in angstroms. Historical filenames preserve public URLs.
+Random draws change on regeneration, including vacancy and element counts.
+"""
+
 import os
 import random
 import math
@@ -13,7 +17,7 @@ def write_lammpstrj(filename, num_atoms, bounds, atom_data, columns="id type x y
         for line in atom_data:
             f.write(line + "\n")
 
-# 1. HEA Dislocation (CoCrFeMnNi) - FCC Lattice
+# 1. CoCrFeMnNi FCC lattice with a strip of vacancies
 def gen_hea():
     atom_data = []
     a = 3.6 # FCC lattice parameter
@@ -31,9 +35,9 @@ def gen_hea():
                     (i*a, j*a + a/2, k*a + a/2)
                 ]
                 for p in pts:
-                    # Create a mock edge dislocation by removing a half-plane
+                    # Delete a random subset of sites in a narrow strip.
                     if p[1] > ny*a/2 and p[0] > nx*a/2 - a and p[0] < nx*a/2 + a:
-                        if random.random() < 0.5: continue # Skip atoms to create defect core
+                        if random.random() < 0.5: continue
                     t = random.choice(types)
                     dx = p[0] + random.gauss(0, 0.05)
                     dy = p[1] + random.gauss(0, 0.05)
@@ -42,7 +46,7 @@ def gen_hea():
                     idx += 1
     return atom_data, [nx*a, ny*a, nz*a]
 
-# 2. LLZO (Li7La3Zr2O12) - Cubic Approximation
+# 2. Cubic grid with 7 Li, 2 La, 2 Zr and 4 O per cell
 def gen_llzo():
     atom_data = []
     a = 13.0
@@ -63,7 +67,7 @@ def gen_llzo():
                     atom_data.append(f"{idx} {t} {base_x+rx*a:.3f} {base_y+ry*a:.3f} {base_z+rz*a:.3f}")
                     idx += 1
                 
-                # Li (3) diffusing randomly
+                # Li (3) placed independently within this cell
                 for _ in range(7):
                     t = 3
                     rx = random.uniform(0, 1)
@@ -73,7 +77,7 @@ def gen_llzo():
                     idx += 1
     return atom_data, [nx*a, ny*a, nz*a]
 
-# 3. ZIF-8 Framework - Simple Porous Approximation
+# 3. Scripted rotation of C and N around fixed Zn sites
 def gen_zif8(step=0, max_steps=120):
     atom_data = []
     a = 17.0
@@ -83,8 +87,7 @@ def gen_zif8(step=0, max_steps=120):
     # Progress from 0 to 1 over the frames
     progress = step / max(1, max_steps - 1)
     
-    # Gate opening angle: 0 to 30 degrees (approx 0.52 radians)
-    # Let's make it open, stay open, and close slightly
+    # Rotate uniformly through 0.6 radians (about 34 degrees).
     theta = progress * 0.6 
     cos_t = math.cos(theta)
     sin_t = math.sin(theta)
@@ -98,9 +101,9 @@ def gen_zif8(step=0, max_steps=120):
                 for (t, rx, ry, rz) in nodes:
                     atom_data.append(f"{idx} {t} {base_x+rx*a:.3f} {base_y+ry*a:.3f} {base_z+rz*a:.3f}")
                     idx += 1
-                    # Linkers (simplified)
+                    # Symmetric pairs on opposite sides of each Zn site
                     for dr in [-0.15, 0.15]:
-                        # Gate opening: rotate the linker atoms around the local node (around Z axis)
+                        # Rotate in the xy plane about the local Zn site.
                         orig_dr = dr * a
                         new_dx = orig_dr * cos_t
                         new_dy = orig_dr * sin_t
@@ -115,7 +118,7 @@ def gen_zif8(step=0, max_steps=120):
                         idx += 1
     return atom_data, [nx*a, ny*a, nz*a]
 
-# 4. W Cascade - BCC Lattice with thermal core
+# 4. BCC tungsten with random displacements near the center
 def gen_cascade():
     atom_data = []
     a = 3.16
@@ -132,9 +135,9 @@ def gen_cascade():
                 for p in pts:
                     dist = math.sqrt((p[0]-center[0])**2 + (p[1]-center[1])**2 + (p[2]-center[2])**2)
                     
-                    # Thermal displacement
+                    # Radial profile of the displacement standard deviation
                     disp = 0.0
-                    if dist < 15.0: # Cascade core is disordered
+                    if dist < 15.0:
                         disp = 2.0 * (15.0 - dist) / 15.0
                     elif dist < 30.0:
                         disp = 0.5 * (30.0 - dist) / 15.0
@@ -143,14 +146,14 @@ def gen_cascade():
                     dy = p[1] + random.gauss(0, disp)
                     dz = p[2] + random.gauss(0, disp)
                     
-                    # Compute damage property (displacement from perfect site)
+                    # The legacy "damage" column stores distance from the ideal site in angstroms.
                     dmg = math.sqrt((dx-p[0])**2 + (dy-p[1])**2 + (dz-p[2])**2)
                     
                     atom_data.append(f"{idx} 74 {dx:.3f} {dy:.3f} {dz:.3f} {dmg:.3f}")
                     idx += 1
     return atom_data, [nx*a, ny*a, nz*a]
 
-# 5. GST Crystallization (Ge2Sb2Te5) - Amorphous to Crystalline blend
+# 5. Ge, Sb and Te in ordered and disordered regions
 def gen_gst():
     atom_data = []
     a = 6.0
@@ -173,11 +176,11 @@ def gen_gst():
                     (52, 0.5, 0, 0)
                 ]
                 
-                # Left half is crystalline, right half is amorphous
-                is_amorphous = (i > nx/2)
+                # Keep five cell layers close to lattice sites and randomize the other three.
+                randomize_positions = (i > nx/2)
                 
                 for (t, rx, ry, rz) in pts:
-                    if is_amorphous:
+                    if randomize_positions:
                         dx = base_x + random.uniform(0, a)
                         dy = base_y + random.uniform(0, a)
                         dz = base_z + random.uniform(0, a)
@@ -198,7 +201,7 @@ print(f"Generated HEA ({len(d1)} atoms)")
 
 d2, b2 = gen_llzo()
 write_lammpstrj("archive/llzo_diffusion.lammpstrj", len(d2), b2, d2)
-print(f"Generated LLZO ({len(d2)} atoms)")
+print(f"Generated Li/La/Zr/O grid ({len(d2)} atoms)")
 
 with open("archive/zif8_gate_opening.lammpstrj", 'w') as f:
     frames = 120
@@ -210,14 +213,14 @@ with open("archive/zif8_gate_opening.lammpstrj", 'w') as f:
         f.write("ITEM: ATOMS id type x y z\n")
         for line in d3:
             f.write(line + "\n")
-print(f"Generated ZIF-8 series (120 frames)")
+print(f"Generated Zn/N/C rotation (120 frames)")
 
 d4, b4 = gen_cascade()
 write_lammpstrj("archive/w_cascade_150keV.lammpstrj", len(d4), b4, d4, "id type x y z damage")
-print(f"Generated W Cascade ({len(d4)} atoms)")
+print(f"Generated displaced W lattice ({len(d4)} atoms)")
 
 d5, b5 = gen_gst()
 write_lammpstrj("archive/gst_crystallization.lammpstrj", len(d5), b5, d5)
-print(f"Generated GST ({len(d5)} atoms)")
+print(f"Generated Ge/Sb/Te model ({len(d5)} atoms)")
 
 print("Done!")

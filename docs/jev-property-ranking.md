@@ -51,12 +51,12 @@ judged by Jev (inferred)".
 
 ## The reference sheet
 
-`packages/ui/src/switcher/property-sheet.json`, keyed by gallery id: the
-substance a simulation or material entry represents ("aluminium", "ZIF-8
-metal-organic framework"), phase at 25 °C, density near 25 °C in that phase,
-melting and boiling points, and behaviour in water. Typical handbook values
-(CRC Handbook, PubChem). A missing field means not known, never zero. 85 of
-the 103 openable gallery entries have one.
+`packages/ui/src/switcher/property-sheet.json` lists bulk reference values by
+gallery ID. For materials such as aluminium and tungsten, these include phase
+at 25 °C, density near 25 °C in that phase, melting and boiling points, and
+behaviour in water. Values come from the CRC Handbook and PubChem. A missing
+field means the value is unknown. A schematic without a specific bulk
+substance, such as the rotation around fixed zinc sites, has no sheet entry.
 
 Only known substances are ranked: an entry with a formula or a sheet entry.
 The atom QR codes, scale tests, and demos have atom counts but no substance,
@@ -64,8 +64,8 @@ and `kind:` could not tell them from molecules, so they are not asked about.
 
 The evidence travels with each candidate to the edge and into Jev's state
 (`substance`, `phase_at_25C`, `density_g_per_cm3`, `in_water`, and so on).
-Adding it moved ice from fifth to first for "floats in water" and put the
-ZIF-8 framework (0.95 g/cm³) in the list.
+In the initial evaluation, adding this evidence moved ice from fifth to first
+for "floats in water".
 
 ## Wire contract
 

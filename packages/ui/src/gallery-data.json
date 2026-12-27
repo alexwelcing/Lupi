@@ -413,121 +413,128 @@
   },
   {
     "id": "curtin_hea_dislocation",
-    "title": "Cantor Alloy Dislocation Glide",
-    "subtitle": "Representative recreation after W. Curtin et al. (Nature 2023): edge dislocation mobility in CoCrFeMnNi high-entropy alloy (original study: 2.5M atoms).",
+    "title": "Vacancies in a CoCrFeMnNi Lattice",
+    "subtitle": "Five metals share a face-centered cubic (FCC) lattice. Look for the narrow band where the generator left 414 sites empty.",
     "domain": "Metals & Alloys",
     "atoms": "13,086",
     "frames": "1",
     "file": "archive/curtin_hea_dislocation.lammpstrj",
     "available": true,
+    "atomTypeMap": {
+      "24": 24,
+      "25": 25,
+      "26": 26,
+      "27": 27,
+      "28": 28
+    },
+    "distanceUnit": "angstrom",
+    "initialShowBonds": false,
     "colors": [
       "#e6194b",
       "#f58231",
       "#ffe119"
     ],
     "metadata": {
-      "method": "Machine-Learning MD (MACE)",
-      "potential": "NequIP/MACE (High-Entropy)",
-      "temperature": "300 K",
-      "ensemble": "NPT / Shear",
-      "reference": "Deep learning potential reveals cross-slip mechanisms in Cantor alloy.",
-      "doi": "10.1038/s41586-022-05582-8"
+      "method": "Synthetic snapshot with random site occupancy and small displacements"
     },
     "featured": true
   },
   {
     "id": "ceder_llzo_diffusion",
-    "title": "LLZO Solid Electrolyte Ion Dynamics",
-    "subtitle": "Representative recreation after G. Ceder et al. (Nature Materials 2024): correlated Li-ion diffusion pathways in garnet-type solid electrolyte.",
-    "domain": "Energy Materials",
+    "title": "Random Lithium Positions in a Cubic Grid",
+    "subtitle": "Each of 64 cubes contains two La, two Zr and four O atoms at fixed sites. Seven Li atoms occupy random positions in each cube.",
+    "domain": "Methods",
     "atoms": "960",
     "frames": "1",
     "file": "archive/llzo_diffusion.lammpstrj",
     "available": true,
+    "atomTypeMap": {
+      "3": 3,
+      "8": 8,
+      "40": 40,
+      "57": 57
+    },
+    "distanceUnit": "angstrom",
+    "initialShowBonds": false,
     "colors": [
       "#3cb44b",
       "#aaffc3",
       "#008080"
     ],
     "metadata": {
-      "method": "Ab Initio Molecular Dynamics (AIMD)",
-      "potential": "DFT-trained NNP",
-      "temperature": "600 K",
-      "ensemble": "NVT",
-      "reference": "Analysis of concerted migration events in Li7La3Zr2O12.",
-      "doi": "10.1038/s41563-023-01700-1"
+      "method": "Static placement model for Li, La, Zr and O"
     },
     "featured": true
   },
   {
     "id": "coudert_mof_flexibility",
-    "title": "ZIF-8 Gate-Opening Transition",
-    "subtitle": "F.X. Coudert et al. (Science 2023): Mechanical flexibility and gas-induced phase transition in Metal-Organic Frameworks.",
-    "domain": "Polymers & Soft Matter",
+    "title": "Rotation Around Fixed Zinc Sites",
+    "subtitle": "Follow the carbon and nitrogen atoms as they turn together through 0.6 radians (about 34°) around 108 stationary zinc sites.",
+    "domain": "Methods",
     "atoms": "540",
     "frames": "120",
     "file": "gallery/trajectories/zif8_gate_opening.xyz",
     "available": true,
+    "isTrajectory": true,
+    "initialShowBonds": false,
     "colors": [
       "#4363d8",
       "#911eb4",
       "#e6beff"
     ],
     "metadata": {
-      "method": "Classical MD with flexible force field",
-      "potential": "MOF-FF",
-      "temperature": "298 K",
-      "ensemble": "NPT",
-      "reference": "Adsorption-induced breathing and swing transitions in ZIF-8.",
-      "doi": "10.1126/science.ade1469"
+      "method": "Scripted rotation of Zn–N–C motifs"
     },
     "featured": true
   },
   {
     "id": "sand_w_cascade",
-    "title": "Tungsten Collision Cascade",
-    "subtitle": "Representative recreation after A.E. Sand et al. (PRL 2022): primary radiation damage in plasma-facing tungsten (original study: 4M-atom 150 keV cascade).",
+    "title": "Displacements in a Tungsten Crystal",
+    "subtitle": "The generator shifts atoms near the center of a body-centered cubic (BCC) lattice. The “damage” column gives each atom’s distance from its original site in Å.",
     "domain": "Defects & Mechanics",
     "atoms": "31,250",
     "frames": "1",
     "file": "archive/w_cascade_150keV.lammpstrj",
     "available": true,
+    "atomTypeMap": {
+      "74": 74
+    },
+    "distanceUnit": "angstrom",
+    "colorBy": "damage",
+    "initialShowBonds": false,
     "colors": [
       "#808080",
       "#a9a9a9",
       "#ffffff"
     ],
     "metadata": {
-      "method": "Radiation Damage MD",
-      "potential": "EAM-ZBL",
-      "temperature": "10 K",
-      "ensemble": "NVE",
-      "reference": "150 keV primary knock-on atom (PKA) cascade evolution over 20 ps.",
-      "doi": "10.1103/PhysRevLett.128.015501"
+      "method": "Synthetic snapshot with random displacements"
     },
     "featured": true
   },
   {
     "id": "elliott_gst_crystallization",
-    "title": "GST Phase-Change Crystallization",
-    "subtitle": "Representative recreation after S.R. Elliott et al. (Nature Comms 2024): ultrafast nucleation in Ge2Sb2Te5 memory materials.",
-    "domain": "Ceramics & Oxides",
+    "title": "Order and Disorder in a Ge–Sb–Te Model",
+    "subtitle": "Compare a rock-salt pattern with randomly placed atoms in the same snapshot. The model contains 1,037 Ge, 1,011 Sb and 2,048 Te atoms.",
+    "domain": "Methods",
     "atoms": "4,096",
     "frames": "1",
     "file": "archive/gst_crystallization.lammpstrj",
     "available": true,
+    "atomTypeMap": {
+      "32": 32,
+      "51": 51,
+      "52": 52
+    },
+    "distanceUnit": "angstrom",
+    "initialShowBonds": false,
     "colors": [
       "#800000",
       "#9a6324",
       "#ffd8b1"
     ],
     "metadata": {
-      "method": "Melt-Quench & Anneal MD",
-      "potential": "Machine Learning (GAP)",
-      "temperature": "600 K",
-      "ensemble": "NVT",
-      "reference": "Tracking the amorphous-to-cubic phase transition via homonuclear bonds.",
-      "doi": "10.1038/s41467-024-11000-0"
+      "method": "Synthetic lattice with a randomized region"
     },
     "featured": true
   },
@@ -616,47 +623,41 @@
   },
   {
     "id": "cuzr_melt",
-    "title": "Cu₆₄Zr₃₆ Metallic Glass",
-    "subtitle": "Melt-quench simulation showing glass transition and short-range order",
+    "title": "Cu–Zr Alloy on an FCC Lattice",
+    "subtitle": "Copper occupies 64% of the sites and zirconium occupies 36%. Both elements sit on the same regular face-centered cubic grid of 15 × 15 × 15 cells.",
     "domain": "Metals & Alloys",
     "atoms": "13,500",
     "frames": "1",
     "file": "gallery/curated/cuzr_melt.xyz",
     "available": true,
+    "initialShowBonds": false,
     "colors": [
       "#4da6ff",
       "#40ff80",
       "#4d4dff"
     ],
     "metadata": {
-      "method": "Molecular Dynamics",
-      "potential": "EAM (Mendelev et al.)",
-      "temperature": "300-2000 K",
-      "ensemble": "NPT",
-      "reference": "Standard melt-quench protocol"
+      "method": "Ideal copper–zirconium lattice model, 3.61 Å cell edge"
     },
     "featured": true
   },
   {
     "id": "al_polycrystal",
-    "title": "Al Polycrystal (Voronoi)",
-    "subtitle": "Grain boundary structure in FCC aluminum with Σ5 misorientation",
+    "title": "Aluminum Single Crystal",
+    "subtitle": "A face-centered cubic (FCC) cell repeats 20 times along each axis. Trace a row of atoms across the crystal to see how the lattice keeps its orientation.",
     "domain": "Metals & Alloys",
     "atoms": "32,000",
     "frames": "1",
     "file": "gallery/al_polycrystal_32k.lammpstrj",
     "available": true,
+    "initialShowBonds": false,
     "colors": [
       "#c0c0c0",
       "#a0a0a0",
       "#ff6b6b"
     ],
     "metadata": {
-      "method": "MD with grain boundary analysis",
-      "potential": "EAM (Mishin et al.)",
-      "temperature": "300 K",
-      "ensemble": "NVT",
-      "reference": "Cubic polycrystal with 8 grains"
+      "method": "Ideal FCC aluminum lattice model, 4.04 Å cell edge"
     },
     "featured": true
   },

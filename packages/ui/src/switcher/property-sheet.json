@@ -112,11 +112,6 @@
    "phase": "solid",
    "meltingPoint": 66
   },
-  "ceder_llzo_diffusion": {
-   "substance": "Li7La3Zr2O12 garnet solid electrolyte",
-   "phase": "solid",
-   "density": 5.1
-  },
   "cholesterol": {
    "phase": "solid",
    "density": 1.05,
@@ -131,12 +126,6 @@
   "cortisol": {
    "phase": "solid",
    "meltingPoint": 220
-  },
-  "coudert_mof_flexibility": {
-   "substance": "ZIF-8 metal-organic framework",
-   "phase": "solid",
-   "density": 0.95,
-   "water": "insoluble"
   },
   "creatine": {
    "phase": "solid",
@@ -178,9 +167,8 @@
    "water": "insoluble"
   },
   "cuzr_melt": {
-   "substance": "copper-zirconium metallic glass",
-   "phase": "solid",
-   "water": "insoluble"
+   "substance": "copper-zirconium alloy (64 atomic percent copper)",
+   "phase": "solid"
   },
   "cyclohexanone": {
    "phase": "liquid",
@@ -209,13 +197,6 @@
   "dopamine": {
    "phase": "solid",
    "meltingPoint": 128
-  },
-  "elliott_gst_crystallization": {
-   "substance": "Ge2Sb2Te5 phase-change alloy",
-   "phase": "solid",
-   "density": 6.3,
-   "meltingPoint": 630,
-   "water": "insoluble"
   },
   "ethanethiol": {
    "phase": "liquid",
