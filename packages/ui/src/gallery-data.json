@@ -560,7 +560,7 @@
       "#444444"
     ],
     "metadata": {
-      "method": "Truncated icosahedron geometry",
+      "method": "Truncated icosahedron geometry of C60",
       "reference": "Discovery paper by H. W. Kroto et al., Nat. 318, 162–163 (1985). https://doi.org/10.1038/318162a0"
     },
     "featured": true
@@ -2206,7 +2206,7 @@
     "metadata": {
       "method": "Procedural rigid-body animation with a spacing adjustment in each frame",
       "reference": "scripts/generate_water_bucket.py",
-      "geometry": "O–H length 0.9572 Å, H–O–H angle 104.5°"
+      "geometry": "H2O with O–H length 0.9572 Å, H–O–H angle 104.5°"
     },
     "featured": true
   }
