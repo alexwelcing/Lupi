@@ -185,6 +185,39 @@ describe("loadGalleryExample mobile atom safety contract", () => {
     expect(useStore.getState().error).toBeNull();
   });
 
+  it.each([
+    [200, null, true],
+    [206, "bytes 0-6/7", true],
+    [206, "bytes 0-6/12", false],
+    [206, "bytes 0-8/9", false],
+    [206, "bytes 2-8/9", false],
+    [206, null, false],
+    [200, "bytes 0-6/12", false],
+  ] as const)("checks dump probe completeness for %i with %s", async (status, range, reuse) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status,
+        headers: new Headers(range ? { "content-range": range } : {}),
+        blob: async () => new Blob(["fixture"]),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        blob: async () => new Blob(["fixture data"]),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    parserMocks.parseFile.mockResolvedValue({ trajectory: trajectory(60_000) });
+
+    const result = await loadGalleryExample(
+      galleryExample({ file: "gallery/fixture.dump" }),
+      { maxAtoms: 50_000 },
+    );
+
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/60,000 atoms/i) });
+    expect(fetchMock).toHaveBeenCalledTimes(reuse ? 1 : 2);
+    expect(await parserMocks.parseFile.mock.calls[0][0].text()).toBe(reuse ? "fixture" : "fixture data");
+  });
+
   it("cannot publish a stale dump-header rejection after navigation supersedes the probe", async () => {
     let current = true;
     const header = "ITEM: NUMBER OF ATOMS\n60000\nITEM: ATOMS id type x y z\n";

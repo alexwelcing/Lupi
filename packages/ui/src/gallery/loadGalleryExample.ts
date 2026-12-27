@@ -431,6 +431,7 @@ export async function loadGalleryExample(
     const STREAMING_BYTES_THRESHOLD = 5 * 1024 * 1024;
     const STREAMING_ATOM_THRESHOLD = 100_000;
     const looksDumpExt = /\.(lammpstrj|dump)$/i.test(example.file);
+    let blob: Blob | undefined;
 
     if (looksDumpExt) {
       const probe = await fetch(url, { headers: { Range: 'bytes=0-4095' } });
@@ -439,8 +440,8 @@ export async function loadGalleryExample(
       }
       const probeBlob = await probe.blob();
       const head = await probeBlob.slice(0, 4096).text();
-      const contentRange = probe.headers.get('content-range') ?? '';
-      const totalMatch = contentRange.match(/\/(\d+)$/);
+      const contentRange = probe.headers.get('content-range');
+      const totalMatch = contentRange?.match(/\/(\d+)$/);
       const totalSize = totalMatch
         ? parseInt(totalMatch[1], 10)
         : (parseInt(probe.headers.get('content-length') ?? '0', 10) || probeBlob.size);
@@ -497,15 +498,23 @@ export async function loadGalleryExample(
         void loadOutputSidecars(example);
         return resultFromCurrentFile();
       }
+
+      // Hosts may ignore Range, or the entire dump may fit in the probe.
+      const wholeResponse = probe.status === 200 && contentRange === null;
+      const wholeRange = probe.status === 206
+        && contentRange === `bytes 0-${probeBlob.size - 1}/${probeBlob.size}`;
+      if (probeBlob.size > 0 && (wholeResponse || wholeRange)) blob = probeBlob;
     }
 
     if (options.includeScience !== false && example.sciencePathIndex != null && example.scienceManifestSha256 != null) {
       // Warm the module alongside the trajectory. attachScienceBundle awaits it and handles failures.
       void loadScienceBundle().catch(() => undefined);
     }
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error(`Failed to fetch: ${resp.status}`);
-    const blob = await resp.blob();
+    if (!blob) {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`Failed to fetch: ${resp.status}`);
+      blob = await resp.blob();
+    }
     const fileObj = new File([blob], example.file.split('/').pop() ?? 'file.dump');
     const { parseFile } = await import('@atlas/parsers');
     const result = await parseFile(fileObj);

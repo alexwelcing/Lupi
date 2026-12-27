@@ -150,10 +150,10 @@ export class OmolService {
       const structureRef = await omolStructureRef(molecule);
       this.structures.set(structureRef, molecule);
       this.rows.set(key, structureRef);
-      while (this.structures.size > MAX_CACHE_ENTRIES) {
-        const oldest = this.structures.keys().next().value;
-        if (!oldest) break;
-        this.structures.delete(oldest);
+      while (this.rows.size > MAX_CACHE_ENTRIES) {
+        const [oldestKey, oldestRef] = this.rows.entries().next().value!;
+        this.rows.delete(oldestKey);
+        this.structures.delete(oldestRef);
       }
       return { molecule, structureRef };
     })();

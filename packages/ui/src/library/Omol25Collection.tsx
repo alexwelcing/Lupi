@@ -280,6 +280,7 @@ export function RemoteBrowser() {
               aria-pressed={collectionId === option.id}
               onClick={() => {
                 setText('');
+                setDebounced('');
                 update({ collection: option.id, q: '', offset: 0 });
               }}
               title={option.description}
