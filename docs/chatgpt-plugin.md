@@ -73,6 +73,6 @@ A link to the Lupi website alone is not proof that the embedded viewer rendered.
 
 ## Deployment boundary
 
-The production Worker route is part of the Cloudflare build and deploy pipeline for `main`. Keep the widget and Worker build from the same commit: the Worker checks the `molecule-v3` widget marker before serving it. Before merging, require successful full LUPI CI, including build-test and mobile-testflight-source, ChatGPT widget checks, Apple packages, and dependency/security gates against the current PR head and current main, with no unresolved blocking reviews.
+The production Worker route is part of the Cloudflare build and deploy pipeline for `main`. Keep the widget and Worker build from the same commit: the Worker checks the `molecule-v3` widget marker before serving it. Pull requests run the required `build-test` trajectory check. Run the ChatGPT widget checks on demand from GitHub Actions.
 
 The package manifest and a passing local test do not activate the endpoint. After merging, verify the production Cloudflare deployment for that exact merge commit and successful custom-domain live checks for `lupi.live`, not merely a build or a `workers.dev` preview. Check deployed `tools/list`, `resources/list`, `resources/read`, OMol25 browse/open and inferred-bond metadata, PubChem lookup, and an installed ChatGPT card. Public directory submission has a separate review process and needs current listing metadata and an installed-host demo.

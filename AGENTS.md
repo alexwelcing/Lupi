@@ -127,7 +127,7 @@ unverified. See `docs/ar/mac-build-2026-10-05.md`.
 and exits on the device, the decisions waiting) and lists where the first
 compile will most likely fail; `apps/apple/README.md` is the how-to.
 
-On Linux, `.github/workflows/apple.yml` runs (only on Apple pull requests)
+On Linux, the manual `.github/workflows/apple.yml` workflow runs
 `swift test` in every package, `tools/apple/parse-app.sh` (syntax) and
 `tools/apple/typecheck-app.sh`, which type-checks the app against the
 packages' real modules and stand-ins for Apple's frameworks spelled as Apple
@@ -787,12 +787,9 @@ pnpm run generate:mcp-manifest
 Owner decision (2026-10-09): punch and solve. Checks cost time; if main
 breaks, fix forward and redeploy.
 
-- **Pull requests:** `.github/workflows/ci.yml` runs one job, `build-test`
-  (about 3 min): `pnpm install --frozen-lockfile`, `pnpm build` (every
-  workspace's typecheck and the web build, which regenerates the MCP
-  manifest) and a pinned-Wrangler `versions upload --dry-run` of the Worker.
-  `apple.yml`, `mobile.yml` and `chatgpt-widget.yml` run only when their own
-  code changes.
+- **Pull requests** run one required job, `build-test`. Run its trajectory
+  test locally with Node 24 and `node --test tests/trajectory.test.mjs`.
+  Apple, mobile and ChatGPT widget checks are manual workflows.
 - **Push to main is the release:** `deploy-cloudflare.yml` builds, deploys,
   checks that `/health` reports the commit and that `/` and its bundle load.
   `deploy-render-backend.yml` redeploys the render backend only when

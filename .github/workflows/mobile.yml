@@ -1,11 +1,7 @@
 name: Mobile TestFlight source
 
-# The Expo app's own check, only when the Expo app changes.
+# Run the Expo app's source check on demand.
 on:
-  pull_request:
-    paths:
-      - 'apps/mobile/**'
-      - '.github/workflows/mobile.yml'
   workflow_dispatch: {}
 
 concurrency:

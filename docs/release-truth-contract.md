@@ -24,7 +24,7 @@ push again.
 | Truth | What exists | What it does not prove |
 |---|---|---|
 | Local | Whatever you ran: `pnpm test`, `pnpm lint`, `pnpm verify:viewer-smoke`, `pnpm test:ui`, `pnpm apple:check`, or a scratch Playwright script you did not commit. | Anything about CI, the deploy or lupi.live. |
-| CI | The pull request's `build-test` job: frozen install, `pnpm build`, and a pinned-Wrangler `versions upload --dry-run`. | That tests or lint pass, or that the app works in a browser. |
+| CI | The required `build-test` job decodes a bundled gallery trajectory with the core parser. | That the app builds, other tests or lint pass, or the viewer works in a browser. |
 | Deploy | The `deploy-cloudflare.yml` run for the push to `main`: `wrangler deploy` succeeded. | That lupi.live serves it. |
 | Live API | The same run waits for `https://lupi.live/health` to report the pushed commit. | MCP, render, auth or dataset behavior. Check those by hand when a change touches them. |
 | Public site | The same run checks that `/` and its `/assets/index-*.js` load. | That a molecule opens, the controls work or exports return bytes, unless someone looked. |

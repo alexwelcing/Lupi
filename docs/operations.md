@@ -66,13 +66,12 @@ same dump compatibility contract used by the viewer.
 
 ## CI
 
-`.github/workflows/ci.yml` runs one job, `build-test`, on pull requests:
-`pnpm install --frozen-lockfile`, `pnpm build` and a pinned-Wrangler
-`versions upload --dry-run` (about 3 minutes). Its name is the required check
-of the `main` ruleset. It runs no tests, lint, audit or Playwright, and has no
-push trigger. Dependabot alerts in the repository's GitHub settings replace
-the old dependency-audit gate. The path-filtered workflows are listed in
-[ci-trigger-policy.md](ci-trigger-policy.md).
+The only required pull request check is `build-test` in
+`.github/workflows/ci.yml`. Run `node --test tests/trajectory.test.mjs` with
+Node 24 to reproduce it locally. The test decodes all frames of the gallery's
+oscillation example without a dependency install. The build runs on `main`.
+Apple, mobile and widget workflows are available on demand. See
+[ci-trigger-policy.md](ci-trigger-policy.md) for triggers.
 
 ## Deploy
 

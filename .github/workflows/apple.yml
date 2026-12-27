@@ -3,17 +3,12 @@ name: Apple packages
 # The native app (apps/apple) is built and signed on the owner's Mac (D2 as
 # amended 2026-10-04), so CI covers only what Linux can prove: every pure-Swift
 # package's tests and that the app's own sources parse and type-check against
-# stand-ins for Apple's frameworks, on Apple pull requests only. The release
+# stand-ins for Apple's frameworks, on demand. The release
 # builds (LupiScale's 8 ms buildCut gate) and `pnpm apple:check` (the Swift
 # generated from the web's TypeScript is current) are local tools.
 
 on:
   workflow_dispatch: {}
-  pull_request:
-    paths:
-      - 'apps/apple/**'
-      - 'tools/apple/**'
-      - '.github/workflows/apple.yml'
 
 concurrency:
   group: lupi-apple-${{ github.ref }}

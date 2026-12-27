@@ -2,19 +2,6 @@ name: ChatGPT widget checks
 
 on:
   workflow_dispatch: {}
-  pull_request:
-    paths:
-      - 'apps/chatgpt-widget/**'
-      - 'apps/mcp-worker/src/chatgpt*'
-      - 'apps/mcp-worker/src/discovery*'
-      - 'packages/core/src/jev/**'
-      - 'packages/core/src/omol25/**'
-      - 'packages/core/src/bonds/**'
-      - 'plugins/lupi-live/**'
-      - 'tools/verify-chatgpt-inspection.mts'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/chatgpt-widget.yml'
 
 permissions:
   contents: read
