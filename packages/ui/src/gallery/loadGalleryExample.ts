@@ -13,7 +13,6 @@ import {
 import type { ViewerOpenResult } from '../viewer/openTypes';
 import type { Frame, Trajectory } from '@atlas/core/types';
 import { resolveExampleUrl, type GalleryExample, publicAssetUrl } from './catalog';
-import { verifiedScienceBundleForManifestSha256 } from '../science/scienceBundle';
 import { minimumImageUnwrapTrajectory } from '../science/minimumImage';
 import {
   assertViewerLoadCurrent,
@@ -201,6 +200,8 @@ async function loadOutputSidecars(example: GalleryExample): Promise<void> {
   }
 }
 
+const loadScienceBundle = () => import('../science/scienceBundle');
+
 /**
  * Attach the validated Z1 science bundle to the just-loaded file when the
  * gallery entry declares a canonical manifest digest. This is the real load path for
@@ -222,6 +223,10 @@ export async function attachScienceBundle(
   }
   const file = useStore.getState().file;
   if (!file) return;
+  const { verifiedScienceBundleForManifestSha256 } = await loadScienceBundle();
+  if (!viewerLoadIsCurrent(isCurrent) || useStore.getState().file !== file) {
+    throw new ViewerLoadSupersededError();
+  }
   const science = await verifiedScienceBundleForManifestSha256(
     example.scienceManifestSha256,
     file.trajectory,
@@ -494,6 +499,10 @@ export async function loadGalleryExample(
       }
     }
 
+    if (options.includeScience !== false && example.sciencePathIndex != null && example.scienceManifestSha256 != null) {
+      // Warm the module alongside the trajectory. attachScienceBundle awaits it and handles failures.
+      void loadScienceBundle().catch(() => undefined);
+    }
     const resp = await fetch(url);
     if (!resp.ok) throw new Error(`Failed to fetch: ${resp.status}`);
     const blob = await resp.blob();
