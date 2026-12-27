@@ -46,6 +46,24 @@ describe('study facts', () => {
     expect(example?.title).toBe('Aspirin');
   });
 
+  it('keeps the acid O-H and ester bands together on the aspirin sheet', () => {
+    const facts = buildMoleculeStudyFacts({ file: makeFile(), frameIndex: 0 })!;
+    const { spectroscopyChecks, mechanismPriorities } = facts.ochemCompanion;
+    expect(spectroscopyChecks.find(cue => cue.signal.includes('ester'))?.reason).toMatch(/carboxylic acid.*broad O-H/);
+    expect(mechanismPriorities.find(step => step.id === 'acyl-substitution')?.why).toMatch(/C=O bond reforms.*leaving group departs/);
+  });
+
+  it.each([
+    ['acetaldehyde', /carbonyl carbon.*9–10 ppm/],
+    ['acetone', /lacks the aldehydic proton/],
+    ['ethylene_oxide', /two ring carbons are equivalent/],
+  ] as const)('gives the relevant structural clue on the printed %s sheet', (id, clue) => {
+    const file = makeFile(`/gallery/curated/organic/${id}.xyz`, `${id}.xyz`);
+    const facts = buildMoleculeStudyFacts({ file, frameIndex: 0 })!;
+    expect(facts.galleryExample?.id).toBe(id);
+    expect(renderStudySheetHtml(facts)).toMatch(clue);
+  });
+
   it('does not invent small-molecule bonds when source topology is absent', () => {
     const file = makeFile('local://pending-bonds.xyz', 'pending-bonds.xyz');
     file.trajectory.frames[0].bonds = new Int32Array(0);
