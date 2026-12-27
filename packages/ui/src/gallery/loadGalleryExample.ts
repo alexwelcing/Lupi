@@ -343,9 +343,9 @@ export async function loadGalleryExample(
       return resultFromCurrentFile();
     }
 
-    const { isGlimbinUrl } = await import('@atlas/parsers/StreamingLoader');
+    const { isGlimbinUrl, StreamingLoader } = await import('@atlas/parsers/StreamingLoader');
+    assertViewerLoadCurrent(options.isCurrent);
     if (isGlimbinUrl(url)) {
-      const { StreamingLoader } = await import('@atlas/parsers/StreamingLoader');
       const loader = new StreamingLoader(url, {
         onProgress: (phase, progress) => {
           if (!viewerLoadIsCurrent(options.isCurrent)) return;
@@ -361,6 +361,7 @@ export async function loadGalleryExample(
       }, DEFAULT_STREAMING_RESIDENT_FRAMES);
 
       await loader.fetchHeader();
+      assertViewerLoadCurrent(options.isCurrent, () => loader.dispose());
       await loader.fetchIndex();
       assertViewerLoadCurrent(options.isCurrent, () => loader.dispose());
       const meta = loader.getMetadata()!;

@@ -145,13 +145,13 @@ export async function loadMoleculeSource(loadUrl: string, options: LoadMoleculeS
   useStore.getState().setLoading(true, 0);
 
   try {
-    const { isGlimbinUrl, autoDetectLoader } = await import('@atlas/parsers/StreamingLoader');
+    const { isGlimbinUrl, autoDetectLoader, StreamingLoader } = await import('@atlas/parsers/StreamingLoader');
+    assertViewerLoadCurrent(options.isCurrent);
     const fetchOptions: Pick<RequestInit, 'redirect'> = options.strictRemote ? { redirect: 'error' } : {};
     const loaderType = isGlimbinUrl(loadUrl) ? 'streaming' : await autoDetectLoader(loadUrl, fetchOptions);
     assertViewerLoadCurrent(options.isCurrent);
 
     if (loaderType === 'streaming') {
-      const { StreamingLoader } = await import('@atlas/parsers/StreamingLoader');
       const loader = new StreamingLoader(loadUrl, {
         onProgress: (phase, progress) => {
           if (!viewerLoadIsCurrent(options.isCurrent)) return;
@@ -167,7 +167,9 @@ export async function loadMoleculeSource(loadUrl: string, options: LoadMoleculeS
       }, DEFAULT_STREAMING_RESIDENT_FRAMES, fetchOptions);
 
       await loader.fetchHeader();
+      assertViewerLoadCurrent(options.isCurrent, () => loader.dispose());
       await loader.fetchIndex();
+      assertViewerLoadCurrent(options.isCurrent, () => loader.dispose());
       const frame0 = applyCatalogTypeMap(await loader.fetchFrame(0), catalogTypeMap);
       assertViewerLoadCurrent(options.isCurrent, () => loader.dispose());
       const meta = loader.getMetadata()!;
