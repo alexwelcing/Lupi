@@ -2293,6 +2293,13 @@ function savedViewThumbnail(doc: Record<string, unknown>): SavedViewThumbnailByt
   }
 }
 
+// Social previews never need the inline XYZ coordinates or the saved viewer state.
+const SAVED_VIEW_CARD_FIELDS = ['visibility', 'thumbnail.dataUrl'];
+const SAVED_VIEW_SHARE_FIELDS = [
+  ...SAVED_VIEW_CARD_FIELDS, 'slug', 'title', 'molecule.url', 'molecule.name', 'molecule.atomCount',
+  'thumbnail.width', 'thumbnail.height',
+];
+
 async function serveSavedViewCard(request: Request, env: Env) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
@@ -2301,7 +2308,7 @@ async function serveSavedViewCard(request: Request, env: Env) {
   const notFound = () => new Response('Not found', { status: 404, headers: { 'cache-control': 'no-cache' } });
   if (!slug) return notFound();
   try {
-    const doc = await readSavedViewDoc(slug, env);
+    const doc = await readSavedViewDoc(slug, env, SAVED_VIEW_CARD_FIELDS);
     if (!doc || (doc.visibility !== 'public' && doc.visibility !== 'unlisted')) return notFound();
     const thumbnail = savedViewThumbnail(doc);
     if (!thumbnail) return notFound();
@@ -2333,7 +2340,7 @@ async function renderSavedViewShare(request: Request, env: Env) {
 
   if (slug) {
     try {
-      const doc = await readSavedViewDoc(slug, env);
+      const doc = await readSavedViewDoc(slug, env, SAVED_VIEW_SHARE_FIELDS);
       // Public views are indexed; unlisted views open from their link but
       // carry noindex. Anything else stays a 404.
       if (doc?.visibility === 'public' || doc?.visibility === 'unlisted') {
@@ -2367,10 +2374,11 @@ function savedViewSlugFromPath(pathname: string) {
   }
 }
 
-async function readSavedViewDoc(slug: string, env: Env): Promise<Record<string, unknown> | null> {
+async function readSavedViewDoc(slug: string, env: Env, fields: readonly string[]): Promise<Record<string, unknown> | null> {
   if (!env.FIREBASE_PROJECT_ID) return null;
   const url = new URL(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/lupiViews/${encodeURIComponent(slug)}`);
   if (env.FIREBASE_WEB_API_KEY) url.searchParams.set('key', env.FIREBASE_WEB_API_KEY);
+  for (const field of fields) url.searchParams.append('mask.fieldPaths', field);
   const response = await fetch(url, { headers: { accept: 'application/json' } });
   if (response.status === 404 || response.status === 403) return null;
   if (!response.ok) throw new Error(`Firestore REST ${response.status}`);

@@ -499,6 +499,13 @@ describe('lupi Cloudflare MCP worker', () => {
             },
           },
         },
+        thumbnail: {
+          mapValue: { fields: {
+            dataUrl: { stringValue: 'data:image/jpeg;base64,/9j/2Q==' },
+            width: { integerValue: '320' },
+            height: { integerValue: '180' },
+          } },
+        },
       },
     }), { headers: { 'content-type': 'application/json' } })));
 
@@ -509,10 +516,37 @@ describe('lupi Cloudflare MCP worker', () => {
     });
     const html = await res.text();
 
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const params = new URL(String(vi.mocked(fetch).mock.calls[0][0])).searchParams;
+    expect(params.get('key')).toBe('public-web-key');
+    expect(params.getAll('mask.fieldPaths').sort()).toEqual([
+      'molecule.atomCount', 'molecule.name', 'molecule.url', 'slug',
+      'thumbnail.dataUrl', 'thumbnail.height', 'thumbnail.width', 'title', 'visibility',
+    ]);
     expect(res.status).toBe(200);
     expect(html).toContain('Copper Publish | Lupi');
     expect(html).toContain('5,000 atoms');
     expect(html).toContain('https://lupi.live/#/view/copper-publish');
+    expect(html).toContain('https://lupi.live/view/copper-publish/card.jpg');
+    expect(html).toContain('property="og:image:width" content="320"');
+    expect(html).toContain('property="og:image:height" content="180"');
+  });
+
+  it('requests only visibility and image data for a saved-view card', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      fields: {
+        visibility: { stringValue: 'unlisted' },
+        thumbnail: { mapValue: { fields: { dataUrl: { stringValue: 'data:image/jpeg;base64,/9j/2Q==' } } } },
+      },
+    })));
+
+    const res = await handleRequest(req('/view/quiet-view/card.jpg'), { FIREBASE_PROJECT_ID: 'demo' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const params = new URL(String(vi.mocked(fetch).mock.calls[0][0])).searchParams;
+    expect(params.getAll('mask.fieldPaths').sort()).toEqual(['thumbnail.dataUrl', 'visibility']);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/jpeg');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(Uint8Array.of(255, 216, 255, 217));
   });
 
   it('serves unlisted saved views from their link with noindex', async () => {
