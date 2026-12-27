@@ -20,6 +20,8 @@ export type ScienceDataRouteResult = Response | null;
 
 export interface ScienceDataOptions {
   fetcher?: typeof fetch;
+  /** Shared only by the metadata and XYZ routes for one OMol25 open. */
+  rowMemo?: Map<string, UpstreamPage>;
   /** Structure cache: undefined uses the Workers default cache when there is one; null disables caching. */
   cache?: Cache | null;
   /** Upstream budgets in ms; tests shorten them. */
@@ -649,10 +651,13 @@ function upstreamFailure(response: Response, payload: JsonRecord, dataset: OmolD
   }, { status: 502, headers: { 'cache-control': 'no-store' } });
 }
 
-type UpstreamJson = { response: Response; payload: JsonRecord } | 'slow' | 'unreachable';
+type UpstreamPage = { response: Response; payload: JsonRecord };
+type UpstreamJson = UpstreamPage | 'slow' | 'unreachable';
 
 /** One Dataset Viewer call under a deadline that also covers reading the body. */
 async function fetchUpstreamJson(url: URL, timeoutMs: number, options: ScienceDataOptions): Promise<UpstreamJson> {
+  const shared = options.rowMemo?.get(url.href);
+  if (shared) return shared;
   const fetcher = options.fetcher ?? fetch;
   try {
     const response = await fetcher(url, {
@@ -667,7 +672,9 @@ async function fetchUpstreamJson(url: URL, timeoutMs: number, options: ScienceDa
     } catch {
       // A non-JSON body is reported through the status code below.
     }
-    return { response, payload };
+    const page = { response, payload };
+    if (response.status === 200) options.rowMemo?.set(url.href, page);
+    return page;
   } catch (error) {
     const name = (error as { name?: unknown } | null)?.name;
     return name === 'TimeoutError' || name === 'AbortError' ? 'slow' : 'unreachable';
