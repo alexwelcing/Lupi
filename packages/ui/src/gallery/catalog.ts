@@ -78,6 +78,17 @@ export interface GalleryExample {
 
 export const EXAMPLES: GalleryExample[] = galleryData as GalleryExample[];
 
+// Keep path routing synchronous without loading the canonical Z1 manifests.
+export const DEFAULT_Z1_SCIENCE_PATH_INDEX = 16;
+
+export function scienceGalleryIdForPathIndex(pathIndex: number): string | null {
+  return EXAMPLES.find((example) => example.sciencePathIndex === pathIndex)?.id ?? null;
+}
+
+export function sciencePathIndexForGalleryId(id: string): number | null {
+  return EXAMPLES.find((example) => example.id === id)?.sciencePathIndex ?? null;
+}
+
 export const DOMAIN_COLORS: Record<Domain, string> = {
   'Metals & Alloys': '#e8b4b8',
   'Ceramics & Oxides': '#a8d5ba',

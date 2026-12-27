@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from '../store';
 import { resetStore } from '../test-utils';
 import { CANONICAL_BUNDLE_REGISTRY } from '../science/canonicalBundleRegistry';
+import * as scienceBundle from '../science/scienceBundle';
 import { ViewerLoadSupersededError } from '../viewer/loadGuard';
 import { EXAMPLES, type GalleryExample } from './catalog';
 import { attachScienceBundle, unwrapGalleryScienceTrajectory } from './loadGalleryExample';
@@ -85,6 +86,21 @@ describe('attachScienceBundle canonical gallery load', () => {
       .rejects.toBeInstanceOf(ViewerLoadSupersededError);
     expect(useStore.getState().file?.science).toBeUndefined();
     expect(useStore.getState().activePanel).toBeNull();
+  });
+
+  it('skips verification if the file changes while the science module loads', async () => {
+    const verifier = vi.spyOn(scienceBundle, 'verifiedScienceBundleForManifestSha256');
+    try {
+      loadCanonicalFile(16);
+      const pending = attachScienceBundle(z1('z1_science_path_16'));
+      loadCanonicalFile(14);
+      await expect(pending).rejects.toBeInstanceOf(ViewerLoadSupersededError);
+      expect(verifier).not.toHaveBeenCalled();
+      expect(useStore.getState().file?.science).toBeUndefined();
+      expect(useStore.getState().activePanel).toBeNull();
+    } finally {
+      verifier.mockRestore();
+    }
   });
 
   it('is a no-op for ordinary gallery entries', async () => {

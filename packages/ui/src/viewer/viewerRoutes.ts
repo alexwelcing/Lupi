@@ -1,5 +1,5 @@
 import type { SeoEducationKind } from '../landing/SeoEducationPage';
-import { slugifySavedViewTitle } from '../savedViews';
+import { slugifySavedViewTitle } from '../savedViewSlug';
 
 export function currentHashRoute() {
   if (typeof window === 'undefined') return '/';

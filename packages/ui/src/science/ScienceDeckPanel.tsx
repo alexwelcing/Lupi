@@ -14,7 +14,7 @@
 
 import { SciencePathPanel, type SciencePanelTheme } from './SciencePathPanel';
 import type { ScienceViewerBundle } from './scienceBundle';
-import { DEFAULT_Z1_SCIENCE_PATH_INDEX } from './scienceBundle';
+import { DEFAULT_Z1_SCIENCE_PATH_INDEX } from '../gallery/catalog';
 
 /**
  * Dark-glass palette matching the command deck (`#22d3d7` accent, `#081019`
