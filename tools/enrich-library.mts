@@ -16,6 +16,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { GalleryExample } from '../packages/ui/src/gallery/catalog';
+import { galleryFacts } from '../packages/ui/src/library/galleryFacts';
 import {
   FACETS,
   FACET_GROUP_LABELS,
@@ -47,7 +49,7 @@ const OUT = path.join(root, 'packages/ui/src/library/library-facts.json');
 const CONCURRENCY = 6;
 
 const read = (file: string) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
-const gallery = read('packages/ui/src/gallery-data.json') as Array<Record<string, unknown>>;
+const gallery = read('packages/ui/src/gallery-data.json') as GalleryExample[];
 const nomenclature = read('packages/ui/src/gallery-nomenclature.json').entries as Record<string, { molecularFormula?: string }>;
 const sheet = read('packages/ui/src/switcher/property-sheet.json').entries as Record<string, unknown>;
 
@@ -146,17 +148,21 @@ process.exit(failures.length ? 1 : 0);
 
 /** Coverage: what the library has, what it lacks, and what is uncertain. */
 function report() {
-  const facts = existing?.entries ?? {};
-  const counts = facetCounts(Object.values(facts).map((entry) => entry.facts));
+  const facts = gallery.flatMap((entry) => {
+    const key = `gallery:${entry.id}`;
+    const stored = existing?.entries[key];
+    return stored && subjects.has(key) ? [galleryFacts(entry, stored, evidenceByKey.get(key)).facts] : [];
+  });
+  const counts = facetCounts(facts);
   const uncertain = new Map<string, number>();
-  for (const entry of Object.values(facts)) {
-    for (const [id, value] of Object.entries(entry.facts)) if ((value ?? 0) >= 0.4 && (value ?? 0) < 0.6) uncertain.set(id, (uncertain.get(id) ?? 0) + 1);
+  for (const entry of facts) {
+    for (const [id, value] of Object.entries(entry)) if ((value ?? 0) >= 0.4 && (value ?? 0) < 0.6) uncertain.set(id, (uncertain.get(id) ?? 0) + 1);
   }
   const noEvidence = [...subjects].filter(([, subject]) => !subject.evidence && !subject.formula).map(([key]) => key);
   const rows = FACETS.map((definition) => ({ id: definition.id, group: definition.group, label: definition.label, entries: counts.get(definition.id) ?? 0, uncertain: uncertain.get(definition.id) ?? 0 }));
   const summary = {
     entries: subjects.size,
-    judged: Object.keys(facts).length,
+    judged: facts.length,
     stale: stale.length,
     taxonomy,
     prompt: FACTS_PROMPT_VERSION,

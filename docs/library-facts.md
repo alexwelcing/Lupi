@@ -37,6 +37,10 @@ library contains. Library facts turn it into a layer that lasts:
    275,000 input tokens (roughly $0.01).
 4. **Search reads the facts as data.** A facet filter costs nothing, works
    without Jev, and gives the same answer in the switcher and to agents.
+   `galleryFacts.ts` drops previously derived values and applies the current
+   reference sheet. Static models and scripted animations stay out of the
+   simulation filter. Point art and schematic demos carry no bulk properties.
+   The offline report and related molecule links use the same rules.
 
 ## Search as a multi-step process
 
@@ -119,15 +123,13 @@ What the live runs changed, in order:
 ## What the library has, and lacks
 
 `pnpm run report:library-facts` prints coverage per facet with no API call.
-Today, with 103 entries:
+Of the 103 gallery entries, 102 are searchable files. The remaining entry
+opens the billion-atom rendering test directly.
 
-- Thinnest: framework or polymer 1, fuel 1, aircraft 2, sugar 2, lipid or
-  steroid 2, DNA or RNA part 2, amino acid 3, batteries 3, gems 3, magnetic 3,
-  sweet 3.
-- Deepest: small molecule 67, solid 68, made by people 47, from plants 39,
-  simulation 32.
-- 13 entries have neither a formula nor reference evidence (the QR codes,
-  scale tests, and research paths). They are never ranked by a property.
+- The simulation filter covers eight dynamics runs and four Z1 paths.
+- The water grid and zinc rotation no longer appear under “floats in water”.
+- Fourteen files have neither a molecular formula nor reference evidence.
+  These include point art, schematic models, and research paths.
 
 Coverage is the acquisition list. Titanium, steel, gold, PET, methane,
 propane, octane, magnetite, and a fatty acid would each fill a facet that

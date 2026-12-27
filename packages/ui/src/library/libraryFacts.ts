@@ -1,4 +1,7 @@
-import { FACETS, FACT_THRESHOLD, facetById, parseFacetMap, type FacetDefinition, type FacetId, type LibraryFactsFile } from '@atlas/core';
+import { FACETS, FACT_THRESHOLD, facetById, parsePropertyEvidence, type FacetDefinition, type FacetId, type LibraryFactsFile } from '@atlas/core';
+import gallery from '../gallery-data.json';
+import propertySheet from '../switcher/property-sheet.json';
+import { galleryFacts } from './galleryFacts';
 import rawFacts from './library-facts.json';
 
 /**
@@ -8,16 +11,23 @@ import rawFacts from './library-facts.json';
  */
 const FILE = rawFacts as unknown as LibraryFactsFile;
 
-const FACTS = new Map<string, Partial<Record<FacetId, number>>>(
-  Object.entries(FILE.entries).map(([key, entry]) => [key, parseFacetMap(entry.facts)]),
-);
-const DERIVED = new Map<string, ReadonlySet<string>>(Object.entries(FILE.entries).map(([key, entry]) => [key, new Set(entry.derived ?? [])]));
+const SHEET: Record<string, unknown> = propertySheet.entries;
+const FACTS = new Map<string, Partial<Record<FacetId, number>>>();
+const DERIVED = new Map<string, ReadonlySet<string>>();
+for (const entry of gallery) {
+  const key = `gallery:${entry.id}`;
+  const stored = FILE.entries[key];
+  if (!stored) continue;
+  const { facts, derived } = galleryFacts(entry, stored, parsePropertyEvidence(SHEET[entry.id]));
+  FACTS.set(key, facts);
+  DERIVED.set(key, new Set(derived));
+}
 
 export function factsFor(key: string): Partial<Record<FacetId, number>> | undefined {
   return FACTS.get(key);
 }
 
-/** True when the reference sheet, not Jev, decided this facet for the entry. */
+/** True when the reference sheet or model type decided this facet for the entry. */
 export function isDerivedFact(key: string, facet: FacetId): boolean {
   return DERIVED.get(key)?.has(facet) ?? false;
 }

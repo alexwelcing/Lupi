@@ -492,9 +492,9 @@
    "water": "miscible"
   },
   "water_cluster_64": {
-   "substance": "ice",
-   "phase": "solid",
-   "density": 0.917,
+   "substance": "water",
+   "phase": "liquid",
+   "density": 0.997,
    "meltingPoint": 0,
    "boilingPoint": 100,
    "water": "miscible"
