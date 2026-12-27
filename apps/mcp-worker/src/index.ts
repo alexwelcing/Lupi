@@ -2136,17 +2136,19 @@ async function proxyExternalAsset(request: Request, env: Env) {
 
 async function readLargeAssetFromR2(objectPath: string, request: Request, env: Env) {
   if (!env.ASSETS) return null;
-  const head = await env.ASSETS.head(objectPath);
-  if (!head) return null;
+  // A full GET includes the metadata. Only HEAD and ranges need it up front.
+  const fullGet = request.method === 'GET' && !request.headers.has('range');
+  const metadata = fullGet ? await env.ASSETS.get(objectPath) : await env.ASSETS.head(objectPath);
+  if (!metadata) return null;
 
   const headers = new Headers();
-  head.writeHttpMetadata?.(headers);
+  metadata.writeHttpMetadata?.(headers);
   headers.set('accept-ranges', 'bytes');
   headers.set('cache-control', 'public, max-age=31536000, immutable');
   headers.set('content-type', headers.get('content-type') || contentTypeForObjectPath(objectPath));
   headers.set('x-lupi-asset-source', 'r2');
 
-  const size = head.size ?? Number(head.customMetadata?.byteLength ?? 0);
+  const size = metadata.size ?? Number(metadata.customMetadata?.byteLength ?? 0);
   const range = parseSingleByteRange(request.headers.get('range'), size);
   if (range?.unsatisfiable) {
     headers.set('content-range', `bytes */${size}`);
@@ -2158,7 +2160,7 @@ async function readLargeAssetFromR2(objectPath: string, request: Request, env: E
     return new Response(null, { headers });
   }
 
-  const object = await env.ASSETS.get(objectPath, range?.r2 ? { range: range.r2 } : undefined);
+  const object = fullGet ? metadata : await env.ASSETS.get(objectPath, range?.r2 ? { range: range.r2 } : undefined);
   if (!object) return null;
   const body = object.body ?? (object.arrayBuffer ? await object.arrayBuffer() : null);
   if (range?.contentRange) {
