@@ -18,10 +18,13 @@ export const savedViewsProvider: MoleculeProvider = {
     const uid = currentUid();
     if (!firebaseDb || !uid) return [];
 
-    const snap = await getDocs(
-      query(collection(firebaseDb, COLLECTION), where('ownerId', '==', uid), limit(50)),
-    );
     const text = q.text.toLowerCase().trim();
+    const resultLimit = q.limit ?? 25;
+    // Text matches can occur anywhere in the first 50 views. Browsing only needs the requested prefix.
+    const readLimit = !text && Number.isInteger(resultLimit) && resultLimit > 0 ? Math.min(resultLimit, 50) : 50;
+    const snap = await getDocs(
+      query(collection(firebaseDb, COLLECTION), where('ownerId', '==', uid), limit(readLimit)),
+    );
 
     return snap.docs
       .map((d) => ({
@@ -29,7 +32,7 @@ export const savedViewsProvider: MoleculeProvider = {
         title: String(d.get('title') ?? 'Saved view'),
       }))
       .filter((v) => !text || v.title.toLowerCase().includes(text) || v.slug.toLowerCase().includes(text))
-      .slice(0, q.limit ?? 25)
+      .slice(0, resultLimit)
       .map((v) => ({
         id: v.slug,
         source: 'saved',
