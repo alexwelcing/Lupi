@@ -1,3 +1,4 @@
+import { writeMoleculeUrl } from './browseHistory';
 import { EXAMPLES } from '../gallery/catalog';
 import { loadGalleryExample } from '../gallery/loadGalleryExample';
 import { loadMoleculeSource } from '../loadMoleculeSource';
@@ -17,6 +18,7 @@ function syncHistory(request: ViewerOpenRequest): void {
   if (mode === 'none' || request.kind === 'saved-view') return;
 
   const url = new URL(window.location.href);
+  url.searchParams.delete('molecule');
   if (request.kind === 'gallery') {
     url.searchParams.set('sim', request.id);
     url.searchParams.delete('load');
@@ -25,11 +27,7 @@ function syncHistory(request: ViewerOpenRequest): void {
     url.searchParams.delete('sim');
   }
 
-  if (mode === 'replace') {
-    window.history.replaceState({}, '', url);
-  } else {
-    window.history.pushState({}, '', url);
-  }
+  writeMoleculeUrl(url, mode);
 }
 
 function clearFailedGalleryUrl(id: string): void {

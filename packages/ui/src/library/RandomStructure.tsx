@@ -12,13 +12,17 @@ const FAILURE = 'OMol25’s host didn’t answer. Try again, or open a pick.';
 export function RandomStructure() {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [opened, setOpened] = useState(false);
   useEffect(() => {
+    // React resumes the browse tree on Back. Never roll again without a tap.
+    if (opened) return;
     let alive = true;
     markOpenEntry('library');
     import('../molecules/randomOmol')
       .then(({ openRandomOmol25Molecule }) => openRandomOmol25Molecule())
       .then((result) => {
-        if (alive && !result.ok && !/superseded/i.test(result.message)) setError(result.message);
+        if (result.ok || /superseded/i.test(result.message)) setOpened(true);
+        else if (alive) setError(result.message);
       })
       .catch(() => {
         if (alive) setError(FAILURE);
@@ -26,24 +30,23 @@ export function RandomStructure() {
     return () => {
       alive = false;
     };
-  }, [attempt]);
+  }, [attempt, opened]);
   return (
     <div className="library-intro" aria-live="polite">
-      {error ? (
+      {error || opened ? (
         <>
-          <p className="finder-error" role="alert">
-            {error}
-          </p>
+          {error && <p className="finder-error" role="alert">{error}</p>}
           <p className="student-actions">
             <button
               type="button"
               className="student-secondary"
               onClick={() => {
                 setError(null);
+                setOpened(false);
                 setAttempt((n) => n + 1);
               }}
             >
-              Try again
+              {opened ? 'Pick another structure' : 'Try again'}
             </button>
             <a className="student-secondary" href="/library/omol25">
               Open a pick

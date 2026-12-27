@@ -45,6 +45,7 @@ import {
 } from './gallery/catalog';
 import { getBackdropRadiusLimit, useViewerSceneModel } from './viewer/useViewerSceneModel';
 import { ViewerCanvas, budgetAtomCount } from './viewer/ViewerCanvas';
+import { HomeQuestion, GuideHighlights, useHomeGuide } from './viewer/HomeQuestion';
 import { selectViewerFrames } from './viewer/artifactFrameSelection';
 import { PresetLegacyBridge } from './viewer/PresetLegacyBridge';
 
@@ -463,7 +464,10 @@ export function ViewerApp() {
     const onPopState = () => {
       void reconcileMoleculeUrl();
     };
-    void reconcileMoleculeUrl();
+    // A local file is already in the store when the landing shell hands
+    // off. Its URL has no molecule parameter. Only a later Back should
+    // treat that address as a request to clear the scene.
+    if (!useStore.getState().file || opensMolecule()) void reconcileMoleculeUrl();
     window.addEventListener('popstate', onPopState);
     return () => {
       navigationGeneration += 1;
@@ -622,6 +626,7 @@ export function ViewerApp() {
   const isBatchExport = new URLSearchParams(window.location.search).get('batchExport') === 'true';
   const mobileTimelineActive = isMobile && !!file && totalFrames > 1;
   const [uiStowed, setUiStowed] = useState(false);
+  const homeGuide = useHomeGuide(file, uiStowed || !!activePanel || studyLensOpen || isEmbeddedMobileViewer);
 
   const clearLoadedFile = useCallback(() => {
     // A streamed trajectory owns abort controllers, subscriptions, loader
@@ -733,6 +738,7 @@ export function ViewerApp() {
                 activeVectorField={activeVectorField}
                 setVectorStats={setVectorStats}
               />
+              {homeGuide?.revealed && <GuideHighlights guide={homeGuide} />}
               <CameraManager
                 fileId={file?.name}
                 center={center}
@@ -742,6 +748,7 @@ export function ViewerApp() {
               <PresetLegacyBridge />
             </ViewerCanvas>
             <FirstFrameOverlay />
+            {homeGuide && <HomeQuestion guide={homeGuide} mobile={isMobile} />}
 
             {!isEmbeddedMobileViewer && import.meta.env.DEV && showDebugHud && <StateInspector />}
             {!isEmbeddedMobileViewer && <RendererWarningToast />}

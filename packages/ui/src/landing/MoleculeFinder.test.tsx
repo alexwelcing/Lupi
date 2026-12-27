@@ -70,6 +70,49 @@ describe('MoleculeFinder', () => {
     expect(openMolecule).not.toHaveBeenCalled();
   });
 
+  it('waits for an explicit choice of isomers, including a pasted formula with subscripts', async () => {
+    render(<MoleculeFinder />);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'C₂H₆S' } });
+    expect(screen.getByRole('option', { name: /Dimethyl Sulfide/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /Ethanethiol/ })).toBeTruthy();
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openMolecule).not.toHaveBeenCalled();
+    expect(openPubChemMolecule).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(openMolecule).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens the exact gallery CID locally and sends other IDs to the PubChem CID endpoint', async () => {
+    render(<MoleculeFinder />);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'CID 5484387' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search molecules' }));
+    await waitFor(() => expect(openMolecule).toHaveBeenCalledWith({ kind: 'gallery', id: 'alanine_dipeptide', history: 'push' }));
+    fireEvent.change(input, { target: { value: '548' } });
+    await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+    expect(openPubChemMolecule).toHaveBeenCalledWith({ cid: 548 });
+  });
+
+  it('uses reviewed filters across the whole gallery and clears the choices on Escape', () => {
+    render(<MoleculeFinder />);
+    const input = screen.getByRole('combobox');
+    fireEvent.click(screen.getByRole('button', { name: 'Pure carbon' }));
+    expect(screen.getAllByRole('option')).toHaveLength(5);
+    expect(screen.queryByRole('option', { name: /Graphene Nanoribbon/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Amino acids & peptides' }));
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    expect(screen.getByRole('option', { name: /Alanine Dipeptide/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Can float on water' }));
+    expect(screen.getAllByRole('option')).toHaveLength(10);
+    expect(screen.queryByRole('option', { name: /Ethanol/ })).toBeNull();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Can float on water' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('merges local and remote hits without duplicates', () => {
     const local = searchLocalMolecules('caff', 3);
     const merged = mergeFinderResults('caff', local, ['Caffeine', 'caffeine citrate']);
@@ -120,9 +163,8 @@ describe('MoleculeFinder', () => {
     });
   });
 
-  it('links the scope line to OMol25 and offers no OMol25 handoff for a word', () => {
+  it('offers no OMol25 formula handoff for a word', () => {
     render(<MoleculeFinder />);
-    expect(screen.getByRole('link', { name: '34.3M in OMol25' }).getAttribute('href')).toBe('/library/omol25');
     fireEvent.change(screen.getByRole('combobox', { name: 'Type a molecule' }), { target: { value: 'HI' } });
     expect(screen.queryByRole('link', { name: /in OMol25’s/ })).toBeNull();
   });
@@ -133,8 +175,10 @@ describe('MoleculeWall', () => {
   it('renders a plain link per molecule and expands to the whole set', () => {
     render(<MoleculeWall />);
     expect(screen.getByRole('link', { name: 'Open Caffeine' }).getAttribute('href')).toBe('/m/caffeine');
-    expect(screen.getAllByRole('link').length).toBeLessThan(LOCAL_MOLECULES.length);
+    const cards = within(screen.getByRole('list'));
+    expect(screen.getByRole('link', { name: 'Full gallery' }).getAttribute('href')).toBe('/library/gallery');
+    expect(cards.getAllByRole('link').length).toBeLessThan(LOCAL_MOLECULES.length);
     fireEvent.click(screen.getByRole('button', { name: /Show all/ }));
-    expect(screen.getAllByRole('link')).toHaveLength(LOCAL_MOLECULES.length);
+    expect(cards.getAllByRole('link')).toHaveLength(LOCAL_MOLECULES.length);
   });
 });

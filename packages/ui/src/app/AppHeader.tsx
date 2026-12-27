@@ -1,4 +1,7 @@
-import { memo } from 'react';
+import { memo, useContext } from 'react';
+import { BrowseReturn } from '../viewer/browseHistory';
+import { ShareMolecule } from './ShareMolecule';
+import './header.css';
 import { useStore } from '../store';
 import { SavedViewButton } from '../SavedViewButton';
 import { LupiAgentDock } from '../LupiAgentDock';
@@ -11,6 +14,7 @@ export const AppHeader = memo(function AppHeader({
   isMobile: boolean;
   clearLoadedFile: () => void;
 }) {
+  const browse = useContext(BrowseReturn);
   const fileName = useStore(state => state.file?.name ?? '');
   const atomCount = useStore(state => state.file?.trajectory.frames.find(Boolean)?.natoms ?? 0);
   // A gallery molecule's own page: facts, its ink card, and a desk model on a phone.
@@ -31,18 +35,16 @@ export const AppHeader = memo(function AppHeader({
       }}
     >
       <button
-        onClick={clearLoadedFile}
-        aria-label="Return to Lupi home"
-        style={{
-          font: '24px Georgia,serif',
-          color: '#eff3e9',
-          border: 0,
-          background: 'none',
-          cursor: 'pointer',
-          minHeight: 40,
-        }}
+        type="button"
+        className="viewer-back"
+        onClick={browse?.goBack ?? clearLoadedFile}
+        aria-label={browse ? `Back to ${browse.label}` : 'Return to Lupi home'}
       >
-        Lupi
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor"
+          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M20 12H4m7-7-7 7 7 7" />
+        </svg>
+        <span>{browse?.label ?? 'Explore'}</span>
       </button>
       <div style={{ minWidth: isMobile ? 56 : 0, flex: 1 }}>
         <div
@@ -76,6 +78,7 @@ export const AppHeader = memo(function AppHeader({
           </div>
         )}
       </div>
+      {pageId && fileName && <ShareMolecule key={pageId} pageId={pageId} title={fileName} compact={isMobile} />}
       {fileName && <SavedViewButton compact={isMobile} />}
       <LupiAgentDock compact={isMobile} />
     </header>

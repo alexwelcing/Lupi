@@ -1,0 +1,190 @@
+.student-home .student-finder {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.student-home .finder-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px 7px 18px;
+  background: var(--home-panel);
+  color: var(--home-text);
+  border: 1px solid #5c7164;
+  border-radius: 16px;
+}
+
+.student-home .finder-box:focus-within {
+  border-color: var(--home-accent);
+  box-shadow: 0 0 0 3px #d5ef9c26;
+}
+
+.student-home .finder-box svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.student-home .finder-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  font-size: 1.125rem;
+  color: var(--home-text);
+  appearance: none;
+}
+
+.student-home .finder-box input::placeholder {
+  color: var(--home-muted);
+  opacity: 1;
+}
+
+.student-home .finder-box input:focus-visible {
+  outline: none;
+}
+
+.student-home .finder-box input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.student-home .finder-box button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.student-home .finder-box .finder-clear {
+  width: 34px;
+  background: transparent;
+  color: var(--home-muted);
+}
+
+.student-home .finder-box .finder-clear:hover {
+  color: var(--home-text);
+}
+
+.student-home .finder-submit {
+  color: #112316;
+  background: var(--home-accent);
+}
+
+.student-home .finder-submit:hover {
+  background: #e4ffb1;
+}
+
+.student-home .finder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.student-home .finder-chips button {
+  cursor: pointer;
+  padding: 5px 14px;
+  min-height: 36px;
+  font: 500 0.8125rem/1.3 Arial, sans-serif;
+  color: var(--home-text);
+  background: transparent;
+  border: 1px solid #42574b;
+  border-radius: 30px;
+}
+
+.student-home .finder-chips button:hover {
+  border-color: var(--home-accent);
+  background: #d5ef9c12;
+}
+
+.student-home .finder-chips button[aria-pressed='true'] {
+  color: #112316;
+  border-color: var(--home-accent);
+  background: var(--home-accent);
+}
+
+/* Keep the discovery cards still as remote suggestions arrive. */
+.student-home .finder-panel {
+  position: absolute;
+  inset: calc(100% + 10px) 0 auto;
+  max-height: min(52dvh, 430px);
+  overflow: auto;
+  padding: 6px;
+  background: var(--home-panel);
+  color: var(--home-text);
+  border: 1px solid #536959;
+  border-radius: 16px;
+  box-shadow: 0 16px 48px #0007;
+}
+
+.student-home .finder-panel .finder-results {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.student-home .finder-panel p:not(:empty) {
+  margin: 0 !important;
+  padding: 6px 10px;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.student-home .finder-more svg {
+  vertical-align: -2px;
+}
+
+.student-home .finder-note {
+  color: var(--home-muted);
+}
+
+@container (max-width: 445px) {
+  .student-home .finder-box {
+    padding: 6px 6px 6px 13px;
+    border-radius: 13px;
+    gap: 9px;
+  }
+
+  .student-home .finder-box input {
+    font-size: 1rem;
+  }
+
+  .student-home .finder-box button {
+    width: 40px;
+    height: 40px;
+  }
+
+  .student-home .finder-chips {
+    gap: 6px;
+    margin-top: 11px;
+  }
+
+  .student-home .finder-chips button {
+    padding-inline: 7px;
+    font-size: 0.725rem;
+  }
+}
+
+@container (max-width: 345px) {
+  .student-home .finder-chips button {
+    padding-inline: 5px;
+    font-size: 0.6875rem;
+  }
+
+  .student-home .finder-chips {
+    gap: 4px;
+  }
+}

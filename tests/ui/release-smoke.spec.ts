@@ -35,7 +35,7 @@ test('release: desktop discovery, learning, menus and PNG', async ({ page }, tes
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/', { waitUntil: 'commit' });
-  await expect(page.getByRole('heading', { level: 1, name: 'Small structures. Big discoveries.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'See what things are made of.' })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Find an example' }).fill('caffeine');
   await page.getByRole('link', { name: 'Explore Caffeine', exact: true }).click();
   await expect(page).toHaveURL(/[?&]sim=caffeine(?:&|$)/);

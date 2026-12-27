@@ -35,6 +35,8 @@ export interface BuckyPose {
 export interface BuckyStage {
   setPose(pose: BuckyPose): void;
   getPose(): BuckyPose;
+  /** Turn to a face of the other shape. Motion follows the viewer comfort setting. */
+  spin(): void;
   /** The molecule's apparent spin about world +Y (rad/s). */
   getBodyOmegaY(): number;
   /** Unit direction from the target to the camera, normalize(position − target) (the baton's `viewDir`). */
@@ -361,7 +363,15 @@ export function createBuckyStage(host: HTMLElement, opts: BuckyStageOptions): Bu
     setState('rest');
     if (targetLabel) host.dataset.buckyDetent = targetLabel;
     draw();
-    if (announce && targetLabel) opts.onDetent?.(targetLabel);
+    if (announce && targetLabel && opts.onDetent) {
+      // Face-on, the frontmost five or six atoms bound the visible face.
+      // Mark the actual bonds so the highlight stays registered at any size.
+      const count = targetLabel === 'Pentagon' ? 5 : 6;
+      const ring = new Set(order.filter(index => index < atomCount).slice(-count));
+      circles.forEach((atom, i) => atom.toggleAttribute('data-ring', ring.has(i)));
+      lines.forEach((line, i) => line.toggleAttribute('data-ring', ring.has(bonds[2 * i]) && ring.has(bonds[2 * i + 1])));
+      opts.onDetent(targetLabel);
+    }
   }
 
   // Still applies to a turn already running: land it on its face at once.
@@ -621,6 +631,14 @@ export function createBuckyStage(host: HTMLElement, opts: BuckyStageOptions): Bu
       delete host.dataset.buckyDetent;
       setState('rest');
       draw();
+    },
+    spin() {
+      const current = nearestDetent(moving() ? targetAz : az);
+      let next = nextDetent(current.azimuth, 1);
+      for (let i = 1; i < DETENTS.length && next.detent.label === current.detent.label; i++) {
+        next = nextDetent(next.azimuth, 1);
+      }
+      glideTo(next, coastEnabled() ? (next.azimuth - az) / COAST_PROJECT_S : 0);
     },
     getPose() {
       return { azimuth: wrapAngle(az), elevation: el };

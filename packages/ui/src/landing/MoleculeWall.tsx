@@ -5,7 +5,7 @@ import { LandingIntentContext } from './landingIntent';
 import { hasMoleculePage, moleculePagePath } from '../moleculePage/pages';
 import { inkTileSrc, prefetchInkModel, preloadInkTiles } from './inkTiles';
 
-const FIRST_PAGE = 48;
+const FIRST_PAGE = 8;
 
 function atomsLabel(atoms: number): string {
   if (atoms >= 1_000_000) return `${(atoms / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
@@ -52,10 +52,8 @@ export function MoleculeWall() {
   return (
     <section id="molecules" className="wall student-width" aria-labelledby="wall-title">
       <div className="wall-head">
-        <h2 id="wall-title">Or just click one.</h2>
-        <p role="status">
-          {LOCAL_MOLECULES.length} molecules and materials · sized from a few atoms to a million
-        </p>
+        <h2 id="wall-title">Browse structures</h2>
+        <a className="wall-gallery" href="/library/gallery">Full gallery <span aria-hidden="true">→</span></a>
       </div>
       <ul className="wall-grid">
         {shown.map((molecule) => (
@@ -87,8 +85,8 @@ export function MoleculeWall() {
               <span className="wall-text">
                 <strong>{molecule.title}</strong>
                 <small>
-                  {molecule.formula ?? molecule.domain}
-                  {molecule.atoms ? ` · ${atomsLabel(molecule.atoms)}` : ''}
+                  {molecule.formula?.replace(/[0-9]/g, digit => '₀₁₂₃₄₅₆₇₈₉'[Number(digit)]) ?? molecule.domain}
+                  {molecule.atoms ? ` · ${atomsLabel(molecule.atoms)} atoms` : ''}
                 </small>
               </span>
             </a>

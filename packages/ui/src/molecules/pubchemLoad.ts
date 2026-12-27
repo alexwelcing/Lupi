@@ -15,6 +15,7 @@
  */
 
 import type { Frame, Trajectory } from '@atlas/core/types';
+import { writeMoleculeUrl } from '../viewer/browseHistory';
 import { getElementSpec } from '@atlas/core';
 import { useStore, type LoadedFile } from '../store';
 import { track, ANALYTICS_EVENTS } from '../analytics';
@@ -258,8 +259,7 @@ function syncMoleculeUrl(ref: PubChemCompoundRef, mode: 'push' | 'replace' | 'no
   url.searchParams.delete('sim');
   url.searchParams.delete('load');
   url.searchParams.set('molecule', ref.cid !== undefined ? `cid:${ref.cid}` : (ref.name ?? '').trim());
-  if (mode === 'replace') window.history.replaceState({}, '', url);
-  else window.history.pushState({}, '', url);
+  writeMoleculeUrl(url, mode);
 }
 
 /** Parse the `?molecule=` deep-link value back into a compound reference. */
