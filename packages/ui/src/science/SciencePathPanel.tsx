@@ -715,7 +715,7 @@ function GuidanceSection({ data, theme }: { data: SciencePathData; theme: Scienc
           data.guidance.misses.map((miss) => (
             <li key={miss.model} style={{ color: miss.kind === 'model-failed' ? theme.ochre : theme.ink }}>
               {miss.kind === 'model-failed'
-                ? `${miss.model}: guide failed (${miss.reason}) — counted in the denominator, not hidden`
+                ? `${miss.model}: guide failed (${miss.reason})`
                 : `${miss.model}: missed dense extremum image(s) [${(miss.missedImages ?? []).join(', ')}]` +
                   (miss.sameEngineAbsErrorMev != null ? ` · same-engine deficit ${fmtMev(miss.sameEngineAbsErrorMev)} meV` : '')}
             </li>
@@ -748,22 +748,23 @@ function GuidanceSection({ data, theme }: { data: SciencePathData; theme: Scienc
 function qualityCopy(data: SciencePathData, fixture: SciencePanelFixture): { title: string; detail: string; warn: boolean } {
   const q = data.quality;
   const gate = fixture.campaign.thresholds.t1GateMev;
-  const win = fixture.campaign.thresholds.winMev;
+  const models = Object.values(data.anchors.perModel);
+  const fullFallback = models.length > 0 && models.every(
+    (model) => model.shortPathFallback && model.evaluated.length === data.imageCount,
+  );
+  const coverage = fullFallback ? ` Each model used all ${data.imageCount} images under the short-path rule.` : '';
+  const barrierDifference = `The GPAW − VASP barrier difference is ${fmtMev(data.barriers.denseVsVaspSignedErrorMev)} meV`;
   switch (q.state) {
-    case 'clean': {
-      const sole = fixture.campaign.t1Summary.pathsContaminated === fixture.campaign.t1Summary.pathsWithOffsets - 1;
+    case 'clean':
       return {
         title: 'CLEAN — T1 gate passed',
-        detail: `wander ${fmtMev(data.t1.wanderMev, 2)} meV ≤ ${fmtMev(gate, 0)} meV; same-engine strong win` +
-          (sole ? `; the only T1-clean path of ${fixture.campaign.t1Summary.pathsWithOffsets}` : ''),
+        detail: `T1 wander ${fmtMev(data.t1.wanderMev, 2)} meV ≤ ${fmtMev(gate, 0)} meV.${coverage} ${barrierDifference}`,
         warn: false,
       };
-    }
     case 'strong-win-contaminated':
       return {
         title: 'STRONG WIN (same-engine) — but cross-engine CONTAMINATED',
-        detail: `cross-engine error ${fmtMev(q.crossEngineSignedErrorMev ?? q.crossEngineErrorMev, 1)} meV (signed) looks acceptable (≤ ${fmtMev(win, 0)} meV), ` +
-          `yet T1 wander ${fmtMev(data.t1.wanderMev, 2)} meV > ${fmtMev(gate, 0)} meV gate — the agreement is a convention coincidence`,
+        detail: `T1 wander ${fmtMev(data.t1.wanderMev, 2)} meV > ${fmtMev(gate, 0)} meV.${coverage} ${barrierDifference}`,
         warn: true,
       };
     case 'contaminated':
@@ -776,8 +777,8 @@ function qualityCopy(data: SciencePathData, fixture: SciencePanelFixture): { tit
     case 'all-guides-failed':
       return {
         title: 'ALL GUIDES FAILED — dense extension supplied the profile',
-        detail: `0 of ${q.modelDenominator} models produced a profile; every GPAW image evaluated as dense extension. ` +
-          `This path stays visible as a failure case, not dropped from averages`,
+        detail: `0 of ${q.modelDenominator} models produced a profile. GPAW evaluated every image. ` +
+          'The campaign excludes missing model errors from averages',
         warn: true,
       };
   }
