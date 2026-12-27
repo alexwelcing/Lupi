@@ -26,6 +26,16 @@ export function galleryFacts(
   // A reaction path does not establish the sample's conductivity or phase.
   if (entry.sciencePathIndex != null) return { facts: { simulation: 1 }, derived: ['simulation'] };
 
+  // The scale scene models FCC copper. Keep it out of numeric property
+  // rankings while matching the bulk Cu tags of the other lattice examples.
+  if (entry.id === 'massive_1m') {
+    derived.solid_rt = 1;
+    derived.high_melting = 1;
+  }
+  if (entry.id === 'alanine_dipeptide') derived.synthetic = 1;
+  if (entry.id === 'cuzr_melt') derived.synthetic = 1;
+  if (entry.id === 'water_cluster_64' || entry.id === 'this_is_water') derived.cooling = 1;
+
   if (entry.frames === '1' || ['research_cu', 'research_fe', 'this_is_water'].includes(entry.id)) {
     derived.simulation = 0;
   }

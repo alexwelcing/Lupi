@@ -61,7 +61,7 @@
   "benzaldehyde": {
    "phase": "liquid",
    "density": 1.044,
-   "meltingPoint": -26,
+   "meltingPoint": -57.1,
    "boilingPoint": 179,
    "water": "slightly"
   },
@@ -243,21 +243,21 @@
    "water": "soluble"
   },
   "graphene_ribbon": {
-   "substance": "graphene",
+   "substance": "hydrogen-terminated graphene nanoribbon",
    "phase": "solid",
    "water": "insoluble"
   },
   "hfc_r125_research": {
    "substance": "pentafluoroethane refrigerant",
    "phase": "gas",
-   "meltingPoint": -103,
-   "boilingPoint": -48.5,
+   "meltingPoint": -100.6,
+   "boilingPoint": -48.1,
    "water": "slightly"
   },
   "hfc_r32_research": {
    "substance": "difluoromethane refrigerant",
    "phase": "gas",
-   "meltingPoint": -136,
+   "meltingPoint": -136.8,
    "boilingPoint": -51.7,
    "water": "slightly"
   },

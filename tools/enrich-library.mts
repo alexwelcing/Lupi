@@ -5,10 +5,12 @@
  *
  * Incremental: an entry is re-judged only when its subject (title, formula,
  * category, evidence) changed, or when the taxonomy or prompt version did.
- * Adding ten gallery entries costs ten calls, not a hundred.
+ * Direct mode makes one request per changed entry. --edge groups up to 24
+ * entries per request and asks the deployed switcher about each facet.
  *
  *   TYPESAFE_API_KEY=... pnpm exec tsx tools/enrich-library.mts            # enrich what changed
  *   TYPESAFE_API_KEY=... pnpm exec tsx tools/enrich-library.mts --force    # re-judge everything
+ *   pnpm exec tsx tools/enrich-library.mts --edge                           # use Lupi's hosted Jev
  *   pnpm exec tsx tools/enrich-library.mts --report                         # coverage, no API calls
  *   pnpm exec tsx tools/enrich-library.mts --report --json                  # coverage as JSON
  *   pnpm exec tsx tools/enrich-library.mts --check                          # exit 1 if facts are stale
@@ -17,6 +19,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { GalleryExample } from '../packages/ui/src/gallery/catalog';
+import { reviewedScores } from './review-gallery-judgments.mts';
+import { EDGE_METHOD, edgeJudgments } from './enrich-edge.mts';
 import { galleryFacts } from '../packages/ui/src/library/galleryFacts';
 import {
   FACETS,
@@ -29,8 +33,7 @@ import {
   evidenceState,
   facetCounts,
   parsePropertyEvidence,
-  derivedFacts,
-  mergeFacts,
+  type EntryFacts,
   readEnrichment,
   subjectHash,
   systemOne,
@@ -41,6 +44,7 @@ import {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
+const EDGE = argv.includes('--edge');
 const FORCE = argv.includes('--force');
 const REPORT = argv.includes('--report');
 const CHECK = argv.includes('--check');
@@ -99,15 +103,34 @@ if (CHECK) {
   process.exit(0);
 }
 
+if (!stale.length && !orphaned.length) {
+  console.log('All library judgments are current.');
+  process.exit(0);
+}
 const KEY = process.env.TYPESAFE_API_KEY;
-if (!KEY) {
-  console.error('Set TYPESAFE_API_KEY (or pass --report / --check).');
+if (!KEY && !EDGE && stale.length) {
+  console.error('Set TYPESAFE_API_KEY or use --edge, --report, or --check.');
   process.exit(2);
 }
 
 const entries: LibraryFactsFile['entries'] = sameVersion ? { ...existing!.entries } : {};
 for (const key of orphaned) delete entries[key];
-let model = existing?.model ?? JEV_MODEL_LATEST;
+// Unchanged entries retain their model even if jev-latest has moved on.
+let model = sameVersion && !FORCE ? existing!.model : undefined;
+const byKey = new Map(gallery.map((entry) => [`gallery:${entry.id}`, entry]));
+function record(key: string, scores: EntryFacts['facts'], served: string, method: NonNullable<EntryFacts['judgment']>['method']) {
+  model ??= served;
+  const inputHash = subjectHash(subjects.get(key)!);
+  const entry = byKey.get(key)!;
+  const reviewed = reviewedScores(entry.id, scores);
+  const { facts, derived } = galleryFacts(entry, { inputHash, facts: reviewed }, evidenceByKey.get(key));
+  entries[key] = {
+    inputHash,
+    ...(method !== 'direct' || served !== model ? { judgment: { method, model: served } } : {}),
+    facts,
+    ...(derived?.length ? { derived: derived.sort() } : {}),
+  };
+}
 let tokens = 0;
 const started = Date.now();
 const queue = [...stale];
@@ -118,9 +141,7 @@ async function worker() {
     const subject = subjects.get(key)!;
     try {
       const result = await systemOne({ apiKey: KEY, timeoutMs: 15_000, retries: 3, retryDelayMs: 1_000 }, enrichmentRequest(subject));
-      const derived = derivedFacts(evidenceByKey.get(key));
-      entries[key] = { inputHash: subjectHash(subject), facts: mergeFacts(readEnrichment(result), derived), ...(Object.keys(derived).length ? { derived: Object.keys(derived).sort() as typeof entries[string]['derived'] } : {}) };
-      model = result.model;
+      record(key, readEnrichment(result), result.model, 'direct');
       tokens += result.usage?.input_tokens ?? 0;
       process.stderr.write('.');
     } catch (error) {
@@ -129,22 +150,29 @@ async function worker() {
     }
   }
 }
-await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-process.stderr.write('\n');
+if (EDGE && stale.length) {
+  const result = await edgeJudgments(stale.map((key) => ({ key, subject: subjects.get(key)!, evidence: evidenceByKey.get(key) })));
+  for (const [key, scores] of result.scores) record(key, scores, result.model!, EDGE_METHOD);
+} else {
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  process.stderr.write('\n');
+}
+if (failures.length) {
+  for (const failure of failures) console.error(`  failed ${failure}`);
+  process.exit(1);
+}
 
 const file: LibraryFactsFile = {
   schema: LIBRARY_FACTS_SCHEMA,
   taxonomy,
   prompt: FACTS_PROMPT_VERSION,
-  model,
+  model: model ?? JEV_MODEL_LATEST,
   generatedAt: stale.length ? new Date().toISOString().slice(0, 10) : existing?.generatedAt ?? new Date().toISOString().slice(0, 10),
-  note: `Generated by tools/enrich-library.mts. Facet probabilities judged by Jev; values under 0.3 are omitted and mean "no". An entry has a facet at ${FACT_THRESHOLD} or above. Do not edit by hand: change the subject or the taxonomy and re-run.`,
-  entries: Object.fromEntries(Object.keys(entries).sort().map((key) => [key, { inputHash: entries[key].inputHash, facts: Object.fromEntries(Object.entries(entries[key].facts).sort(([a], [b]) => a.localeCompare(b))), ...(entries[key].derived ? { derived: entries[key].derived } : {}) }])),
+  note: `Generated by tools/enrich-library.mts. Jev scores use the file model and direct prompt unless an entry specifies its own judgment. Reviewed evidence takes precedence. Values below 0.3 are omitted. The filter threshold is ${FACT_THRESHOLD}. Do not edit by hand.`,
+  entries: Object.fromEntries(Object.keys(entries).sort().map((key) => [key, { ...entries[key], facts: Object.fromEntries(Object.entries(entries[key].facts).sort(([a], [b]) => a.localeCompare(b))) }])),
 };
 fs.writeFileSync(OUT, `${JSON.stringify(file, null, 1)}\n`);
-console.log(`judged ${stale.length - failures.length}/${stale.length} entries (${subjects.size} total) in ${((Date.now() - started) / 1000).toFixed(1)} s · ${tokens} input tokens · ${model}`);
-for (const failure of failures) console.error(`  failed ${failure}`);
-process.exit(failures.length ? 1 : 0);
+console.log(`judged ${stale.length} entries (${subjects.size} total) in ${((Date.now() - started) / 1000).toFixed(1)} s${EDGE ? ' via switcher' : ' · ' + tokens + ' input tokens'}`);
 
 /** Coverage: what the library has, what it lacks, and what is uncertain. */
 function report() {
@@ -166,7 +194,7 @@ function report() {
     stale: stale.length,
     taxonomy,
     prompt: FACTS_PROMPT_VERSION,
-    model: existing?.model ?? null,
+    model: [...new Set(Object.values(existing?.entries ?? {}).map((entry) => entry.judgment?.model ?? existing?.model))].join(', ') || null,
     thin: rows.filter((row) => row.entries <= 1).map((row) => row.id),
     withoutFormulaOrEvidence: noEvidence.length,
   };
