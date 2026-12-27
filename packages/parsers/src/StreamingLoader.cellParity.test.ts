@@ -43,7 +43,7 @@ function makeNptTrajectory(): Trajectory & { frames: Frame[] } {
   };
 }
 
-function installRangeFetch(file: Uint8Array) {
+function installRangeFetch(file: Uint8Array, contentRange?: string | null) {
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === 'HEAD') {
       return new Response(null, { headers: { 'Content-Length': String(file.byteLength) } });
@@ -54,14 +54,12 @@ function installRangeFetch(file: Uint8Array) {
     const start = Number(match[1]);
     const end = Number(match[2]);
     const body = file.slice(start, end + 1);
+    const headers = new Headers({ 'Accept-Ranges': 'bytes', 'Content-Length': String(body.byteLength) });
+    if (contentRange !== null) headers.set('Content-Range', contentRange ?? `bytes ${start}-${end}/${file.byteLength}`);
     return new Response(body, {
       status: 206,
       statusText: 'Partial Content',
-      headers: {
-        'Accept-Ranges': 'bytes',
-        'Content-Length': String(body.byteLength),
-        'Content-Range': `bytes ${start}-${end}/${file.byteLength}`,
-      },
+      headers,
     });
   }));
 }
@@ -102,12 +100,14 @@ describe('remote GLIMBIN per-frame cell parity', () => {
     const remote = new StreamingLoader('https://example.test/npt.glimbin');
     await remote.fetchHeader();
     await remote.fetchIndex();
+    expect(remote.getMetadata()?.fileSize).toBe(blob.size);
 
     for (let frameIndex = 0; frameIndex < trajectory.totalFrames; frameIndex += 1) {
       expectSameScientificFrame(
         await remote.fetchFrame(frameIndex),
         await local.fetchFrame(frameIndex),
       );
+      if (frameIndex === 0) expect(fetch).toHaveBeenCalledTimes(3);
       expect((await remote.fetchFrame(frameIndex)).identity).toEqual(
         trajectory.frames[frameIndex].identity,
       );
@@ -118,6 +118,42 @@ describe('remote GLIMBIN per-frame cell parity', () => {
     expect(Array.from(second.boxBounds)).not.toEqual(Array.from(first.boxBounds));
     expect(Array.from(second.boxTilt)).not.toEqual(Array.from(first.boxTilt));
     local.dispose();
+    remote.dispose();
+  });
+
+  it.each([
+    null,
+    'bytes 0-255/*',
+    'bytes 1-256/1024',
+    'bytes 0-254/1024',
+    'bytes 0-255/255',
+    'bytes 0-255/9007199254740992',
+  ])(
+    'falls back to HEAD when the header range has no usable total (%s)',
+    async (contentRange) => {
+      const { blob } = assembleGlimbinBlob(makeNptTrajectory());
+      installRangeFetch(new Uint8Array(await blob.arrayBuffer()), contentRange);
+      const url = 'https://example.test/npt.glimbin';
+      const remote = new StreamingLoader(url);
+      await remote.fetchHeader();
+      expect(fetch).toHaveBeenNthCalledWith(2, url, { method: 'HEAD' });
+      await remote.fetchIndex();
+      expect(remote.getMetadata()?.fileSize).toBe(blob.size);
+      remote.dispose();
+    },
+  );
+
+  it('loads the first frame without a known size when the fallback HEAD fails', async () => {
+    const { blob } = assembleGlimbinBlob(makeNptTrajectory());
+    installRangeFetch(new Uint8Array(await blob.arrayBuffer()), null);
+    const rangeFetch = fetch;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      init?.method === 'HEAD' ? Promise.reject(new TypeError('HEAD unavailable')) : rangeFetch(url, init));
+    const remote = new StreamingLoader('https://example.test/npt.glimbin');
+    await remote.fetchHeader();
+    await remote.fetchIndex();
+    expect(remote.getMetadata()?.fileSize).toBe(0);
+    expect((await remote.fetchFrame(0)).natoms).toBe(2);
     remote.dispose();
   });
 });

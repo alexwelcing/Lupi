@@ -532,6 +532,23 @@ describe('lupi Cloudflare MCP worker', () => {
     expect(html).toContain('property="og:image:height" content="180"');
   });
 
+  it.each(['public', 'unlisted', 'private'])('checks only visibility for a %s saved-view HEAD', async (visibility) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ fields: { visibility: { stringValue: visibility } } })));
+    const assets = vi.fn(async () => Response.json({ pages: [] }));
+    const env = { FIREBASE_PROJECT_ID: 'demo' };
+    const path = '/view/copper-publish';
+    const head = await handleRequest(req(path, { method: 'HEAD' }), { ...env, WEB_ASSETS: { fetch: assets } });
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const params = new URL(String(vi.mocked(fetch).mock.calls[0][0])).searchParams;
+    expect(params.getAll('mask.fieldPaths')).toEqual(['visibility']);
+    expect(assets).not.toHaveBeenCalled();
+    expect(head.body).toBeNull();
+    const get = await handleRequest(req(path), env);
+    expect(head.status).toBe(get.status);
+    get.headers.forEach((value, name) => expect(head.headers.get(name)).toBe(value));
+  });
+
   it('requests only visibility and image data for a saved-view card', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({
       fields: {

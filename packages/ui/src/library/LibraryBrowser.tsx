@@ -181,6 +181,7 @@ export function LibraryBrowser({ lockedSource = null }: { lockedSource?: Molecul
             className="student-secondary"
             onClick={() => {
               setText('');
+              setDebounced('');
               update({ q: '', elements: [], source: lockedSource ? query.source : null, offset: 0 });
             }}
           >
