@@ -22,8 +22,8 @@
   },
   {
     "id": "hfc_r32_research",
-    "title": "R32 Refrigerant · Research Payload",
-    "subtitle": "2000 difluoromethane molecules at 273 K with per-atom forces, velocities, and energies — the Maginn Group's validated force field, replayed live.",
+    "title": "R32 · Difluoromethane",
+    "subtitle": "2,000 CH₂F₂ refrigerant molecules over 3 ps. Frames 50 fs apart include each atom’s charge, velocity, force and energies.",
     "domain": "Fluids & Solvents",
     "atoms": "10,000",
     "frames": "61",
@@ -44,13 +44,13 @@
       "#e8f1f8"
     ],
     "metadata": {
-      "method": "LAMMPS MD · NVT (Nose-Hoover)",
-      "potential": "GAFF-derived MLD-tuned FF (R32 v52)",
-      "temperature": "273 K",
+      "method": "LAMMPS MD · Nosé–Hoover · 1 fs steps · one frame every 50 fs",
+      "potential": "R32 v52 · Lennard-Jones + Coulomb (PPPM)",
+      "temperature": "273 K target",
       "ensemble": "NVT",
       "reference": "MaginnGroup/Validation-of-HFC-FFs",
       "doi": "10.1039/D5DD00537J",
-      "density": "0.66 g/cm³ (published NPT start box)"
+      "density": "0.661 g/cm³ (fixed volume)"
     },
     "featured": true,
     "outputs": {
@@ -158,8 +158,8 @@
   },
   {
     "id": "hfc_r125_research",
-    "title": "R125 Refrigerant · Research Payload",
-    "subtitle": "1000 pentafluoroethane molecules at 273 K — charmm dihedral chemistry with full force/velocity/energy channels per atom.",
+    "title": "R125 · Pentafluoroethane",
+    "subtitle": "1,000 C₂HF₅ refrigerant molecules over 3 ps. Frames 100 fs apart include each atom’s charge, velocity, force and energies.",
     "domain": "Fluids & Solvents",
     "atoms": "8,000",
     "frames": "31",
@@ -180,12 +180,13 @@
       "#e8f1f8"
     ],
     "metadata": {
-      "method": "LAMMPS MD · NVT (Nose-Hoover)",
-      "potential": "GAFF-derived MLD-tuned FF (R125 v7)",
-      "temperature": "273 K",
+      "method": "LAMMPS MD · Nosé–Hoover · 1 fs steps · dump every 50 fs · replay every other dump",
+      "potential": "R125 v7 · Lennard-Jones + Coulomb (PPPM) · CHARMM dihedrals",
+      "temperature": "273 K target",
       "ensemble": "NVT",
       "reference": "MaginnGroup/Validation-of-HFC-FFs",
-      "doi": "10.1039/D5DD00537J"
+      "doi": "10.1039/D5DD00537J",
+      "density": "1.036 g/cm³ (fixed volume)"
     },
     "outputs": {
       "thermoUrl": "gallery/research/hfc/r125_nvt_273K_thermo.txt",
@@ -267,8 +268,8 @@
   },
   {
     "id": "research_cu",
-    "title": "Cu Potential Benchmark",
-    "subtitle": "NIST evaluation of 9 interatomic potentials. Max error: 83.1%. Color by error to see where potentials fail.",
+    "title": "Cu Potential Benchmark · Illustration",
+    "subtitle": "Each frame shows a different potential on a synthetic FCC crystal. Colors show mean benchmark error (%) with random variation added to each atom.",
     "domain": "Advanced Theory & Validation",
     "atoms": "864",
     "frames": "58",
@@ -281,18 +282,21 @@
       "#00fbfb"
     ],
     "metadata": {
-      "method": "NIST Interatomic Potential Evaluation",
-      "potential": "9 potentials compared",
-      "temperature": "0 K (static evaluation)",
-      "reference": "Lupine Science - hyper-ribbon manifold analysis",
-      "doi": "NIST IPR Database"
+      "method": "Generated crystal with random position offsets and illustrative per-atom percentages",
+      "potential": "One interatomic potential per frame",
+      "reference": "NIST Interatomic Potentials Repository benchmarks · generate_research_showcase.py"
     },
-    "featured": true
+    "featured": true,
+    "atomTypeMap": {
+      "29": 29
+    },
+    "distanceUnit": "angstrom",
+    "initialShowBonds": false
   },
   {
     "id": "research_fe",
-    "title": "Fe Potential Benchmark",
-    "subtitle": "NIST evaluation of 11 interatomic potentials. Max error: 123.8%. Color by error to see where potentials fail.",
+    "title": "Fe Potential Benchmark · Illustration",
+    "subtitle": "Each frame shows a different potential on a synthetic BCC crystal. Colors show mean benchmark error (%) with random variation added to each atom.",
     "domain": "Advanced Theory & Validation",
     "atoms": "1024",
     "frames": "55",
@@ -305,13 +309,16 @@
       "#00fbfb"
     ],
     "metadata": {
-      "method": "NIST Interatomic Potential Evaluation",
-      "potential": "11 potentials compared",
-      "temperature": "0 K (static evaluation)",
-      "reference": "Lupine Science - hyper-ribbon manifold analysis",
-      "doi": "NIST IPR Database"
+      "method": "Generated crystal with random position offsets and illustrative per-atom percentages",
+      "potential": "One interatomic potential per frame",
+      "reference": "NIST Interatomic Potentials Repository benchmarks · generate_research_showcase.py"
     },
-    "featured": true
+    "featured": true,
+    "atomTypeMap": {
+      "26": 26
+    },
+    "distanceUnit": "angstrom",
+    "initialShowBonds": false
   },
   {
     "id": "oscillation_timeseries",
@@ -338,8 +345,8 @@
   },
   {
     "id": "mlip_ni_vacancy_playthrough",
-    "title": "Ni Vacancy Diffusion Playthrough",
-    "subtitle": "CHGNet Langevin MD of a Ni vacancy — 11 measured frames, interpolated on playback for smooth motion.",
+    "title": "Nickel · FCC vacancy",
+    "subtitle": "40 fs of CHGNet molecular dynamics in an FCC nickel crystal with one vacant site. The viewer interpolates between 11 saved frames.",
     "domain": "Defects & Mechanics",
     "atoms": "107",
     "frames": "11",
@@ -353,18 +360,18 @@
       "#38bdf8"
     ],
     "metadata": {
-      "method": "CHGNet Langevin MD",
-      "potential": "CHGNet",
-      "temperature": "300 K",
+      "method": "CHGNet Langevin MD · 40 steps of 1 fs",
+      "potential": "CHGNet 0.4.2",
+      "temperature": "650 K target",
       "ensemble": "Langevin",
-      "reference": "Recovered MLIP long-run viewer artifact; 11 CHGNet-measured frames."
+      "reference": "Baseline run · chgnet-ni-vacancy-baseline-local-v1"
     },
     "featured": true
   },
   {
     "id": "mlip_mg_slip_playthrough",
-    "title": "Mg HCP Slip Playthrough",
-    "subtitle": "CHGNet MD of HCP Mg slip — 13 measured frames, interpolated on playback for smooth motion.",
+    "title": "Magnesium · Basal shear",
+    "subtitle": "18 fs of CHGNet molecular dynamics in an HCP magnesium crystal with an initial shear offset. The viewer interpolates between 13 saved frames.",
     "domain": "Metals & Alloys",
     "atoms": "96",
     "frames": "13",
@@ -378,18 +385,18 @@
       "#f8fafc"
     ],
     "metadata": {
-      "method": "CHGNet MD",
-      "potential": "CHGNet",
-      "temperature": "350 K",
-      "ensemble": "Molecular dynamics",
-      "reference": "Recovered MLIP long-run viewer artifact; 13 CHGNet-measured frames."
+      "method": "CHGNet Langevin MD · 36 steps of 0.5 fs",
+      "potential": "CHGNet 0.4.2",
+      "temperature": "350 K target",
+      "ensemble": "Langevin",
+      "reference": "Baseline run · chgnet-mg-slip-local-v1"
     },
     "featured": true
   },
   {
     "id": "mlip_lifepo4_li_channel",
-    "title": "LiFePO4 Ion Channel Playthrough",
-    "subtitle": "CHGNet MD of Li-channel motion in LiFePO4 — 9 measured frames, interpolated on playback for smooth motion.",
+    "title": "LiFePO₄ · Lithium displacement",
+    "subtitle": "16 fs of CHGNet molecular dynamics in LiFePO₄ with one lithium ion initially displaced along a channel. The viewer interpolates between 9 saved frames.",
     "domain": "Energy Materials",
     "atoms": "28",
     "frames": "9",
@@ -403,11 +410,11 @@
       "#ff3355"
     ],
     "metadata": {
-      "method": "CHGNet MD",
-      "potential": "CHGNet",
-      "temperature": "450 K",
-      "ensemble": "Molecular dynamics",
-      "reference": "Recovered MLIP long-run viewer artifact; 9 CHGNet-measured frames."
+      "method": "CHGNet Langevin MD · 32 steps of 0.5 fs",
+      "potential": "CHGNet 0.4.2",
+      "temperature": "450 K target",
+      "ensemble": "Langevin",
+      "reference": "Baseline run · chgnet-lifepo4-channel-baseline-local-v1"
     },
     "featured": true
   },
@@ -662,8 +669,8 @@
   },
   {
     "id": "cu_melt",
-    "title": "Cu(100) slab melting",
-    "subtitle": "Copper slab heated 300→1700 K. Melting nucleates at the free surfaces near Tm (~1340 K for Cu_u3) and the disorder front propagates inward until the crystal dissolves.",
+    "title": "Cu(100) slab heating",
+    "subtitle": "The thermostat target rises from 300 to 1700 K over 120 ps and stays there for 20 ps. Compare the atomic layers at the free surfaces and in the interior.",
     "domain": "Metals & Alloys",
     "atoms": "26,400",
     "frames": "101",
@@ -682,7 +689,7 @@
     "metadata": {
       "method": "LAMMPS MD, NVT (timestep 0.002 ps, dump every 700 steps)",
       "potential": "EAM Cu_u3 (Foiles-Baskes-Daw universal-3 copper)",
-      "temperature": "300 K → 1700 K",
+      "temperature": "300 K → 1700 K (target)",
       "ensemble": "NVT",
       "reference": "tools/sims/make_phase_trajectories.py — scenario cu-melt (showcase), seed 4928459, LAMMPS 20260330"
     }
@@ -690,7 +697,7 @@
   {
     "id": "cu_solidify",
     "title": "Liquid Cu rapid quench",
-    "subtitle": "Bulk liquid copper quenched 2000→300 K at ~4×10^13 K/s — far too fast for crystallization, so the melt vitrifies into an amorphous solid.",
+    "subtitle": "The thermostat target drops from 2000 to 300 K over 120 ps, about 1.42 × 10¹³ K/s. Compare how the copper atoms are arranged before and after cooling.",
     "domain": "Metals & Alloys",
     "atoms": "19,652",
     "frames": "101",
@@ -709,7 +716,7 @@
     "metadata": {
       "method": "LAMMPS MD, NVT (timestep 0.002 ps, dump every 600 steps)",
       "potential": "EAM Cu_u3 (Foiles-Baskes-Daw universal-3 copper)",
-      "temperature": "2000 K → 300 K",
+      "temperature": "2000 K → 300 K (target)",
       "ensemble": "NVT",
       "reference": "tools/sims/make_phase_trajectories.py — scenario cu-solidify (showcase), seed 2384793, LAMMPS 20260330"
     }
@@ -717,7 +724,7 @@
   {
     "id": "cu_sinter",
     "title": "Cu nanoparticle sintering",
-    "subtitle": "Two misoriented copper nanoparticles at 1000 K (0.75 Tm) coalesce: a neck forms by surface diffusion and grows, with a grain boundary where the lattice orientations meet.",
+    "subtitle": "Two copper particles start with different crystal orientations. Watch the contact between them as the thermostat target rises from 300 to 1000 K and then stays at 1000 K.",
     "domain": "Metals & Alloys",
     "atoms": "33,524",
     "frames": "101",
@@ -736,7 +743,7 @@
     "metadata": {
       "method": "LAMMPS MD, NVT (timestep 0.002 ps, dump every 933 steps)",
       "potential": "EAM Cu_u3 (Foiles-Baskes-Daw universal-3 copper)",
-      "temperature": "300 K → 1000 K",
+      "temperature": "300 K → 1000 K (target)",
       "ensemble": "NVT",
       "reference": "tools/sims/make_phase_trajectories.py — scenario cu-sinter (showcase), seed 7771234, LAMMPS 20260330"
     }

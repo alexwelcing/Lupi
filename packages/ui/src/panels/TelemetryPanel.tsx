@@ -521,7 +521,7 @@ export function TelemetryPanel({ thermo, currentFrame, totalFrames, embedded = f
               color: 'var(--text-dim)', textTransform: 'uppercase',
               marginBottom: 4,
             }}>
-              {isResearch ? 'RESEARCH SHOWCASE' : 'TELEMETRY OVERVIEW'}
+              {isResearch ? 'BENCHMARK ILLUSTRATION' : 'TELEMETRY OVERVIEW'}
             </div>
           )}
           <div style={{ display: 'flex', gap: 16 }}>
@@ -530,7 +530,7 @@ export function TelemetryPanel({ thermo, currentFrame, totalFrames, embedded = f
                 {isResearch ? totalFrames : thermoStats.length}
               </span>
               <span style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 4 }}>
-                {isResearch ? 'POTENTIALS' : 'CHANNELS'}
+                {isResearch ? 'FRAMES' : 'CHANNELS'}
               </span>
             </div>
             <div>
@@ -687,7 +687,11 @@ export function TelemetryPanel({ thermo, currentFrame, totalFrames, embedded = f
             </div>
           </div>
 
-          {/* Error stats for current potential */}
+          <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 8 }}>
+            Each frame represents one potential. The generator adds random variation to
+            its mean absolute percentage error for coloring. These statistics describe
+            the synthetic values across atoms.
+          </div>
           {errorStats && (
             <div style={{
               display: 'grid', gridTemplateColumns: '1fr 1fr 1fr',
@@ -731,7 +735,7 @@ export function TelemetryPanel({ thermo, currentFrame, totalFrames, embedded = f
             color: 'var(--text-dim)', textTransform: 'uppercase',
             marginBottom: 4,
           }}>
-            ERROR HEATMAP
+            ILLUSTRATIVE FIELDS (%)
           </div>
           <div style={{ display: 'flex', gap: 4 }}>
             {['error', 'strain', 'stiffness'].map(prop => {
@@ -763,7 +767,7 @@ export function TelemetryPanel({ thermo, currentFrame, totalFrames, embedded = f
                     transition: 'all 0.15s',
                   }}
                 >
-                  {prop === 'stiffness' ? 'C11' : prop}
+                  {prop === 'stiffness' ? 'C11 error' : prop}
                 </button>
               );
             })}
@@ -834,7 +838,7 @@ export function TelemetryPanel({ thermo, currentFrame, totalFrames, embedded = f
           color: 'var(--text-dim)', textTransform: 'uppercase',
           marginBottom: 6, display: 'flex', justifyContent: 'space-between'
         }}>
-          <span>MANIFOLD EIGENVALUES</span>
+          <span>EXAMPLE EIGENVALUES</span>
           <span style={{ color: 'var(--lupine-400)' }}>PR = 1.15 / 5</span>
         </div>
         
@@ -875,7 +879,7 @@ export function TelemetryPanel({ thermo, currentFrame, totalFrames, embedded = f
         </div>
 
         <div style={{ fontSize: 9, color: 'var(--text-dim)', marginTop: 8 }}>
-           First principal direction captures 93.0% of error variance.
+           The eigenvalues are a fixed illustration. The heatmap uses separate model data.
         </div>
       </div>}
 

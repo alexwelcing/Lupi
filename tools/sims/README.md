@@ -8,11 +8,16 @@ dialect the streaming fast path handles (the executable contract:
 `packages/parsers/src/dumpContract.ts`, human version:
 `docs/lammps-dump-contract.md`).
 
-| Scenario | What you see | Physics |
+| Scenario | Thermostat target | What to compare |
 | --- | --- | --- |
-| `cu-melt` | A Cu(100) slab heated 300 K → 1700 K. Melting nucleates at the free surfaces near T_m (≈1340 K for this potential) and the disorder front eats inward until the crystal is gone. | Surface-nucleated first-order melting. The slab geometry is the point: a perfect periodic crystal superheats, a surface melts *at* T_m, so the transition shows up on a demo timescale. |
-| `cu-solidify` | Bulk liquid copper quenched 2000 K → 300 K in ~100 ps. The liquid's churn arrests into a frozen amorphous structure. | Rapid solidification (~4×10¹³ K/s) — far too fast for crystallization, so the melt vitrifies. |
-| `cu-sinter` | Two copper nanoparticles at 1000 K grow a neck and coalesce. | Surface-diffusion-driven sintering at 0.75 T_m. The particles are carved from differently-oriented lattices, so the neck contains a real grain boundary. |
+| `cu-melt` | Heat a Cu(100) slab from 300 to 1700 K, then hold. | Compare ordering at the two free surfaces and in the interior. |
+| `cu-solidify` | Quench periodic bulk copper from 2000 to 300 K. | Compare local order before and after cooling. |
+| `cu-sinter` | Heat two copper particles from 300 to 1000 K, then hold. | Watch the contact between particles carved from differently oriented lattices. |
+
+The cooling rate depends on the preset. At 0.002 ps per step, the 1700 K
+target drop spans 10 ps for `ci`, 90 ps for `demo` and 120 ps for `showcase`
+(60,000 steps, about 1.42 × 10¹³ K/s). The files contain positions.
+Determining a phase or a transport mechanism needs additional analysis.
 
 ## Scenarios are data
 
@@ -39,7 +44,7 @@ python3 tools/sims/make_phase_trajectories.py all --size demo   # or: npm run si
 
 Sizes: `ci` (~1k atoms, seconds — the committed test fixtures), `demo`
 (~7–12k atoms, a few minutes, >5 MB so the drag-and-drop streaming path
-engages), `showcase` (~26–33k atoms, ~10 minutes, tens of MB).
+engages), `showcase` (~20–34k atoms, ~10 minutes, tens of MB).
 
 Output lands in `tools/sims/output/` (gitignored). Drag a `.lammpstrj`
 into the viewer: frame 0 paints progressively while the worker transcodes
@@ -54,9 +59,9 @@ follow the Scenario-1 write path in `docs/trajectory-architecture.md`
 ## Verify and diagnose
 
 The exact viewer ingest pipeline (streaming gate → multi-frame parse →
-incremental `.glimbin` transcode → `LocalGlimbinSource` read-back), plus
-the physics assertion that the manifest's transformation actually
-happened, is regression-tested by the `@atlas/parsers` unit suite:
+incremental `.glimbin` transcode → `LocalGlimbinSource` read-back) and the
+first-to-last-frame displacement threshold are regression-tested by the
+`@atlas/parsers` unit suite:
 
 ```bash
 pnpm --filter @atlas/parsers test          # the full pipeline + physics check

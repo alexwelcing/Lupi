@@ -4,15 +4,14 @@ generate_research_showcase.py — Lupine Research Showcase Generator
 Creates crystal structures for each NIST benchmark material with
 per-atom properties that encode interatomic potential evaluation data.
 
-Each material gets a multi-frame trajectory where:
-  - Each FRAME = a different potential's prediction
-  - Per-atom property "error" = relative error magnitude for that potential
-  - Per-atom property "strain" = lattice strain (predicted vs reference a0)
-  - Per-atom property "stiffness" = C11 prediction quality
-  - Positions are slightly distorted by the predicted lattice constant
-
-This lets the 3D viewer show potential quality as literal visual phenomena
-on the crystal structure — spikes in error glow hot on the atoms.
+Each frame illustrates a different potential on a synthetic crystal.
+Coordinates use the predicted lattice constant (or the reference value
+when missing) in Å, with random offsets. The fields are percentages:
+  - error: mean absolute percentage error over the available properties
+  - strain: absolute relative deviation of the lattice constant
+  - stiffness: absolute percentage error of C11 (zero when missing)
+The generator adds random variation to all three fields for coloring.
+Only the frame-level inputs come from the benchmarks.
 """
 
 import os
@@ -96,7 +95,7 @@ def generate_fcc(a, atom_type, nx=5, ny=5, nz=5, error_val=0.0, strain_val=0.0, 
                     y = (j + by) * a
                     z = (k + bz) * a
                     
-                    # Add tiny thermal noise proportional to error
+                    # Add random offsets proportional to error
                     noise = error_val * 0.002
                     x += random.gauss(0, noise * a)
                     y += random.gauss(0, noise * a)
@@ -184,7 +183,6 @@ def generate_research_showcase():
                 
                 # Compute aggregate error for this potential on this material
                 errors = [p['error_pct'] for p in props.values()]
-                max_error = max(errors) if errors else 0
                 mean_error = sum(errors) / len(errors) if errors else 0
                 
                 # Lattice strain
@@ -213,33 +211,25 @@ def generate_research_showcase():
                     f.write(line + "\n")
         
         # Build gallery entry
-        # Determine spike severity for display
-        all_errors = []
-        for pot_name in pot_names:
-            for p in potentials[pot_name].values():
-                all_errors.append(p['error_pct'])
-        
-        max_ever = max(all_errors) if all_errors else 0
-        n_spikes = sum(1 for e in all_errors if e > 10)
-        
         entry = {
             "id": f"research_{material.lower()}",
-            "title": f"{material} Potential Benchmark",
-            "subtitle": f"NIST evaluation of {len(pot_names)} interatomic potentials. "
-                       f"Max error: {max_ever:.1f}%. "
-                       f"Color by error to see where potentials fail.",
+            "title": f"{material} Potential Benchmark · Illustration",
+            "subtitle": f"Each frame shows a different potential on a synthetic {crystal['structure'].upper()} crystal. "
+                        "Colors show mean benchmark error (%) with random variation added to each atom.",
             "domain": "Advanced Theory & Validation",
             "atoms": str(nx * ny * nz * (4 if crystal['structure'] == 'fcc' else 2)),
             "frames": str(len(pot_names)),
             "file": f"gallery/research/{filename}",
             "available": True,
+            "atomTypeMap": {str(crystal['type']): crystal['type']},
+            "distanceUnit": "angstrom",
+            "initialShowBonds": False,
+            "colorBy": "error",
             "colors": [crystal['color'], "#ff4060", "#00fbfb"],
             "metadata": {
-                "method": "NIST Interatomic Potential Evaluation",
-                "potential": f"{len(pot_names)} potentials compared",
-                "temperature": "0 K (static evaluation)",
-                "reference": "Lupine Science — hyper-ribbon manifold analysis",
-                "doi": "NIST IPR Database"
+                "method": "Generated crystal with random position offsets and illustrative per-atom percentages",
+                "potential": "One interatomic potential per frame",
+                "reference": "NIST Interatomic Potentials Repository benchmarks · generate_research_showcase.py",
             },
             "featured": True,
             "research": True,
@@ -267,8 +257,6 @@ if __name__ == '__main__':
     print(f"  Manifest: gallery/research/research_manifest.json")
     print()
     
-    # Print summary table
-    print(f"{'Material':<10} {'Potentials':<12} {'Frames':<8} {'Max Error':<12}")
-    print("-" * 42)
+    print(f"{'Material':<10} {'Atoms':<8} {'Frames':<8}")
     for e in entries:
-        print(f"{e['id'].replace('research_','').upper():<10} {e['metadata']['potential']:<12} {e['frames']:<8} {e['subtitle'].split('Max error: ')[1].split('.')[0]}")
+        print(f"{e['id'].replace('research_','').upper():<10} {e['atoms']:<8} {e['frames']:<8}")
