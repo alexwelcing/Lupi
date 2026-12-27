@@ -32,6 +32,8 @@ export interface FactsSubject {
 }
 
 export interface EntryFacts {
+  /** Overrides the file's default model and direct enrichment method for incremental refreshes. */
+  judgment?: { method: 'direct' | 'switch-fit-v1'; model: string };
   /** Hash of the subject that was judged; re-enrich when it changes. */
   inputHash: string;
   /** Facet probabilities at or above `FACT_STORE_FLOOR`, two decimals. */
