@@ -1,42 +1,30 @@
 import { DailyCard } from './DailyCard';
 import { DropZoneSection } from './DropZoneSection';
+import { ExploreQuestions } from './ExploreQuestions';
 import { GallerySection } from './GallerySection';
 import { LandingFooter } from './LandingFooter';
 import { MoleculeFinder } from './MoleculeFinder';
 import { MoleculeWall } from './MoleculeWall';
-import { OmolShelf } from './OmolShelf';
 import { BuckyHero } from './hero/BuckyHero';
 import { HOME_SEO, useSeo } from '../seo';
 import './student-home.css';
+import './explore.css';
 
-/**
- * Search first, then today's OMol25 picks, today's Lupi Daily, a wall of
- * molecules and the guided starter set. The only prose left is what a
- * visitor needs to get into a structure. Beside the heading, a still ink
- * buckyball to spin, and to tap into 3D.
- */
 export function LandingPage() {
   useSeo(HOME_SEO);
   return (
-    <main id="main" className="student-home">
-      <section className="student-hero student-hero--finder student-width" aria-labelledby="home-title">
+    <main id="main" className="student-home explore">
+      <section className="student-width explore-hero" aria-labelledby="home-title">
         <h1 id="home-title">
-          Small structures.
-          <br />
-          Big discoveries.
+          See what things<br />
+          <em>are made of.</em>
         </h1>
         <BuckyHero />
         <MoleculeFinder />
-        <p className="student-scan-callout">
-          <a className="student-secondary" href="/scan">
-            <span aria-hidden="true">📷</span> Point your camera at something
-          </a>
-          <span className="student-caption">Eggs, a leather couch, your coffee: see what it&rsquo;s made of.</span>
-        </p>
       </section>
-      <OmolShelf />
-      <DailyCard />
+      <ExploreQuestions />
       <MoleculeWall />
+      <DailyCard />
       <GallerySection />
       <section id="learn" className="student-tips student-width" aria-labelledby="guide-title">
         <h2 id="guide-title">In the viewer</h2>
@@ -48,7 +36,7 @@ export function LandingPage() {
         <a href="/study/organic-functional-groups">Functional groups guide ↗</a>
       </section>
       <section className="student-width student-file-intro" aria-labelledby="file-title">
-        <h2 id="file-title">Or open your own file.</h2>
+        <h2 id="file-title">Open your own file</h2>
       </section>
       <DropZoneSection />
       <LandingFooter />

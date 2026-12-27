@@ -9,7 +9,7 @@ const GALLERY_ID = 'c60_buckyball';
 /** The first spin this far (or a hover dwell) is intent: warm the viewer chunks, once. */
 const PREFETCH_SPIN_DEG = 30;
 const HOVER_DWELL_MS = 150;
-const FLASH_MS = 1400;
+const FLASH_MS = 3600;
 const LABEL = 'Buckyball, C60. Drag or use the arrow keys to turn; press Enter to open it in 3D.';
 
 type Face = 'Hexagon' | 'Pentagon';
@@ -139,7 +139,14 @@ export function BuckyHero() {
   };
 
   return (
-    <figure className="bucky-hero" data-opening={opening || undefined}>
+    <figure className="bucky-hero" data-opening={opening || undefined} data-face={flashOn ? flash?.face : undefined}>
+      <svg className="bucky-hero__orbit" viewBox="0 0 420 300" fill="none" aria-hidden="true">
+        <ellipse cx="210" cy="150" rx="202" ry="85" transform="rotate(-28 210 150)" stroke="currentColor" strokeDasharray="2 6" />
+        <path d="M38 122q0 12 11 12-11 0-11 12 0-12-11-12 11 0 11-12m305 92q0 16 14 16-14 0-14 16 0-16-14-16 14 0 14-16" fill="currentColor" />
+        <circle cx="372" cy="70" r="4.5" fill="#fcc398" />
+        <circle cx="69" cy="264" r="3.5" fill="#d6c3ff" />
+        <path d="M66 209h13m-6.5-6.5v13m290-84h9m-4.5-4.5v9" stroke="#b5dcd4" strokeWidth="2" />
+      </svg>
       <div
         ref={hostRef}
         className="bucky-hero__stage"
@@ -150,16 +157,32 @@ export function BuckyHero() {
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
       />
+      <button
+        type="button"
+        className="bucky-hero__toss"
+        aria-label="Spin the buckyball"
+        disabled={opening}
+        onClick={() => {
+          setFlashOn(false);
+          stageRef.current?.spin();
+        }}
+      >
+        <svg viewBox="0 0 110 67" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.1" aria-hidden="true">
+          {/* Hand-lettered “spin me!” */}
+          <path d="M17 6c-3-4-14 3-10 6s12 3 8 8-11 5-10 1m16-9-3 20m3-17c9-12 12 6-1 7m15-12q-5 17 1 9m0-15 .3-1m5 8-2 10c8-16 8-9 8-3q0 5 4 0M62 10l-2 11q9-20 7-1 9-19 7-4 0 6 4 2m3-2c12-3 5-12 1-4s3 12 10 4m7-15-4 13m-1 5 .1-.4" />
+          <path d="M75 32c-10 25-51 23-42 8 6-9 22 14-13 19m8-10-10 10 11 6" />
+        </svg>
+      </button>
       <figcaption className="bucky-hero__caption">
         <span className="bucky-hero__slot">
           <span className="bucky-hero__name" data-hidden={flashOn || opening || undefined}>
-            C<sub>60</sub>
+            C<sub>60</sub><span className="bucky-hero__extra"> · Buckyball</span>
           </span>
           <span className="bucky-hero__flash" data-on={(flashOn && !opening) || undefined} aria-hidden="true">
             {flash && (
               <>
                 <FaceMark face={flash.face} />
-                {flash.face}
+                {flash.face}<span className="bucky-hero__extra"> · 1 of {flash.face === 'Pentagon' ? 12 : 20}</span>
               </>
             )}
           </span>
@@ -167,12 +190,12 @@ export function BuckyHero() {
             Opening…
           </span>
         </span>
-        <span className="bucky-hero__spin" aria-hidden="true">
-          ↻
-        </span>
+        <button type="button" className="bucky-hero__open" onClick={open} disabled={opening}>
+          Open in 3D <span aria-hidden="true">→</span>
+        </button>
       </figcaption>
       <span className="bucky-hero__live" role="status" aria-live="polite">
-        {flash ? `${flash.face}${flash.n % 2 ? '' : ' '}` : ''}
+        {flash ? `${flash.face}, one of ${flash.face === 'Pentagon' ? 12 : 20}${flash.n % 2 ? '' : ' '}` : ''}
       </span>
     </figure>
   );

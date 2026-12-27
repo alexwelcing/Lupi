@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { useStore } from './store';
+import { Activity, useEffect, useMemo } from 'react';
+import { useBrowseSession, type MountViewer } from './viewer/useBrowseSession';
 import { LandingPage } from './LandingPage';
 import { SiteHeader } from './landing/SiteHeader';
 import { track, ANALYTICS_EVENTS, ensureAnalyticsSession } from './analytics';
@@ -11,11 +11,11 @@ export function LandingShell({
   onEnterViewer,
   onPrefetchViewer,
 }: {
-  onEnterViewer: () => void;
+  onEnterViewer: MountViewer;
   /** Warm the viewer chunks once a visitor shows intent (the hero's first spin). */
   onPrefetchViewer?: () => void;
 }) {
-  const handedOff = useRef(false);
+  const { viewer } = useBrowseSession(onEnterViewer);
   const landingIntent = useMemo(
     () => ({ prefetchViewer: () => onPrefetchViewer?.() }),
     [onPrefetchViewer],
@@ -24,32 +24,18 @@ export function LandingShell({
     ensureAnalyticsSession();
     track(ANALYTICS_EVENTS.APP_LANDED);
   }, []);
-  useEffect(() => {
-    const enter = () => {
-      if (handedOff.current) return;
-      handedOff.current = true;
-      onEnterViewer();
-    };
-    if (useStore.getState().file) {
-      enter();
-      return;
-    }
-    return useStore.subscribe(
-      state => state.file,
-      file => {
-        if (file) enter();
-      },
-    );
-  }, [onEnterViewer]);
   return (
     <LandingIntentContext.Provider value={landingIntent}>
-      <div className="student-home">
+      <div className="student-home" hidden={Boolean(viewer)}>
         <a className="student-skip" href="#main">
           Skip to content
         </a>
-        <SiteHeader current="home" />
-        <LandingPage />
+        {!viewer && <SiteHeader current="home" />}
+        <Activity mode={viewer ? 'hidden' : 'visible'}>
+          <LandingPage />
+        </Activity>
       </div>
+      {viewer}
     </LandingIntentContext.Provider>
   );
 }

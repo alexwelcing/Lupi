@@ -31,8 +31,8 @@ const NAV: CollectionNav[] = [
 
 const TITLES: Record<LibraryCollectionId, { heading: string; lede: string }> = {
   all: {
-    heading: 'Every connected source, one search.',
-    lede: 'Meta’s OMol25, Lupi’s gallery, cited Zenodo research files, NIST potentials, PubChem, and your saved views. Each result names its source and what the viewer adds.',
+    heading: 'Find a structure',
+    lede: 'Search across collections, or pick a source to browse its full catalog.',
   },
   gallery: {
     heading: 'The full Lupi gallery.',
@@ -75,9 +75,8 @@ export function LibraryPage({ collection }: { collection: LibraryCollectionId })
           Surprise me
         </a>
       </nav>
-      {collection === 'all' && <OmolPicksRow />}
       <Suspense fallback={<p className="student-result-count">Loading collection…</p>}>
-        {collection === 'all' && <LibraryBrowser />}
+        {collection === 'all' && <LibraryBrowser picks={<OmolPicksRow />} />}
         {collection === 'gallery' && <GalleryCollection />}
         {collection === 'omol25' && <Omol25Collection />}
         {collection === 'research' && <ResearchCollection />}
@@ -88,7 +87,7 @@ export function LibraryPage({ collection }: { collection: LibraryCollectionId })
   );
 }
 
-/** Six of today's featured OMol25 picks above the all-sources grid (bundled; no fetch). */
+/** Six of today's featured OMol25 picks below the search controls (bundled; no fetch). */
 function OmolPicksRow() {
   const picks = useMemo(() => todaysOmolPicks(), []);
   const opener = useOmolOpener();

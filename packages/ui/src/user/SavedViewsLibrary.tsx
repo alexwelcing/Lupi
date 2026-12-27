@@ -13,6 +13,7 @@ import {
 } from '../savedViews';
 import { useStore, type SavedViewVisibility } from '../store';
 import { formatRelativeTime } from './formatRelativeTime';
+import { writeMoleculeUrl } from '../viewer/browseHistory';
 import {
   LupiButton,
   LupiNotice,
@@ -27,7 +28,7 @@ export const savedViewsQueryKey = (uid: string | undefined) => ['savedViews', ui
 
 /** Navigate the SPA to a saved view without a full reload. */
 export function openSavedViewInViewer(slug: string) {
-  window.history.pushState({}, '', makeSavedViewUrl(slug));
+  writeMoleculeUrl(makeSavedViewUrl(slug), 'push');
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 

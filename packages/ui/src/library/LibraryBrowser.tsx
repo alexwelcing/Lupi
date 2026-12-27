@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MOLECULE_PROVIDERS, searchMolecules } from '../molecules';
 import type { MoleculeHit, MoleculeSourceId } from '../molecules/types';
 import { LibraryCard, SOURCE_LABEL } from './LibraryCard';
@@ -30,7 +30,7 @@ function isSourceId(value: string | null): value is MoleculeSourceId {
   return value !== null && value in SOURCE_LABEL;
 }
 
-export function LibraryBrowser({ lockedSource = null }: { lockedSource?: MoleculeSourceId | null }) {
+export function LibraryBrowser({ lockedSource = null, picks }: { lockedSource?: MoleculeSourceId | null; picks?: ReactNode }) {
   const [query, update] = useLibraryQuery();
   const handoff = useLibraryHandoff();
   const source = lockedSource ?? (isSourceId(query.source) ? query.source : null);
@@ -164,6 +164,7 @@ export function LibraryBrowser({ lockedSource = null }: { lockedSource?: Molecul
           )}
         </div>
       </div>
+      {!text.trim() && !source && !query.elements.length && !query.offset && picks}
       <p className="student-result-count" role="status">
         {status}
       </p>

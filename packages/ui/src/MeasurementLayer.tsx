@@ -36,18 +36,21 @@ export function MeasurementLayer({
   measurement,
   hiddenAtomTypes,
   playing = false,
+  highlightOnly = false,
 }: {
   frame: Frame;
   frameIndex: number;
   measurement: MolecularMeasurement | null;
   hiddenAtomTypes?: ReadonlySet<number>;
   playing?: boolean;
+  /** Draw only the atom-following stroke when a guide provides the text. */
+  highlightOnly?: boolean;
 }) {
   if (playing) return null;
   const resolved = resolveMolecularMeasurement(frame, frameIndex, measurement);
   if (!resolved || resolved.status === 'unavailable' || resolved.atoms.length === 0) return null;
   if (resolved.atoms.some((atom) => hiddenAtomTypes?.has(frame.types[atom.index]))) return null;
-  return <MeasurementShape frame={frame} resolved={resolved} />;
+  return <MeasurementShape frame={frame} resolved={resolved} highlightOnly={highlightOnly} />;
 }
 
 /**
@@ -79,7 +82,11 @@ function valueLabelPosition(kind: ResolvedMolecularMeasurement['kind'], points: 
     : angleLabelPosition(points[0], points[1], points[2]);
 }
 
-function MeasurementShape({ frame, resolved }: { frame: Frame; resolved: ResolvedMolecularMeasurement }) {
+function MeasurementShape({ frame, resolved, highlightOnly }: {
+  frame: Frame;
+  resolved: ResolvedMolecularMeasurement;
+  highlightOnly: boolean;
+}) {
   const points = resolved.atoms.map((atom) => atom.position);
   const ready = resolved.status === 'ready';
   const labelPosition = ready ? valueLabelPosition(resolved.kind, points) : points[0];
@@ -122,16 +129,20 @@ function MeasurementShape({ frame, resolved }: { frame: Frame; resolved: Resolve
     },
   });
 
+  const stroke = points.length > 1 && (
+    <Line
+      ref={lineRef}
+      points={points}
+      color={highlightOnly ? '#d5ef9c' : '#fbbf24'}
+      lineWidth={highlightOnly ? 7 : 2.2}
+      {...MEASUREMENT_LINE_MATERIAL}
+      renderOrder={98}
+    />
+  );
+  if (highlightOnly) return stroke;
   return (
     <group name="lupi-coordinate-measurement">
-      {points.length > 1 && <Line
-        ref={lineRef}
-        points={points}
-        color="#fbbf24"
-        lineWidth={2.2}
-        {...MEASUREMENT_LINE_MATERIAL}
-        renderOrder={98}
-      />}
+      {stroke}
       {resolved.atoms.map((atom, index) => (
         <FollowAtom key={`${atom.id}-${index}`} frame={frame} atom={atom.index} steady>
           <Billboard position={atom.position}>

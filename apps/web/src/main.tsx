@@ -156,11 +156,11 @@ function renderError(stage: string, err: any) {
  * downloads, unless the relay already covers the page: then what is under it
  * stays until the viewer replaces it, and the relay hands over at the first frame.
  */
-async function mountViewer() {
-  if (!document.querySelector(RELAY_SELECTOR)) root.render(<Splash />);
+async function mountViewer(render: (node: ReactNode) => void = node => root.render(node)) {
+  if (!document.querySelector(RELAY_SELECTOR)) render(<Splash />);
   try {
     const mod = await import('@atlas/ui/App');
-    root.render(withProviders(<mod.default />));
+    render(withProviders(<mod.default />));
   } catch (err) {
     document.querySelector('[data-lupi-relay]')?.remove();
     renderError('Viewer import', err);

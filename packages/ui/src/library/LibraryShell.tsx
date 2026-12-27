@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { useStore } from '../store';
+import { Activity, useEffect, useMemo } from 'react';
+import { useBrowseSession, type MountViewer } from '../viewer/useBrowseSession';
 import { SiteHeader } from '../landing/SiteHeader';
 import { LandingFooter } from '../landing/LandingFooter';
 import { track, ANALYTICS_EVENTS, ensureAnalyticsSession } from '../analytics';
@@ -19,49 +19,30 @@ export function LibraryShell({
   onEnterViewer,
 }: {
   collection: LibraryCollectionId;
-  onEnterViewer: () => void;
+  onEnterViewer: MountViewer;
 }) {
   useSeo(LIBRARY_SEO[collection]);
-  const handedOff = useRef(false);
-  const handoff = useMemo<LibraryHandoff>(
-    () => ({
-      enterViewer: () => {
-        if (handedOff.current) return;
-        handedOff.current = true;
-        onEnterViewer();
-      },
-    }),
-    [onEnterViewer],
-  );
+  const { viewer, enterViewer } = useBrowseSession(onEnterViewer, true);
+  const handoff = useMemo<LibraryHandoff>(() => ({ enterViewer }), [enterViewer]);
 
   useEffect(() => {
     ensureAnalyticsSession();
     track(ANALYTICS_EVENTS.APP_LANDED);
   }, []);
 
-  useEffect(() => {
-    if (useStore.getState().file) {
-      handoff.enterViewer();
-      return;
-    }
-    return useStore.subscribe(
-      (state) => state.file,
-      (file) => {
-        if (file) handoff.enterViewer();
-      },
-    );
-  }, [handoff]);
-
   return (
     <LibraryHandoffContext.Provider value={handoff}>
-      <div className="student-home">
+      <div className="student-home" hidden={Boolean(viewer)}>
         <a className="student-skip" href="#main">
           Skip to content
         </a>
-        <SiteHeader current={collection === 'omol25' ? 'omol25' : 'library'} />
-        <LibraryPage collection={collection} />
-        <LandingFooter />
+        {!viewer && <SiteHeader current={collection === 'omol25' ? 'omol25' : 'library'} />}
+        <Activity mode={viewer ? 'hidden' : 'visible'}>
+          <LibraryPage collection={collection} />
+          <LandingFooter />
+        </Activity>
       </div>
+      {viewer}
     </LibraryHandoffContext.Provider>
   );
 }

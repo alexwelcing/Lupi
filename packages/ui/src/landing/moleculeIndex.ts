@@ -92,11 +92,25 @@ export function scoreLocalMolecule(molecule: LocalMolecule, query: string): numb
   return 0;
 }
 
+/** Preserve scientific names and case while accepting pasted chemistry subscripts. */
+export function finderQuery(value: string): string {
+  return value.trim().replace(/[₀-₉]/g, (digit) => String(digit.charCodeAt(0) - 0x2080));
+}
+
+export function pubchemCid(query: string): number | undefined {
+  const match = /^(?:(?:pubchem\s+)?cid[:\s]*)?(\d+)$/i.exec(query.trim());
+  const cid = Number(match?.[1]);
+  return Number.isSafeInteger(cid) && cid > 0 ? cid : undefined;
+}
+
 /** Instant matches for a query, best first. */
-export function searchLocalMolecules(query: string, limit = 8): LocalMolecule[] {
-  const q = query.trim();
+export function searchLocalMolecules(query: string, limit = 8, pool = LOCAL_MOLECULES): LocalMolecule[] {
+  const q = finderQuery(query);
   if (!q) return [];
-  return LOCAL_MOLECULES
+  // A numeric identifier must never pick a partial match in an unrelated citation.
+  const cid = pubchemCid(q);
+  if (cid !== undefined) return pool.filter((m) => nomenclatureForGalleryId(m.id)?.pubchemCid === cid).slice(0, limit);
+  return pool
     .map((molecule) => ({ molecule, score: scoreLocalMolecule(molecule, q) }))
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score || a.molecule.atoms - b.molecule.atoms)

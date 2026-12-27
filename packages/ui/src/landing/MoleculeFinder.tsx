@@ -1,8 +1,10 @@
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { OMOL25_NEUTRAL_TRAIN_ROWS, OMOL25_NEUTRAL_VALIDATION_ROWS } from '@atlas/core/omol25';
+import { FACT_THRESHOLD } from '@atlas/core';
+import { factsFor } from '../library/libraryFacts';
+import { OMOL25_NEUTRAL_VALIDATION_ROWS } from '@atlas/core/omol25';
 import { useStore } from '../store';
-import { openPubChemMolecule, pubchemAutocomplete, PUBCHEM_COMPOUND_COUNT_LABEL } from '../molecules/pubchemLoad';
-import { LOCAL_MOLECULES, searchLocalMolecules, type LocalMolecule } from './moleculeIndex';
+import { openPubChemMolecule, pubchemAutocomplete } from '../molecules/pubchemLoad';
+import { finderQuery, LOCAL_MOLECULES, pubchemCid, searchLocalMolecules, type LocalMolecule } from './moleculeIndex';
 import { LandingIntentContext } from './landingIntent';
 import { beginRelay, endRelay, peekBaton, setBaton, type RelayBaton } from '../relay/baton';
 import { hasFirstFrame } from '../relay/firstFrame';
@@ -21,6 +23,7 @@ import {
 } from './omolPicks';
 // The relay stage registers itself here, in the landing chunk (no three).
 import '../relay/stage';
+import './finder-explore.css';
 
 /**
  * The landing page's first fast path: one search box, results on the first
@@ -34,8 +37,8 @@ import '../relay/stage';
  *    queried from here.
  *  - PubChem's compound dictionary fills in names for anything else after a
  *    short debounce, so a couple of letters reach 100M+ compounds.
- *  - Enter opens the top result; a name with no local match goes straight to
- *    PubChem, so typing any compound name and pressing Enter always works.
+ *  - Enter opens the top result unless a property or a shared formula
+ *    asks the visitor to choose between different structures.
  *
  * Loading goes through the store; LandingShell hands off to the viewer the
  * moment `store.file` is set, so the viewer bundle only loads on a pick.
@@ -44,12 +47,17 @@ import '../relay/stage';
 export type FinderResult =
   | { kind: 'local'; key: string; title: string; detail: string; molecule: LocalMolecule }
   | { kind: 'omol'; key: string; title: string; detail: string; pick: OmolPick }
-  | { kind: 'pubchem'; key: string; title: string; detail: string; name: string };
+  | { kind: 'pubchem'; key: string; title: string; detail: string; name: string; cid?: number };
 
 const PUBCHEM_DEBOUNCE_MS = 150;
 const LOCAL_LIMIT = 6;
 const PUBCHEM_LIMIT = 8;
-const OMOL_ROWS_LABEL = `${(OMOL25_NEUTRAL_TRAIN_ROWS / 1_000_000).toFixed(1)}M`;
+const CHIPS = [
+  { id: 'carbon_form', label: 'Pure carbon' },
+  { id: 'amino_acid', label: 'Amino acids & peptides' },
+  { id: 'floats', label: 'Can float on water' },
+] as const;
+type FinderFacet = (typeof CHIPS)[number]['id'];
 const OMOL_INDEX_ROWS = OMOL25_NEUTRAL_VALIDATION_ROWS.toLocaleString('en-US');
 
 let relaySerial = 0;
@@ -125,6 +133,16 @@ function formatAtoms(atoms: number): string {
   return `${atoms.toLocaleString()} atoms`;
 }
 
+function localResult(molecule: LocalMolecule): FinderResult {
+  return {
+    kind: 'local',
+    key: `local:${molecule.id}`,
+    title: molecule.title,
+    detail: [molecule.formula, molecule.atoms ? formatAtoms(molecule.atoms) : null].filter(Boolean).join(' · '),
+    molecule,
+  };
+}
+
 /**
  * Merge instant local matches, the featured OMol25 picks a query names and
  * PubChem names: gallery first, then OMol25, then PubChem, no duplicates.
@@ -143,13 +161,15 @@ export function mergeFinderResults(
     detail: `OMol25 · ${omolPickDetail(pick)}`,
     pick,
   });
-  const results: FinderResult[] = local.map((molecule) => ({
-    kind: 'local',
-    key: `local:${molecule.id}`,
-    title: molecule.title,
-    detail: [molecule.formula, molecule.atoms ? formatAtoms(molecule.atoms) : null].filter(Boolean).join(' · '),
-    molecule,
-  }));
+  const results = local.map(localResult);
+  const cid = pubchemCid(query);
+  if (cid !== undefined) {
+    if (!results.length) {
+      const name = `PubChem CID ${cid}`;
+      results.push({ kind: 'pubchem', key: `cid:${cid}`, title: name, detail: 'Look up on PubChem', name, cid });
+    }
+    return results;
+  }
   for (const pick of picks.named) results.push(omolRow(pick));
   const seen = new Set(local.map((m) => m.title.toLowerCase()));
   for (const name of remote) {
@@ -160,14 +180,37 @@ export function mergeFinderResults(
   }
   const q = query.trim().toLowerCase();
   if (q.length >= 2 && !seen.has(q)) {
-    results.push({ kind: 'pubchem', key: `pubchem:${q}`, title: query.trim(), detail: 'Look up on PubChem', name: query.trim() });
+    results.push({
+      kind: 'pubchem',
+      key: `pubchem:${q}`,
+      title: query.trim(),
+      detail: 'Look up on PubChem',
+      name: query.trim(),
+    });
   }
   for (const pick of picks.containing) results.push(omolRow(pick));
   return results;
 }
 
+function FinderArrow() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <path d="M5 19 19 5M7 5h12v12" />
+    </svg>
+  );
+}
+
 function finderRowContent(result: FinderResult) {
-  const ink = result.kind === 'local' ? inkTileSrc(result.molecule.id) : result.kind === 'omol' ? result.pick.ink : null;
+  const ink =
+    result.kind === 'local' ? inkTileSrc(result.molecule.id) : result.kind === 'omol' ? result.pick.ink : null;
   return (
     <>
       {ink ? (
@@ -183,23 +226,44 @@ function finderRowContent(result: FinderResult) {
         <strong>{result.title}</strong>
         <small>{result.detail}</small>
       </span>
-      <span aria-hidden="true">↗</span>
+      <FinderArrow />
     </>
   );
 }
 
 export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => void } = {}) {
-  const [query, setQuery] = useState('');
+  const [text, setText] = useState('');
+  const [facet, setFacet] = useState<FinderFacet | null>(null);
+  const [showList, setShowList] = useState(false);
   const [remote, setRemote] = useState<string[]>([]);
-  const [active, setActive] = useState(0);
+  const [selection, setSelection] = useState<number | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const loading = useStore((state) => state.loading);
   const error = useStore((state) => state.error);
   const listId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const intent = useContext(LandingIntentContext);
+  const busy = loading || opening !== null;
 
-  const local = useMemo(() => searchLocalMolecules(query, LOCAL_LIMIT), [query]);
+  const query = finderQuery(text);
+  const local = useMemo(() => {
+    if (!showList) return [];
+    const pool = facet
+      ? LOCAL_MOLECULES.filter((m) => (factsFor(`gallery:${m.id}`)?.[facet] ?? 0) >= FACT_THRESHOLD)
+      : LOCAL_MOLECULES;
+    if (!query) return facet ? pool : pool.slice(0, LOCAL_LIMIT);
+    return searchLocalMolecules(query, facet ? pool.length : LOCAL_LIMIT, pool);
+  }, [query, facet, showList]);
+  const sameFormula = local.filter((m) => m.formula?.toLowerCase() === query.toLowerCase());
+  const ambiguous = sameFormula.length > 1;
+  const galleryOnly = ambiguous || Boolean(facet) || !query;
+  const results = galleryOnly
+    ? (ambiguous ? sameFormula : local).map(localResult)
+    : mergeFinderResults(query, local, remote);
+  const active = selection ?? (galleryOnly && results.length !== 1 ? -1 : 0);
+
   // The ink tiles' poses arrive at idle, before a pick; the drawings of the
   // matches on show arrive as they appear (a couple of kB each), so the relay
   // can turn the one picked.
@@ -207,17 +271,12 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
   useEffect(() => {
     for (const molecule of local) if (inkTileSrc(molecule.id)) prefetchInkModel(molecule.id);
   }, [local]);
-  const results = useMemo(() => mergeFinderResults(query, local, remote), [query, local, remote]);
 
   useEffect(() => {
-    const prefix = query.trim();
-    if (prefix.length < 2) {
-      setRemote([]);
-      return;
-    }
+    if (!showList || galleryOnly || query.length < 2 || pubchemCid(query)) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void pubchemAutocomplete(prefix, PUBCHEM_LIMIT).then((names) => {
+      void pubchemAutocomplete(query, PUBCHEM_LIMIT).then((names) => {
         if (!cancelled) setRemote(names);
       });
     }, PUBCHEM_DEBOUNCE_MS);
@@ -225,147 +284,230 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, galleryOnly, showList]);
 
   useEffect(() => {
-    setActive(0);
-  }, [query]);
+    if (!showList || busy) return;
+    const dismiss = (event: Event) => {
+      if (!rootRef.current?.contains(event.target as Node)) setShowList(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [showList, busy]);
 
   const open = useCallback(
     async (result: FinderResult, fromRect: DOMRect | null = null) => {
-      if (opening) return;
+      if (busy) return;
       setOpening(result.key);
       onOpen?.(result);
       // A pick is intent: fetch the viewer while the molecule loads.
       intent.prefetchViewer();
       try {
         if (result.kind === 'local') {
-          await openLocalMolecule(result.molecule.id, { source: 'finder', fromRect, ink: inkTileSrc(result.molecule.id) !== null });
-        }
-        else if (result.kind === 'omol') await openOmolPick(result.pick, 'finder');
-        else await openPubChemMolecule({ name: result.name });
+          await openLocalMolecule(result.molecule.id, {
+            source: 'finder',
+            fromRect,
+            ink: inkTileSrc(result.molecule.id) !== null,
+          });
+        } else if (result.kind === 'omol') await openOmolPick(result.pick, 'finder');
+        else await openPubChemMolecule(result.cid ? { cid: result.cid } : { name: result.name });
       } catch {
         // The store carries the readable error; keep the finder usable.
       } finally {
         setOpening(null);
       }
     },
-    [intent, onOpen, opening],
+    [intent, onOpen, busy],
   );
 
+  const update = (value: string, filter: FinderFacet | null) => {
+    setText(value);
+    setFacet(filter);
+    setShowList(Boolean(value.trim() || filter));
+    setSelection(null);
+    setRemote([]);
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+  };
+
+  const clear = () => {
+    inputRef.current?.focus();
+    update('', null);
+  };
+
+  const submit = () => {
+    if (!showList) {
+      setShowList(true);
+      return;
+    }
+    const pick = results[active];
+    if (!pick) {
+      // Keep the choices visible without implicitly accepting the first isomer.
+      panelRef.current?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    const row = document.getElementById(`${listId}-${active}`);
+    lightInkTile(row);
+    void open(pick, previewRectIn(row));
+  };
+
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown') {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      setActive((i) => Math.min(i + 1, results.length - 1));
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      setActive((i) => Math.max(i - 1, 0));
+      setShowList(true);
+      const index = Math.max(0, Math.min(active + (event.key === 'ArrowDown' ? 1 : -1), results.length - 1));
+      setSelection(index);
+      document.getElementById(`${listId}-${index}`)?.scrollIntoView?.({ block: 'nearest' });
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const index = results[active] ? active : 0;
-      const pick = results[index];
-      const row = document.getElementById(`${listId}-${index}`);
-      if (pick) {
-        lightInkTile(row);
-        void open(pick, previewRectIn(row));
-      }
-    } else if (event.key === 'Escape') {
-      setQuery('');
+      submit();
     }
   };
 
-  const showList = query.trim().length > 0;
-  const busy = loading || opening !== null;
+  const resultNote = () => {
+    if (busy) return 'Opening…';
+    if (ambiguous) return 'Same formula, different structures. Pick one to explore.';
+    if (facet && !results.length) return 'No matches here. Remove the filter to search all sources.';
+    if (facet) return `${results.length} gallery ${results.length === 1 ? 'match' : 'matches'}`;
+    if (!query) return 'Quick picks';
+    return results.length ? null : 'Try a molecule name or formula.';
+  };
 
   return (
-    <div className="finder" role="search">
-      <label className="finder-label" htmlFor={`${listId}-input`}>
-        Type a molecule
-      </label>
+    <div
+      className="finder student-finder"
+      role="search"
+      ref={rootRef}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        clear();
+      }}
+    >
       <div className="finder-box">
+        <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" />
+        </svg>
         <input
           ref={inputRef}
           id={`${listId}-input`}
           type="search"
           autoComplete="off"
           spellCheck={false}
-          autoFocus
-          value={query}
-          placeholder="caffeine, aspirin, C6H6, dopamine…"
-          onChange={(event) => setQuery(event.target.value)}
+          autoCapitalize="none"
+          value={text}
+          placeholder="Name, formula or CID"
+          aria-label="Type a molecule"
+          aria-description="Search by name, formula or PubChem CID. Use the arrow keys to choose a match."
+          onChange={(event) => update(event.target.value, facet)}
+          onFocus={() => {
+            if (query || facet) setShowList(true);
+          }}
           onKeyDown={onKeyDown}
           role="combobox"
           aria-expanded={showList}
-          aria-controls={`${listId}-list`}
+          aria-controls={showList ? `${listId}-list` : undefined}
           aria-activedescendant={showList && results[active] ? `${listId}-${active}` : undefined}
           aria-autocomplete="list"
         />
-        {busy && (
-          <span className="finder-busy" role="status">
-            Opening…
-          </span>
+        {(text || facet || showList) && (
+          <button type="button" className="finder-clear" aria-label="Clear search" onClick={clear}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M6 18 18 6" />
+            </svg>
+          </button>
         )}
+        <button type="button" className="finder-submit" aria-label="Search molecules" onClick={submit} disabled={busy}>
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 12h16M13 5l7 7-7 7" />
+          </svg>
+        </button>
       </div>
-      <p className="finder-scope">
-        {LOCAL_MOLECULES.length} ready to open · <a href="/library/omol25">{OMOL_ROWS_LABEL} in OMol25</a> ·{' '}
-        {PUBCHEM_COMPOUND_COUNT_LABEL} more on PubChem · press Enter to open · <a href="/library">browse the library</a>
-      </p>
+      <div className="finder-chips" role="group" aria-label="Gallery filters">
+        {CHIPS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={facet === id}
+            onClick={() => update(text, facet === id ? null : id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {showList && (
-        <ul className="finder-results" id={`${listId}-list`} role="listbox" aria-label="Molecule matches">
-          {results.map((result, index) => (
-            <li
-              key={result.key}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={index === active}
-              className={index === active ? 'is-active' : undefined}
-            >
-              {(result.kind === 'local' && hasMoleculePage(result.molecule.id)) || result.kind === 'omol' ? (
-                // A gallery molecule with a page, or an OMol25 pick: a real link
-                // (new tab, copy link and crawlers reach /m/<id> or the viewer);
-                // a plain click opens it in place.
-                <a
-                  className="finder-row"
-                  href={result.kind === 'omol' ? omolPickHref(result.pick) : moleculePagePath(result.molecule.id)}
-                  aria-disabled={busy || undefined}
-                  onMouseEnter={() => setActive(index)}
-                  onClick={(event) => {
-                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                    event.preventDefault();
-                    if (busy) return;
-                    lightInkTile(event.currentTarget);
-                    void open(result, previewRectIn(event.currentTarget));
-                  }}
-                >
-                  {finderRowContent(result)}
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onMouseEnter={() => setActive(index)}
-                  onClick={(event) => void open(result, previewRectIn(event.currentTarget))}
-                  disabled={busy}
-                >
-                  {finderRowContent(result)}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="finder-panel" ref={panelRef}>
+          {error && !loading && (
+            <p className="finder-error" role="alert">
+              {error}
+            </p>
+          )}
+          <p className="finder-note" role="status">
+            {resultNote()}
+          </p>
+          {facet === 'floats' && <p className="finder-note">This describes the bulk material near 25 °C and 1 atm.</p>}
+          <ul className="finder-results" id={`${listId}-list`} role="listbox" aria-label="Molecule matches">
+            {results.map((result, index) => (
+              <li
+                key={result.key}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                className={index === active ? 'is-active' : undefined}
+              >
+                {(result.kind === 'local' && hasMoleculePage(result.molecule.id)) || result.kind === 'omol' ? (
+                  // A gallery molecule with a page, or an OMol25 pick: a real link
+                  // (new tab, copy link and crawlers reach /m/<id> or the viewer);
+                  // a plain click opens it in place.
+                  <a
+                    className="finder-row"
+                    href={result.kind === 'omol' ? omolPickHref(result.pick) : moleculePagePath(result.molecule.id)}
+                    aria-disabled={busy || undefined}
+                    onClick={(event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+                        return;
+                      event.preventDefault();
+                      if (busy) return;
+                      lightInkTile(event.currentTarget);
+                      void open(result, previewRectIn(event.currentTarget));
+                    }}
+                  >
+                    {finderRowContent(result)}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(event) => void open(result, previewRectIn(event.currentTarget))}
+                    disabled={busy}
+                  >
+                    {finderRowContent(result)}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {query && (
+            <p className="finder-more">
+              <a href={`/library?q=${encodeURIComponent(query.trim())}`}>
+                Search the full library for “{query}” <FinderArrow />
+              </a>
+            </p>
+          )}
+          {isFormulaShapedForOmol(query) && (
+            <p className="finder-more">
+              <a href={omolFormulaHandoffHref(query)}>
+                Find {query} in OMol25’s {OMOL_INDEX_ROWS}-structure index <FinderArrow />
+              </a>
+            </p>
+          )}
+        </div>
       )}
-      {showList && (
-        <p className="finder-more">
-          <a href={`/library?q=${encodeURIComponent(query.trim())}`}>Search the full library for “{query.trim()}” ↗</a>
-        </p>
-      )}
-      {showList && isFormulaShapedForOmol(query) && (
-        <p className="finder-more">
-          <a href={omolFormulaHandoffHref(query)}>
-            Find {query.trim()} in OMol25’s {OMOL_INDEX_ROWS}-structure index ↗
-          </a>
-        </p>
-      )}
-      {error && !loading && (
+      {!showList && error && !loading && (
         <p className="finder-error" role="alert">
           {error}
         </p>
