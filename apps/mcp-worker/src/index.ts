@@ -2332,6 +2332,7 @@ async function renderSavedViewShare(request: Request, env: Env) {
   }
 
   const url = new URL(request.url);
+  const headOnly = request.method === 'HEAD';
   const slug = savedViewSlugFromPath(url.pathname);
   const publicOrigin = env.LUPI_PUBLIC_ORIGIN || DEFAULT_PUBLIC_ORIGIN;
   let status = 404;
@@ -2340,12 +2341,13 @@ async function renderSavedViewShare(request: Request, env: Env) {
 
   if (slug) {
     try {
-      const doc = await readSavedViewDoc(slug, env, SAVED_VIEW_SHARE_FIELDS);
+      // Only visibility affects the status and headers of the HTML preview.
+      const doc = await readSavedViewDoc(slug, env, headOnly ? ['visibility'] : SAVED_VIEW_SHARE_FIELDS);
       // Public views are indexed; unlisted views open from their link but
       // carry noindex. Anything else stays a 404.
       if (doc?.visibility === 'public' || doc?.visibility === 'unlisted') {
         status = 200;
-        const manifest = await readMoleculePagesManifest(request, env);
+        const manifest = headOnly ? null : await readMoleculePagesManifest(request, env);
         const page = manifest ? moleculePageForSavedView(asRecord(doc.molecule), manifest) : null;
         model = buildSavedViewShareModel(slug, doc, publicOrigin, page, manifest?.cards === true);
         redirectToApp = true;
@@ -2361,7 +2363,7 @@ async function renderSavedViewShare(request: Request, env: Env) {
     'x-robots-tag': model.robots,
     'cache-control': status === 200 ? 'public, max-age=60, s-maxage=300' : 'no-cache',
   });
-  return new Response(request.method === 'HEAD' ? null : renderSavedViewShareHtml(model, redirectToApp), { status, headers });
+  return new Response(headOnly ? null : renderSavedViewShareHtml(model, redirectToApp), { status, headers });
 }
 
 function savedViewSlugFromPath(pathname: string) {
