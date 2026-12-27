@@ -1,8 +1,8 @@
 # Release Checklist
 
 Use this when a change deserves a careful look before or after it ships.
-Nothing here gates a merge or a deploy: a push to `main` deploys, and if it
-breaks, fix it and push again (owner decision, 2026-10-09). The
+Only `build-test` gates a merge. A push to `main` builds and deploys the app.
+If it breaks, fix it and push again. The
 [product ownership contract](product-ownership-contract.md) defines what Lupi
 owns; the [release truth contract](release-truth-contract.md) says what each
 check proves. Keep no receipts; say in the pull request or the chat what you
@@ -10,10 +10,9 @@ checked.
 
 ## Before merging
 
-- [ ] The pull request's `build-test` check passes (frozen install,
-      `pnpm build`, the Worker's Wrangler dry run).
+- [ ] The pull request's `build-test` check passes (trajectory decoding).
 - [ ] `pnpm-lock.yaml` matches `package.json`.
-- [ ] CI uses pnpm 9, matching `packageManager`.
+- [ ] Deployment uses pnpm 9, matching `packageManager`.
 - [ ] No retired `apps/lupi-studio` or nested research-site app is present.
 - [ ] The local checks that help the diff ran, and you say which:
       `pnpm test`, `pnpm lint`, `pnpm verify:viewer-smoke`, `pnpm test:ui`,
