@@ -2,7 +2,7 @@
   {
     "id": "billion_atom_block",
     "title": "One Billion Atoms",
-    "subtitle": "Procedural FCC copper block — 1,000,188,000 atoms through hierarchical brick LOD. Every position generated on the GPU; a rendering scale testbed, not a simulation.",
+    "subtitle": "This rendering test models 1,000,188,000 atoms in an FCC copper block. The viewer draws nearby regions atom by atom and groups distant regions into larger blocks.",
     "domain": "Methods",
     "atoms": "1,000,188,000",
     "frames": "1",
@@ -197,8 +197,8 @@
   },
   {
     "id": "massive_1m",
-    "title": "1M Atom Scale Test",
-    "subtitle": "FCC Cu generated scale test.",
+    "title": "Copper Lattice Scale Test",
+    "subtitle": "A rendering test with 953,312 copper atoms randomly displaced from their sites in a face-centered cubic lattice.",
     "domain": "Metals & Alloys",
     "atoms": "953,312",
     "frames": "1",
@@ -215,15 +215,15 @@
       "#d4af37"
     ],
     "metadata": {
-      "method": "Scale Test Generator",
-      "potential": "N/A"
+      "method": "Generated FCC lattice with random displacements",
+      "reference": "apps/web/public/generate_1m_scale_test.py"
     },
     "featured": true
   },
   {
     "id": "lupi_live_qr_atomized",
-    "title": "LUPI Live QR Molecule",
-    "subtitle": "A standards-derived QR code translated into a dense carbon atom grid that scans to https://lupi.live from a clean top view.",
+    "title": "LUPI Live QR Art",
+    "subtitle": "Scan this point art from above to open https://lupi.live. Each dark square contains a 7 × 7 grid of carbon markers.",
     "domain": "Atomized Media",
     "atoms": "21,364",
     "frames": "1",
@@ -235,17 +235,17 @@
       "#d8dee9"
     ],
     "metadata": {
-      "method": "Phone-Readable QR Matrix to Atomic XYZ",
+      "method": "QR code converted to XYZ point art",
       "payload": "https://lupi.live",
       "matrix": "37x37",
-      "bonds": "36,624"
+      "visualLinks": "36,624"
     },
     "featured": true
   },
   {
     "id": "pulse_grid_atomized",
     "title": "Atomized Pulse Grid",
-    "subtitle": "A six-frame image sequence translated into a stable atom lattice for molecular point-art playback.",
+    "subtitle": "Six frames of point art use carbon and hydrogen markers for the dark and light pixels of an 18 × 18 image.",
     "domain": "Atomized Media",
     "atoms": "2,916",
     "frames": "6",
@@ -259,7 +259,7 @@
       "#7aa2c7"
     ],
     "metadata": {
-      "method": "Image Frames to Atomic XYZ",
+      "method": "Image sequence converted to XYZ point art",
       "matrix": "18x18",
       "sourceFrames": "6",
       "lammpsDump": "generated/atomized/pulse-grid-atomized.lammpstrj"
@@ -548,7 +548,7 @@
   {
     "id": "c60_buckyball",
     "title": "Buckminsterfullerene",
-    "subtitle": "C60 Truncated Icosahedron: The iconic carbon allotrope discovered by Kroto, Smalley, and Curl.",
+    "subtitle": "The 60 carbon atoms of C₆₀ form a cage with 12 pentagons and 20 hexagons. Kroto and colleagues reported its discovery in 1985.",
     "domain": "Nanomaterials",
     "atoms": "60",
     "frames": "1",
@@ -560,17 +560,15 @@
       "#444444"
     ],
     "metadata": {
-      "method": "Theoretical Geometry",
-      "potential": "DFT Optimized",
-      "temperature": "0 K",
-      "reference": "Nobel Prize in Chemistry 1996."
+      "method": "Truncated icosahedron geometry",
+      "reference": "Discovery paper by H. W. Kroto et al., Nat. 318, 162–163 (1985). https://doi.org/10.1038/318162a0"
     },
     "featured": true
   },
   {
     "id": "cnt_6_6",
     "title": "Carbon Nanotube",
-    "subtitle": "(6,6) Armchair Single-Walled Carbon Nanotube.",
+    "subtitle": "This segment of a single-walled (6,6) armchair nanotube contains 96 carbon atoms.",
     "domain": "Nanomaterials",
     "atoms": "96",
     "frames": "1",
@@ -582,8 +580,7 @@
       "#333333"
     ],
     "metadata": {
-      "method": "Geometry Construction",
-      "potential": "ASE Builder",
+      "method": "ASE geometry construction",
       "chirality": "(6,6) Armchair"
     },
     "featured": true
@@ -591,7 +588,7 @@
   {
     "id": "graphene_ribbon",
     "title": "Graphene Nanoribbon",
-    "subtitle": "Armchair Graphene Nanoribbon with Hydrogen-passivated edges.",
+    "subtitle": "Hydrogen atoms cap the two armchair edges of this graphene strip.",
     "domain": "Nanomaterials",
     "atoms": "112",
     "frames": "1",
@@ -603,15 +600,14 @@
       "#222222"
     ],
     "metadata": {
-      "method": "Geometry Construction",
-      "potential": "ASE Builder"
+      "method": "ASE geometry construction"
     },
     "featured": true
   },
   {
     "id": "water_cluster_64",
-    "title": "Ice/Water Cluster",
-    "subtitle": "A generated cluster of 64 water molecules.",
+    "title": "Water Molecule Grid",
+    "subtitle": "All 64 water molecules face the same way. Their oxygen atoms sit on a 4 × 4 × 4 cubic grid with 3 Å spacing.",
     "domain": "Fluids & Solvents",
     "atoms": "192",
     "frames": "1",
@@ -623,8 +619,7 @@
       "#0000ff"
     ],
     "metadata": {
-      "method": "Geometry Construction",
-      "potential": "ASE Builder"
+      "method": "Generated array of identical water molecules"
     },
     "featured": true
   },
@@ -1175,7 +1170,7 @@
   {
     "id": "diamond_crystal",
     "title": "Diamond Crystal",
-    "subtitle": "512-atom diamond supercell for clean lattice, bond, and lighting checks.",
+    "subtitle": "This 4 × 4 × 4 diamond supercell contains 512 carbon atoms.",
     "domain": "Nanomaterials",
     "atoms": "512",
     "frames": "1",
@@ -1187,9 +1182,7 @@
       "#f8fafc"
     ],
     "metadata": {
-      "method": "Procedural crystal builder",
-      "potential": "XYZ coordinates",
-      "reference": "Restored popular molecule gallery asset"
+      "method": "Procedural diamond lattice"
     },
     "featured": true
   },
@@ -1296,7 +1289,7 @@
   {
     "id": "brilliant_diamond_macro",
     "title": "Brilliant Diamond Macro",
-    "subtitle": "A 34k-atom faceted diamond lattice for restored large-atom showcase coverage.",
+    "subtitle": "A brilliant cut through a generated diamond lattice leaves 34,513 carbon atoms.",
     "domain": "Nanomaterials",
     "atoms": "34,513",
     "frames": "1",
@@ -1308,16 +1301,14 @@
       "#f8fafc"
     ],
     "metadata": {
-      "method": "Procedural faceted lattice",
-      "potential": "XYZ coordinates",
-      "reference": "Restored popular molecule gallery asset"
+      "method": "Procedural faceted diamond lattice"
     },
     "featured": true
   },
   {
     "id": "rough_octahedron_diamond",
     "title": "Rough Octahedron Diamond",
-    "subtitle": "A 31k-atom rough diamond cut that makes missing-atoms regressions obvious.",
+    "subtitle": "A diamond lattice cut into a rough octahedron with 31,381 carbon atoms.",
     "domain": "Nanomaterials",
     "atoms": "31,381",
     "frames": "1",
@@ -1329,9 +1320,7 @@
       "#f8fafc"
     ],
     "metadata": {
-      "method": "Procedural faceted lattice",
-      "potential": "XYZ coordinates",
-      "reference": "Restored popular molecule gallery asset"
+      "method": "Procedural faceted diamond lattice"
     }
   },
   {
@@ -2196,7 +2185,7 @@
   {
     "id": "this_is_water",
     "title": "This is Water",
-    "subtitle": "150 H2O molecules jiggling, sloshing, and swirling in a continuous 120-frame loop — a whole bucket, not one snapshot.",
+    "subtitle": "A procedural animation of 150 rigid water molecules sloshing and swirling in a 120-frame loop.",
     "domain": "Fluids & Solvents",
     "atoms": "450",
     "frames": "120",
@@ -2215,9 +2204,9 @@
       "#f97316"
     ],
     "metadata": {
-      "method": "Procedural rigid-body kinematics (stylized loop, not a force-field integration)",
-      "potential": "N/A — real O-H bond length (0.9572 Å) and H-O-H angle (104.5°), no measured MD",
-      "reference": "scripts/generate_water_bucket.py — every jiggle, slosh, and swirl term is an integer harmonic of one shared period, so the loop repeats with no jump between frame 120 and frame 0."
+      "method": "Procedural rigid-body animation with a spacing adjustment in each frame",
+      "reference": "scripts/generate_water_bucket.py",
+      "geometry": "O–H length 0.9572 Å, H–O–H angle 104.5°"
     },
     "featured": true
   }

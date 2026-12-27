@@ -65,9 +65,9 @@ export function SceneLandingPage() {
           </div>
         </div>
 
-        <div className="lupi-scene-stage" aria-label="1M copper lattice preview">
+        <div className="lupi-scene-stage" aria-label="953,312-atom copper lattice preview">
           <div className="lupi-scene-stagebar">
-            <span>1M Atom Scale Test</span>
+            <span>Copper Lattice Scale Test</span>
             <strong>{activeMode.detail}</strong>
           </div>
           <div className="lupi-scene-preview">

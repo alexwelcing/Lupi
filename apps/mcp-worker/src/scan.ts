@@ -342,7 +342,6 @@ const NAME_ALIASES: Record<string, string> = {
   'silicon dioxide': 'sio₂ amorphous silica',
   quartz: 'sio₂ amorphous silica',
   glass: 'sio₂ amorphous silica',
-  ice: 'ice/water cluster',
 };
 
 const SUBSCRIPTS = '₀₁₂₃₄₅₆₇₈₉';

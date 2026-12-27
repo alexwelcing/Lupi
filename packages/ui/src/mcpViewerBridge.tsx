@@ -337,13 +337,13 @@ const MCP_VIEWER_EXAMPLES: Array<{
   {
     id: 'cu-1m-gallery',
     label: '953k Cu gallery look',
-    summary: 'Matches the existing 1M Atom Scale Test card with a local Cu lattice.',
+    summary: 'Matches the existing Copper Lattice Scale Test card with a local Cu lattice.',
     command: JSON.stringify({
       id: 'mcp-cu-953k',
       tool: 'lupi.generate_molecule',
       arguments: {
         inputType: 'procedural',
-        input: '1M Atom Scale Test',
+        input: 'Copper Lattice Scale Test',
         atomCount: 953_312,
         element: 'Cu',
         lattice: 'fcc',
