@@ -64,8 +64,8 @@ and `kind:` could not tell them from molecules, so they are not asked about.
 
 The evidence travels with each candidate to the edge and into Jev's state
 (`substance`, `phase_at_25C`, `density_g_per_cm3`, `in_water`, and so on).
-In the initial evaluation, adding this evidence moved ice from fifth to first
-for "floats in water".
+The 64-molecule grid uses the same room-temperature reference as the single
+water molecule. Its cubic arrangement supplies no evidence of an ice phase.
 
 ## Wire contract
 

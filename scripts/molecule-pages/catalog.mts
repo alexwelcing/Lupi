@@ -14,6 +14,8 @@ import { getAtomicNumberBySymbol, getElementSpecBySymbol } from '../../packages/
 import { computeObjectFacts } from '../../packages/core/src/objectFacts/index.ts';
 import { computeBonds } from '../../packages/core/src/objectFacts/bonds.ts';
 import { molarMass, parsePropertyEvidence, type PropertyEvidence } from '../../packages/core/src/jev/propertyRank.ts';
+import type { LibraryFactsFile } from '../../packages/core/src/facets/facts.ts';
+import { galleryFacts } from '../../packages/ui/src/library/galleryFacts.ts';
 import { STUDENT_COLLECTION } from '../../packages/ui/src/gallery/studentCollection.ts';
 import { hasMoleculePageEntry } from '../../packages/ui/src/moleculePage/pages.ts';
 import type { InkDetent, InkKind, InkModel, InkPose } from '../../packages/ui/src/moleculePage/ink.ts';
@@ -308,7 +310,7 @@ export function buildMoleculeCatalog({ repoRoot, publicDir }: CatalogOptions): M
   const sheet = readJson<{ entries: Record<string, unknown> }>(
     path.join(repoRoot, 'packages/ui/src/switcher/property-sheet.json'),
   ).entries;
-  const libraryFacts = readJson<{ entries: Record<string, { facts?: Record<string, number> }> }>(
+  const libraryFacts = readJson<LibraryFactsFile>(
     path.join(repoRoot, 'packages/ui/src/library/library-facts.json'),
   ).entries;
   const prompts = new Map<string, { prompt: string; topic: string }>(
@@ -378,6 +380,7 @@ export function buildMoleculeCatalog({ repoRoot, publicDir }: CatalogOptions): M
       })
       .sort((a, b) => b.count - a.count || a.symbol.localeCompare(b.symbol));
 
+    const evidence = parsePropertyEvidence(sheet[entry.id]);
     const partial: Omit<MoleculeRecord, 'description'> = {
       id: entry.id,
       name: names?.preferredName && sourceBacked ? names.preferredName : entry.title,
@@ -394,12 +397,12 @@ export function buildMoleculeCatalog({ repoRoot, publicDir }: CatalogOptions): M
       pubchemCid: sourceBacked ? names?.pubchemCid : undefined,
       sourceUrl: sourceBacked ? names?.sourceUrl : undefined,
       geometrySource: names?.geometrySource,
-      sheet: parsePropertyEvidence(sheet[entry.id]),
+      sheet: evidence,
       prompt: prompts.get(entry.id)?.prompt,
       topic: prompts.get(entry.id)?.topic,
       elements,
       model,
-      facets: libraryFacts[`gallery:${entry.id}`]?.facts ?? {},
+      facets: galleryFacts(entry, libraryFacts[`gallery:${entry.id}`], evidence).facts,
     };
     return { ...partial, description: describe(entry, partial) };
   }

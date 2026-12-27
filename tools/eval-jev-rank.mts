@@ -84,7 +84,7 @@ interface Case {
 const g = (id: string) => `gallery:${id}`;
 const CASES: Case[] = [
   // Everything that floats ties on the facts (0.95, from the reference sheet); membership is the check, not order within the tie.
-  { query: 'floats in water', plan: { kind: 'filter', property: 'density' }, present: [g('water_cluster_64'), g('limonene'), g('benzene'), g('ethyl_acetate')], absent: [g('coudert_mof_flexibility'), g('sand_w_cascade'), g('sodium_chloride'), g('sucrose')] },
+  { query: 'floats in water', plan: { kind: 'filter', property: 'density' }, present: [g('limonene'), g('benzene'), g('ethyl_acetate')], absent: [g('water_cluster_64'), g('coudert_mof_flexibility'), g('sand_w_cascade'), g('sodium_chloride'), g('sucrose')] },
   { query: 'metal for planes', plan: { kind: 'filter', property: 'other' }, top: [g('al_polycrystal')], within: 1, absent: [g('water'), g('caffeine')] },
   { query: 'heaviest metal', plan: { kind: 'measured', direction: 'most', property: 'density' }, top: [g('sand_w_cascade')], within: 1 },
   { query: 'lightest metal', plan: { kind: 'measured', direction: 'least', property: 'density' }, top: [g('mlip_mg_slip_playthrough')], within: 1, absent: [g('oxygen'), g('water')] },
