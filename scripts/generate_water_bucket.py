@@ -5,9 +5,9 @@ Every molecule keeps a real O-H bond length (0.9572 A) and H-O-H angle
 (104.5 deg). Motion is procedural kinematics, not a force-field integration:
 each molecule jiggles and tumbles on its own phase, the whole cluster sways
 like liquid sloshing in a container, and a slow collective swirl turns the
-bucket. All motion terms are integer harmonics of one shared period, so frame
-0 and the (implicit) frame FRAMES are identical -- looping the trajectory
-never jumps.
+bucket. The driving motions are integer harmonics of one shared period.
+A spacing pass translates whole waters apart independently in each frame,
+so frame 0 and the (implicit) frame FRAMES still coincide.
 
 Output: apps/web/public/gallery/this_is_water.lammpstrj
 """
@@ -34,8 +34,16 @@ R_FILL = 11.0
 Y_MIN, Y_MAX = -5.5, 4.0
 MIN_DIST = 2.6
 
-# Motion amplitudes (Angstrom / radians). Kept small relative to MIN_DIST so
-# independent per-molecule jiggle can't collapse two molecules into each other.
+# Intermolecular spacing targets in O, H, H order (Angstrom). Leave room
+# above Lupi's default O-O, O-H and H-H cutoffs (1.77, 1.42 and 1.07)
+# for rounding and linear interpolation between frames.
+CLEARANCE = np.array([
+    [MIN_DIST, 1.7, 1.7],
+    [1.7, 1.6, 1.6],
+    [1.7, 1.6, 1.6],
+])
+
+# Motion amplitudes (Angstrom / radians).
 JIGGLE_AMP = 0.35
 SLOSH_AMP = 0.9
 STIR_AMP = 0.28
@@ -147,7 +155,36 @@ def frame_coords(mols, t: float) -> np.ndarray:
         coords.append(pos)
         coords.append(pos + dH1)
         coords.append(pos + dH2)
-    return np.array(coords)
+    waters = np.array(coords).reshape(-1, 3, 3)
+    separate_waters(waters)
+    return waters.reshape(-1, 3)
+
+
+def separate_waters(waters: np.ndarray) -> None:
+    """Relax overlaps by translating each rigid water half the gap in place."""
+    a, b = np.triu_indices(len(waters), 1)
+    for _ in range(100):
+        # Only nearby oxygen pairs can have any of their nine atom pairs clash.
+        oo = np.linalg.norm(waters[a, 0] - waters[b, 0], axis=1)
+        nearby = oo < CLEARANCE.max() + 2 * BOND_OH
+        i, j = a[nearby], b[nearby]
+        delta = waters[i, :, None] - waters[j, None, :]
+        distance = np.linalg.norm(delta, axis=-1)
+        overlap = CLEARANCE - distance
+        clashes = np.nonzero(overlap > 1e-4)
+        pairs = clashes[0]
+        if not len(pairs):
+            return
+
+        # Accumulate all contacts before checking again. Moving one pair
+        # apart can bring either molecule closer to another neighbour.
+        if np.any(distance[clashes] == 0):
+            raise RuntimeError("cannot separate coincident atoms")
+        direction = delta[clashes] / distance[clashes][:, None]
+        shift = 0.5 * overlap[clashes][:, None] * direction
+        np.add.at(waters, i[pairs], shift[:, None])
+        np.add.at(waters, j[pairs], -shift[:, None])
+    raise RuntimeError("could not separate the moving water molecules")
 
 
 def write_frame(f, step: int, box: tuple[float, float, float], coords: np.ndarray, types: np.ndarray):
@@ -156,7 +193,8 @@ def write_frame(f, step: int, box: tuple[float, float, float], coords: np.ndarra
     f.write(f"{step}\n")
     f.write("ITEM: NUMBER OF ATOMS\n")
     f.write(f"{n}\n")
-    f.write("ITEM: BOX BOUNDS pp pp pp\n")
+    # The bucket is finite. Only the animation repeats, not the space.
+    f.write("ITEM: BOX BOUNDS ff ff ff\n")
     half_x, half_y, half_z = box
     f.write(f"{-half_x:.4f} {half_x:.4f}\n")
     f.write(f"{Y_MIN - half_y:.4f} {Y_MAX + half_y:.4f}\n")
