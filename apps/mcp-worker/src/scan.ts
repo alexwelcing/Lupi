@@ -340,9 +340,7 @@ const NAME_ALIASES: Record<string, string> = {
   'gamma-aminobutyric acid': 'gaba',
   'silica': 'sio₂ amorphous silica',
   'silicon dioxide': 'sio₂ amorphous silica',
-  quartz: 'sio₂ amorphous silica',
   glass: 'sio₂ amorphous silica',
-  ice: 'ice/water cluster',
 };
 
 const SUBSCRIPTS = '₀₁₂₃₄₅₆₇₈₉';
@@ -373,29 +371,29 @@ export interface ScanMatch {
 /** Which of the model's molecules the gallery already has, by name then by formula. */
 export function matchMolecules(identification: ScanIdentification, candidates: SwitchCandidate[]): ScanMatch[] {
   const byTitle = new Map<string, SwitchCandidate>();
-  const byFormula = new Map<string, SwitchCandidate>();
+  // A shared formula cannot distinguish isomers. Keep null even if a third candidate appears.
+  const byFormula = new Map<string, SwitchCandidate | null>();
   for (const candidate of candidates) {
     const title = normalizeName(candidate.title);
     if (title && !byTitle.has(title)) byTitle.set(title, candidate);
     if (candidate.formula) {
       const formula = normalizeFormula(candidate.formula);
-      if (formula && !byFormula.has(formula)) byFormula.set(formula, candidate);
+      if (formula) byFormula.set(formula, byFormula.has(formula) ? null : candidate);
     }
   }
+  // A formula can also appear as a name, e.g. "H2O". Its alias cannot resolve a shared formula.
+  const matchAlias = (value: string) => {
+    const alias = NAME_ALIASES[value];
+    return typeof alias === 'string' && byFormula.get(value) !== null ? byTitle.get(normalizeName(alias)) : undefined;
+  };
   const matches: ScanMatch[] = [];
   const seenKeys = new Set<string>();
   for (const material of identification.materials) {
     for (const molecule of material.molecules) {
       const name = normalizeName(molecule.name);
-      const alias = NAME_ALIASES[name] ? normalizeName(NAME_ALIASES[name]) : null;
       const formula = molecule.formula ? normalizeFormula(molecule.formula) : '';
-      const aliasedFormula = NAME_ALIASES[formula] ? normalizeName(NAME_ALIASES[formula]) : null;
-      let candidate = byTitle.get(name) ?? (alias ? byTitle.get(alias) : undefined) ?? (aliasedFormula ? byTitle.get(aliasedFormula) : undefined);
-      let matchedBy: ScanMatch['matchedBy'] = 'title';
-      if (!candidate && formula) {
-        candidate = byFormula.get(formula);
-        matchedBy = 'formula';
-      }
+      const titleMatch = byTitle.get(name) ?? matchAlias(name) ?? matchAlias(formula);
+      const candidate = titleMatch ?? byFormula.get(formula);
       if (!candidate || seenKeys.has(candidate.key)) continue;
       seenKeys.add(candidate.key);
       matches.push({
@@ -403,7 +401,7 @@ export function matchMolecules(identification: ScanIdentification, candidates: S
         key: candidate.key,
         title: candidate.title,
         source: candidate.source,
-        matchedBy,
+        matchedBy: titleMatch ? 'title' : 'formula',
       });
     }
   }
@@ -495,7 +493,12 @@ export async function handleScanIdentify(
 
   const now = options.now ?? Date.now;
   const model = scanVisionModel(env);
-  const canonical = JSON.stringify({ i: await sha256Hex(parsed.image.data), h: parsed.hint.toLowerCase(), c: parsed.candidates.map((c) => c.key), m: model });
+  const canonical = JSON.stringify({
+    i: await sha256Hex(parsed.image.data),
+    h: parsed.hint.toLowerCase(),
+    c: parsed.candidates.map((c) => [c.key, c.title, c.formula]),
+    m: model,
+  });
   const cacheKey = new Request(`https://scan-cache.lupi.live/identify/${SCAN_PROMPT_VERSION}/${await sha256Hex(canonical)}`);
   const cache = options.cache === undefined ? (globalThis as { caches?: { default?: Cache } }).caches?.default ?? null : options.cache;
   if (cache) {
