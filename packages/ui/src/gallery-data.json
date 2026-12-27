@@ -609,8 +609,8 @@
   },
   {
     "id": "water_cluster_64",
-    "title": "Ice/Water Cluster",
-    "subtitle": "A generated cluster of 64 water molecules.",
+    "title": "Water Molecule Grid",
+    "subtitle": "All 64 water molecules face the same way. Their oxygen atoms sit on a 4 × 4 × 4 cubic grid with 3 Å spacing.",
     "domain": "Fluids & Solvents",
     "atoms": "192",
     "frames": "1",
@@ -622,8 +622,7 @@
       "#0000ff"
     ],
     "metadata": {
-      "method": "Geometry Construction",
-      "potential": "ASE Builder"
+      "method": "Generated array of identical water molecules"
     },
     "featured": true
   },
