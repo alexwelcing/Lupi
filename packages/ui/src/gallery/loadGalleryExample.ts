@@ -13,7 +13,6 @@ import {
 import type { ViewerOpenResult } from '../viewer/openTypes';
 import type { Frame, Trajectory } from '@atlas/core/types';
 import { resolveExampleUrl, type GalleryExample, publicAssetUrl } from './catalog';
-import { verifiedScienceBundleForManifestSha256 } from '../science/scienceBundle';
 import { minimumImageUnwrapTrajectory } from '../science/minimumImage';
 import {
   assertViewerLoadCurrent,
@@ -201,6 +200,8 @@ async function loadOutputSidecars(example: GalleryExample): Promise<void> {
   }
 }
 
+const loadScienceBundle = () => import('../science/scienceBundle');
+
 /**
  * Attach the validated Z1 science bundle to the just-loaded file when the
  * gallery entry declares a canonical manifest digest. This is the real load path for
@@ -222,6 +223,10 @@ export async function attachScienceBundle(
   }
   const file = useStore.getState().file;
   if (!file) return;
+  const { verifiedScienceBundleForManifestSha256 } = await loadScienceBundle();
+  if (!viewerLoadIsCurrent(isCurrent) || useStore.getState().file !== file) {
+    throw new ViewerLoadSupersededError();
+  }
   const science = await verifiedScienceBundleForManifestSha256(
     example.scienceManifestSha256,
     file.trajectory,
@@ -426,6 +431,7 @@ export async function loadGalleryExample(
     const STREAMING_BYTES_THRESHOLD = 5 * 1024 * 1024;
     const STREAMING_ATOM_THRESHOLD = 100_000;
     const looksDumpExt = /\.(lammpstrj|dump)$/i.test(example.file);
+    let blob: Blob | undefined;
 
     if (looksDumpExt) {
       const probe = await fetch(url, { headers: { Range: 'bytes=0-4095' } });
@@ -434,8 +440,8 @@ export async function loadGalleryExample(
       }
       const probeBlob = await probe.blob();
       const head = await probeBlob.slice(0, 4096).text();
-      const contentRange = probe.headers.get('content-range') ?? '';
-      const totalMatch = contentRange.match(/\/(\d+)$/);
+      const contentRange = probe.headers.get('content-range');
+      const totalMatch = contentRange?.match(/\/(\d+)$/);
       const totalSize = totalMatch
         ? parseInt(totalMatch[1], 10)
         : (parseInt(probe.headers.get('content-length') ?? '0', 10) || probeBlob.size);
@@ -492,11 +498,23 @@ export async function loadGalleryExample(
         void loadOutputSidecars(example);
         return resultFromCurrentFile();
       }
+
+      // Hosts may ignore Range, or the entire dump may fit in the probe.
+      const wholeResponse = probe.status === 200 && contentRange === null;
+      const wholeRange = probe.status === 206
+        && contentRange === `bytes 0-${probeBlob.size - 1}/${probeBlob.size}`;
+      if (probeBlob.size > 0 && (wholeResponse || wholeRange)) blob = probeBlob;
     }
 
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error(`Failed to fetch: ${resp.status}`);
-    const blob = await resp.blob();
+    if (options.includeScience !== false && example.sciencePathIndex != null && example.scienceManifestSha256 != null) {
+      // Warm the module alongside the trajectory. attachScienceBundle awaits it and handles failures.
+      void loadScienceBundle().catch(() => undefined);
+    }
+    if (!blob) {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`Failed to fetch: ${resp.status}`);
+      blob = await resp.blob();
+    }
     const fileObj = new File([blob], example.file.split('/').pop() ?? 'file.dump');
     const { parseFile } = await import('@atlas/parsers');
     const result = await parseFile(fileObj);
