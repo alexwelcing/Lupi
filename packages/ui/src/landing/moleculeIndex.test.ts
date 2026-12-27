@@ -26,6 +26,8 @@ describe('moleculeIndex', () => {
   });
 
   it('finds molecules by formula', () => {
+    expect(searchLocalMolecules('C60').map((m) => m.id)).toContain('c60_buckyball');
+    expect(searchLocalMolecules('H2O').map((m) => m.id)).toContain('this_is_water');
     expect(searchLocalMolecules('C6H6').map((m) => m.id)).toContain('benzene');
   });
 });
