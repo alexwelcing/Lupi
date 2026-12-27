@@ -21,6 +21,7 @@ import {
 } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
 import { firebaseDb } from './auth/firebase';
+import { slugifySavedViewTitle } from './savedViewSlug';
 import { loadInlineMolecule, loadMoleculeSource } from './loadMoleculeSource';
 import { assertAllowedRemoteMoleculeUrl } from './remoteMoleculeUrlPolicy';
 import {
@@ -42,6 +43,7 @@ import {
   type ViewerLoadGuard,
 } from './viewer/loadGuard';
 
+export { slugifySavedViewTitle };
 export const SAVED_VIEW_SCHEMA_VERSION = 1;
 const VIEW_COLLECTION = 'lupiViews';
 const INLINE_XYZ_ATOM_LIMIT = 5_000;
@@ -169,16 +171,6 @@ export interface CanonicalMolecularView {
     atomTypeScales: Record<number, number>;
   };
   flythrough: AppState['flythrough'];
-}
-
-export function slugifySavedViewTitle(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/['"`]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80);
 }
 
 export function defaultSavedViewTitle(file: LoadedFile | null): string {
