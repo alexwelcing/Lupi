@@ -441,6 +441,26 @@ describe('OMol25 opens through the default science routes', () => {
     await expect(new OmolService().fromRef(structureRef)).rejects.toThrow(/source row changed/);
   });
 
+  it('evicts row references with their structures and shares a reload of an evicted row', async () => {
+    const upstream = vi.fn<typeof fetch>(async (input) => jsonResponse({
+      rows: [{ ...water, row_idx: Number(requestUrl(input).searchParams.get('offset')) }],
+    }));
+    vi.stubGlobal('fetch', upstream);
+    const service = new OmolService();
+    const first = await service.load('neutral-train', 0);
+    for (let i = 1; i <= 64; i++) await service.load('neutral-train', i);
+    expect(service['rows'].size).toBe(64);
+    expect((await service.load('neutral-train', 1)).cacheHit).toBe(true);
+    upstream.mockClear();
+    const [byRef, byRow] = await Promise.all([
+      service.fromRef(first.structureRef), service.load('neutral-train', 0),
+    ]);
+    expect(byRef).toMatchObject({ cacheHit: false, structureRef: first.structureRef });
+    expect(byRow).toEqual(byRef);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(service['rows'].size).toBe(64);
+  });
+
   it('still checks the XYZ cache before converting a row', async () => {
     const match = vi.fn(async () => new Response('3\nOMol25 neutral-train row=7 | bonds=not-provided\nO 0 0 0\nH 1 0 0\nH 0 1 0\n'));
     const put = vi.fn();
