@@ -28,6 +28,8 @@ export type ImageCaptureTransactionOptions = {
   };
 };
 
+export type WithRefractionBackground = (draw: () => void) => void;
+
 export interface PreparedImageCaptureTransaction {
   /**
    * The camera the capture renders with: a copy of the live camera at the
@@ -43,7 +45,7 @@ export interface PreparedImageCaptureTransaction {
    * opaque output. The live scene state is restored before this returns,
    * also when `render` throws, so the next default render never sees it.
    */
-  withCaptureScene<T>(render: () => T): T;
+  withCaptureScene<T>(render: (withRefractionBackground?: WithRefractionBackground) => T): T;
   /** End the transaction. Idempotent; later apply/withCaptureScene calls throw. */
   restore(): void;
 }
@@ -250,9 +252,9 @@ export function beginImageCaptureTransaction(
   return {
     camera: captureCamera,
     applyCanonicalState,
-    withCaptureScene<T>(render: () => T): T {
+    withCaptureScene<T>(render: (withRefractionBackground?: WithRefractionBackground) => T): T {
       if (restored) throw new Error('Cannot render a restored image capture transaction.');
-      const restoreBackground = transparent
+      let restoreBackground = transparent
         ? suppressBackgroundForTransparentCapture(scene)
         : appliedBackground
           ? applyBackgroundForOpaqueCapture(
@@ -263,7 +265,16 @@ export function beginImageCaptureTransaction(
           )
           : () => {};
       try {
-        return render();
+        // Clear the plate in the final image, but let glass refract the
+        // configured scene. Sampling transparent black loses the atom tint.
+        return render(transparent ? draw => {
+          restoreBackground();
+          try {
+            draw();
+          } finally {
+            restoreBackground = suppressBackgroundForTransparentCapture(scene);
+          }
+        } : undefined);
       } finally {
         restoreBackground();
       }

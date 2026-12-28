@@ -77,7 +77,7 @@ import {
 } from 'three/tsl';
 import { CAPTURE_TEXEL_SCALE_KEY, LUPI_JOB, LUPI_PHASE, beginCaptureRender, runPrepareCapture } from '@atlas/scene';
 import type { SavedViewThumbnail } from '../savedViews';
-import { clearLiveViewOffset } from './renderCaptureState';
+import { clearLiveViewOffset, type WithRefractionBackground } from './renderCaptureState';
 import type { LupiBackend } from '../viewer/createLupiRenderer';
 import { LUPI_CONTENT_OUTPUT, contentCoverage } from '../postprocess/backgroundMask';
 import { captureLookIsEmpty, captureLookRunsPass, captureLookTouchesBackground, type CaptureLook } from './captureLook';
@@ -97,6 +97,8 @@ export interface RenderSceneToPixelsOptions {
   camera: THREE.Camera;
   width: number;
   height: number;
+  /** Transparent exports hide the plate except inside refractive objects. */
+  withRefractionBackground?: WithRefractionBackground;
   /** Clear to (0,0,0,0) instead of an opaque clear colour. */
   transparent: boolean;
   /**
@@ -228,7 +230,8 @@ export async function renderSceneToPixels(options: RenderSceneToPixelsOptions): 
     return renderSceneToPixelsWithLook(options, options.look);
   }
   const backend = rendererBackendOf(renderer);
-  const plan = captureSupersamplePlan(width, height, canTileCapture(scene, camera), options.maxSupersample);
+  const { tileable, transmission } = captureLayout(scene, camera);
+  const plan = captureSupersamplePlan(width, height, tileable, options.maxSupersample);
   const { factor, columns, rows, tileWidth, tileHeight } = plan;
   const tiled = columns > 1 || rows > 1;
   const tile = new THREE.RenderTarget(tileWidth * factor, tileHeight * factor, {
@@ -289,7 +292,7 @@ export async function renderSceneToPixels(options: RenderSceneToPixelsOptions): 
         }
         if (row > 0 || column > 0) renderer.setRenderTarget(tile);
         renderer.autoClear = true;
-        renderer.render(scene, camera);
+        drawCaptureScene(options, transmission);
         if (output === tile) continue;
         const reduce = captureDownsampler(factor, tile.texture);
         reduce.source.value = tile.texture;
@@ -336,7 +339,8 @@ async function renderSceneToPixelsWithLook(
 ): Promise<RasterReadback> {
   const { renderer, scene, camera, width, height, transparent } = options;
   const backend = rendererBackendOf(renderer);
-  const plan = captureSupersamplePlan(width, height, canTileCapture(scene, camera), options.maxSupersample);
+  const { tileable, transmission } = captureLayout(scene, camera);
+  const plan = captureSupersamplePlan(width, height, tileable, options.maxSupersample);
   const { factor, columns, rows, tileWidth, tileHeight } = plan;
   const tiled = columns > 1 || rows > 1;
   // The ink contour finds the plate by coverage too (a transparent capture's alpha is its coverage).
@@ -407,7 +411,7 @@ async function renderSceneToPixelsWithLook(
         renderer.setRenderTarget(tile);
         renderer.setMRT(sceneMrt);
         renderer.autoClear = true;
-        renderer.render(scene, camera);
+        drawCaptureScene(options, transmission);
         const reduce = captureLookDownsampler(factor, coverage, ceiling, tile);
         reduce.source.value = tile.textures[0];
         reduce.depth.value = tile.depthTexture!;
@@ -576,31 +580,98 @@ function captureLookDownsampler(
 
 type ViewOffsetCamera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
 
+type TransmissionAtoms = { mesh: THREE.Object3D; material: THREE.Material & { buffer: THREE.Texture } };
+
 /**
- * Whether a capture may be tiled: the camera takes a view offset (and has
- * none of its own), and nothing visible samples a screen-space buffer of the
- * whole view. drei's MeshTransmissionMaterial (the true-transmission atoms)
- * refracts a buffer rendered beside the scene, and physical transmission
- * reads the render's own opaque pass; under a tile's view offset either would
- * sample the wrong part of the picture.
+ * A camera with a view offset, physical transmission and drei's whole-view
+ * refraction buffer all preclude tiling. Find the single AtomsTransmission
+ * batch in the same walk, even when the camera already precludes tiling.
  */
-function canTileCapture(scene: THREE.Object3D, camera: THREE.Camera): boolean {
-  const viewCamera = camera as Partial<ViewOffsetCamera>;
-  if (!(camera instanceof THREE.PerspectiveCamera || camera instanceof THREE.OrthographicCamera)) return false;
-  if (viewCamera.view?.enabled) return false;
-  let screenSpace = false;
-  if (typeof scene.traverseVisible === 'function') {
-    scene.traverseVisible((object) => {
-      if (screenSpace) return;
-      const material = (object as THREE.Mesh).material;
-      const materials = Array.isArray(material) ? material : material ? [material] : [];
-      screenSpace = materials.some((entry) => {
-        const candidate = entry as THREE.Material & { isMeshTransmissionMaterial?: boolean; transmission?: number };
-        return candidate.isMeshTransmissionMaterial === true || (candidate.transmission ?? 0) > 0;
-      });
-    });
+function captureLayout(scene: THREE.Object3D, camera: THREE.Camera): { tileable: boolean; transmission: TransmissionAtoms | null } {
+  let tileable = (camera instanceof THREE.PerspectiveCamera || camera instanceof THREE.OrthographicCamera)
+    && !camera.view?.enabled;
+  let transmission: TransmissionAtoms | null = null;
+  scene.traverseVisible?.((mesh) => {
+    if (transmission) return;
+    const material = (mesh as THREE.Mesh).material;
+    if (!material) return;
+    for (const entry of Array.isArray(material) ? material : [material]) {
+      const candidate = entry as THREE.Material & {
+        transmission?: number;
+        isMeshTransmissionMaterial?: boolean;
+        buffer?: THREE.Texture;
+      };
+      if ((candidate.transmission ?? 0) > 0) tileable = false;
+      if (candidate.isMeshTransmissionMaterial) {
+        tileable = false;
+        if (candidate.buffer?.renderTarget) {
+          transmission = { mesh, material: candidate as TransmissionAtoms['material'] };
+        }
+      }
+    }
+  });
+  return { tileable, transmission };
+}
+
+// Keep the binding alive across consecutive draws. Three caches it, so
+// disposing it after a single draw can leave the next submit sampling a
+// destroyed texture. Only true transmission that gets captured allocates one.
+const captureBuffers = new WeakMap<THREE.RenderTarget, THREE.RenderTarget>();
+
+function captureBuffer(live: THREE.RenderTarget): THREE.RenderTarget {
+  const existing = captureBuffers.get(live);
+  if (existing) return existing;
+  // Clone the configuration only, including drei's tier and filters.
+  const buffer = live.clone();
+  captureBuffers.set(live, buffer);
+  const release = () => {
+    live.removeEventListener('dispose', release);
+    captureBuffers.delete(live);
+    releaseCaptureTarget(buffer);
+  };
+  live.addEventListener('dispose', release);
+  return buffer;
+}
+
+/**
+ * Drei filled its live texture before capture guards ran, possibly even
+ * before a guide was dismissed. Render the background once under guard,
+ * with the capture camera. The live texture is never written or copied.
+ */
+function drawCaptureScene(options: RenderSceneToPixelsOptions, atoms: TransmissionAtoms | null): void {
+  const { renderer, scene, camera } = options;
+  if (!atoms || options.illustrative) {
+    renderer.render(scene, camera);
+    return;
   }
-  return !screenSpace;
+
+  const { mesh, material } = atoms;
+  const live = material.buffer;
+  const target = renderer.getRenderTarget();
+  const mrt = renderer.getMRT();
+  const tone = renderer.toneMapping;
+  const visible = mesh.visible;
+  const refraction = captureBuffer(live.renderTarget!);
+  try {
+    mesh.visible = false;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setMRT(null);
+    renderer.setRenderTarget(refraction);
+    const draw = () => renderer.render(scene, camera);
+    if (options.withRefractionBackground) options.withRefractionBackground(draw);
+    else draw();
+  } finally {
+    mesh.visible = visible;
+    renderer.toneMapping = tone;
+    renderer.setRenderTarget(target);
+    renderer.setMRT(mrt);
+  }
+  try {
+    material.buffer = refraction.texture;
+    renderer.render(scene, camera);
+  } finally {
+    material.buffer = live;
+  }
 }
 
 /** Saves the camera's view offset (and aspect); the returned restore puts both back. */
