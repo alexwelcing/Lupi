@@ -1,8 +1,19 @@
 diff --git a/webgpu/index.mjs b/webgpu/index.mjs
-index d52491bdd96765b4541ef4b2a6412fae37a360ce..8d67c6d292604ee98504d8a85e28e5fc35adcde4 100644
+index d52491bdd96765b4541ef4b2a6412fae37a360ce..40e457ea76c15e4e1f6e5a87d0a5f2b6d72a48fb 100644
 --- a/webgpu/index.mjs
 +++ b/webgpu/index.mjs
-@@ -1202,11 +1202,17 @@ class TransmissionLightingModel extends PhysicalLightingModel {
+@@ -49,7 +49,9 @@
+ import { SelectionBox } from 'three/examples/jsm/interactive/SelectionBox.js';
+ import { shallow } from 'zustand/shallow';
+ import { hashBlur } from 'three/examples/jsm/tsl/display/hashBlur.js';
+-import PhysicalLightingModel from 'three/src/nodes/functions/PhysicalLightingModel.js';
++// Use the renderer's node registry. A separate Three source build can reuse
++// a roughness uniform's node ID for clearcoat attenuation and darken the glass.
++import { PhysicalLightingModel } from 'three/webgpu';
+
+ function assignUniform(node, factory, v) {
+   const current = node.value;
+@@ -1202,11 +1204,17 @@ class TransmissionLightingModel extends PhysicalLightingModel {
            temporalDistortionUniform
          );
          const noiseInput = position.mul(distortionScaleUniform).add(temporalOffset);
