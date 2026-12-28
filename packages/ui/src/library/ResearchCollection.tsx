@@ -1,5 +1,8 @@
 import { EXTERNAL_RESEARCH_DATASETS } from '@atlas/core';
+import { researchProvider } from '../molecules/providers/research';
 import { LibraryBrowser } from './LibraryBrowser';
+
+const RESEARCH_PROVIDERS = [researchProvider];
 
 /**
  * Eight cited Zenodo records. Bytes stay on Zenodo; the edge proxies only the
@@ -20,7 +23,7 @@ export function ResearchCollection() {
           {coarse > 0 ? ` ${coarse} of these are coarse-grained bead models, shown as spheres at the source centers.` : ''}
         </p>
       </div>
-      <LibraryBrowser lockedSource="research" />
+      <LibraryBrowser providers={RESEARCH_PROVIDERS} lockedSource="research" />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo } from 'react';
 import { EXTERNAL_RESEARCH_DATASETS } from '@atlas/core';
+import type { MoleculeProvider } from '../molecules/types';
 import { EXAMPLES } from '../gallery/catalog';
 import { OmolOpenerStatus, OmolPickTiles, useOmolOpener } from '../landing/OmolShelf';
 import { omolShelfTruth, todaysOmolPicks } from '../landing/omolPicks';
@@ -56,7 +57,11 @@ const TITLES: Record<LibraryCollectionId, { heading: string; lede: string }> = {
   },
 };
 
-export function LibraryPage({ collection }: { collection: LibraryCollectionId }) {
+export type LibraryPageProps =
+  | { collection: 'all'; providers: MoleculeProvider[] }
+  | { collection: Exclude<LibraryCollectionId, 'all'>; providers?: never };
+
+export function LibraryPage({ collection, providers }: LibraryPageProps) {
   const copy = TITLES[collection];
   return (
     <main id="main" className="library student-width">
@@ -76,7 +81,7 @@ export function LibraryPage({ collection }: { collection: LibraryCollectionId })
         </a>
       </nav>
       <Suspense fallback={<p className="student-result-count">Loading collection…</p>}>
-        {collection === 'all' && <LibraryBrowser picks={<OmolPicksRow />} />}
+        {collection === 'all' && <LibraryBrowser providers={providers} picks={<OmolPicksRow />} />}
         {collection === 'gallery' && <GalleryCollection />}
         {collection === 'omol25' && <Omol25Collection />}
         {collection === 'research' && <ResearchCollection />}
