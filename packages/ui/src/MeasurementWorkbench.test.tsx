@@ -1,5 +1,10 @@
+import { webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import React from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { parseXyzText, summarizeFrames } from '@atlas/parsers';
+import { captureMeasurement } from './measurements';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { ViewerPanelBody } from './ViewerPanelBody';
 import { useStore } from './store';
@@ -30,6 +35,34 @@ function choose(letter: string, label: RegExp) {
 }
 beforeEach(() => { cleanup(); resetStore(); });
 describe('Data measurement workspace', () => {
+  it('downloads the verified public rows and drops the action on a private load', async () => {
+    const sourceUrl = '/gallery/curated/popular/water.xyz';
+    const { frames } = parseXyzText(readFileSync(resolve('../../apps/web/public' + sourceUrl), 'utf8'));
+    vi.stubGlobal('crypto', webcrypto);
+    try {
+      useStore.getState().setFile({
+        name: 'Water', sourceUrl, size: 0, thermo: null,
+        trajectory: { frames, totalFrames: 1, ...summarizeFrames(frames) },
+      });
+      useStore.setState({
+        activeCardId: 'water', activePanel: 'telemetry', playing: false,
+        measurement: captureMeasurement(frames[0], 0, 'angle', [1, 0, 2]),
+      });
+      render(<DataPanel />);
+      const action = await screen.findByRole('link', { name: 'Download JSON' });
+      expect(action.getAttribute('download')).toBe('lupi-water-measurement.json');
+      const [mime, data] = action.getAttribute('href')!.split(',');
+      expect(mime).toBe('data:application/json;charset=utf-8');
+      expect(JSON.parse(decodeURIComponent(data))).toMatchObject({
+        atoms: [{ row: 2 }, { row: 1 }, { row: 3 }],
+        measurement: { displayValue: '103.98°', unit: 'degrees' },
+      });
+      act(() => load());
+      expect(screen.queryByRole('link', { name: 'Download JSON' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('preserves ordinary atom selection when leaving Data without measuring', () => {
     load(); useStore.setState({ selectedAtoms: [1] }); render(<DataPanel />);
     act(() => useStore.setState({ activePanel: null }));
