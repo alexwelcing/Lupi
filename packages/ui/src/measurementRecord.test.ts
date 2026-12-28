@@ -49,6 +49,24 @@ describe('public measurement records', () => {
       assert.deepEqual(reopened, measurement);
       const resolved = resolveMolecularMeasurement(reloaded.frame, 0, reopened)!;
       assert.equal(measurementValueLabel(resolved), label);
+      const json = JSON.parse(record.json);
+      assert.equal(json.schema, 'lupi.measurement-record.v1');
+      assert.equal(json.reopenUrl, record.url);
+      assert.equal(record.json.includes('private'), false);
+      assert.deepEqual(json.source, { galleryId: id, title: source.title, url: origin + '/' + source.path, method: source.method ?? null });
+      assert.equal(json.frame.decodedFrameDigestV3, record.frameDigest);
+      assert.equal(json.frame.decodedTimestep, source.frame.timestep);
+      assert.equal(json.frame.xyzLatticeDeclared, source.frame.periodic);
+      assert.deepEqual(json.coordinates, { storage: 'Float32', unit: 'angstrom', provenance: 'format-convention', rowBase: 1 });
+      assert.deepEqual(json.atoms, atoms.map((row, i) => ({
+        role: 'ABC'[i], row: row + 1, label: resolved.atoms[i].label,
+        xyz: Array.from(reloaded.frame.positions.subarray(3 * row, 3 * row + 3)),
+      })));
+      assert.deepEqual(json.measurement, {
+        kind: resolved.kind, value: resolved.value, displayValue: label,
+        ...(atoms.length === 3 ? { vertex: 'B', unit: 'degrees' } : { unit: 'angstrom' }),
+        periodicTreatment: 'displayed-cartesian-no-minimum-image',
+      });
       assert.deepEqual(resolved.atoms.map(atom => atom.index), atoms);
       for (const atom of resolved.atoms) {
         assert.ok(record.text.includes(`${atom.label} · (x, y, z) = (${atom.position.join(', ')})`));

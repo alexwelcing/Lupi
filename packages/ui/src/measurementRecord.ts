@@ -1,4 +1,4 @@
-import { computeRenderArtifactDigestV1 } from '@atlas/core';
+import { computeRenderArtifactDigestV1, normalizeDistanceSemantics } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
 import { EXAMPLES, resolveExampleUrl } from './gallery/catalog';
 import {
@@ -34,6 +34,7 @@ export function measurementSource(file: LoadedFile | null, activeCardId: string 
 export interface MeasurementRecord {
   url: string;
   text: string;
+  json: string;
   frameDigest: string;
 }
 
@@ -57,9 +58,11 @@ export async function createMeasurementRecord(
   url.searchParams.set('sim', source.id);
   url.searchParams.set('measure', await measurementToken(source, rows, frameDigest));
   const kind = result.kind === 'angle' ? 'Angle A–B–C (vertex B)' : 'Distance A–B';
+  const sourceUrl = new URL(source.path, url.origin).href;
+  const displayValue = measurementValueLabel(result);
   const text = [
-    `Lupi · ${source.title} · ${kind} = ${measurementValueLabel(result)}`,
-    `Gallery XYZ · ${source.method ?? 'Lupi gallery'} · ${new URL(source.path, url.origin).href}`,
+    `Lupi · ${source.title} · ${kind} = ${displayValue}`,
+    `Gallery XYZ · ${source.method ?? 'Lupi gallery'} · ${sourceUrl}`,
     `Frame 1 · rows start at 1 · decoded timestep ${source.frame.timestep} (defaults to frame index)`,
     result.coordinateProvenance,
     'Decoded Float32 coordinates, shown for reproducibility. Extra digits do not indicate precision.',
@@ -68,7 +71,33 @@ export async function createMeasurementRecord(
     `Decoded frame v3 · ${frameDigest}`,
     url.href,
   ].join('\n');
-  return { url: url.href, text, frameDigest };
+  // Reuse the verified rows and unrounded value. Only decoded coordinates
+  // belong in the record. XYZ atom IDs may be synthetic.
+  const distance = normalizeDistanceSemantics(source.frame.distanceSemantics);
+  const json = JSON.stringify({
+    schema: 'lupi.measurement-record.v1',
+    source: { galleryId: source.id, title: source.title, url: sourceUrl, method: source.method ?? null },
+    frame: {
+      number: 1,
+      decodedTimestep: source.frame.timestep,
+      xyzLatticeDeclared: source.frame.periodic ?? null,
+      decodedFrameDigestV3: frameDigest,
+    },
+    coordinates: { storage: 'Float32', unit: distance.kind, provenance: distance.provenance, rowBase: 1 },
+    atoms: result.atoms.map((atom, i) => ({
+      role: 'ABC'[i], row: rows[i], label: atom.label, xyz: atom.position,
+    })),
+    measurement: {
+      kind: result.kind,
+      ...(result.kind === 'angle' ? { vertex: 'B' } : {}),
+      value: result.value,
+      unit: result.unit,
+      displayValue,
+      periodicTreatment: result.periodicTreatment,
+    },
+    reopenUrl: url.href,
+  }, null, 2);
+  return { url: url.href, text, json, frameDigest };
 }
 
 /** Recalculate from the currently loaded source. Never accept a value, units or coordinates from a URL. */

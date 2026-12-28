@@ -195,6 +195,9 @@ function RecordActions({ source, record }: { source: MeasurementSource; record: 
         <button style={{ ...button, background: '#ace8de', color: '#10201f', fontWeight: 650 }}
           onClick={() => copy(record.url, 'Measurement link copied.')}>Copy measurement link</button>
         <button style={button} onClick={() => copy(record.text, 'Measurement record copied.')}>Copy record</button>
+        <a style={{ ...button, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}
+          href={`data:application/json;charset=utf-8,${encodeURIComponent(record.json)}`}
+          download={`lupi-${source.id}-measurement.json`}>Download JSON</a>
       </div>
       <div role="status" style={{ ...hint, color: '#ace8de' }}>{status}</div>
       {manual && <textarea aria-label="Measurement to copy" readOnly rows={4} value={manual}
