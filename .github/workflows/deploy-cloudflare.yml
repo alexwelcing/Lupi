@@ -49,10 +49,16 @@ jobs:
         with:
           node-version: '22'
           cache: 'pnpm'
-          cache-dependency-path: pnpm-lock.yaml
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
 
+      # Keep root build tools and both release dependency trees. With peer
+      # deduplication enabled, pnpm 9 adds excluded workspaces back to the install.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: >-
+          pnpm install --frozen-lockfile --config.dedupe-peer-dependents=false
+          --filter lupi-live --filter @atlas/web... --filter @atlas/mcp-worker...
 
       - name: Build web app and edge Worker
         env:
