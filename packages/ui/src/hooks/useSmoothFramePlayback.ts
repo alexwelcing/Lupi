@@ -21,6 +21,8 @@ export type PlaybackDirection = 1 | -1;
 interface SmoothPlaybackOptions {
   /** Array of MD frames */
   frames: Array<Frame | undefined>;
+  /** External source index for paused seeks. Playback owns its own clock. */
+  pausedFrame?: number;
   /** Initial playback speed (1.0 = real-time) */
   speed?: number;
   /** Target display rate (fps) */
@@ -191,6 +193,7 @@ export function useSmoothFramePlayback(
 ) {
   const {
     frames,
+    pausedFrame,
     speed = 1.0,
     loopMode = 'loop',
     onFrame,
@@ -445,6 +448,14 @@ export function useSmoothFramePlayback(
     onFrame(state);
   }, [frames.length, onFrame, isFrameReady, onFrameNeeded]);
 
+  const requested = isPlaying ? undefined : pausedFrame;
+  const buffered = requested !== undefined && Boolean(frames[requested]);
+  useEffect(() => {
+    if (requested === undefined) return;
+    if (!buffered) onFrameNeeded?.(requested);
+    else if (requested !== currentState.effectiveFrame) setFrame(requested);
+  }, [requested, buffered, currentState.effectiveFrame, onFrameNeeded, setFrame]);
+
   const nextFrame = useCallback(() => {
     directionRef.current = 1;
     if (frames.length === 0) return;
@@ -465,8 +476,15 @@ export function useSmoothFramePlayback(
     onFrame(state);
   }, [frames.length, loopMode, onFrame]);
 
+  // The clock sync above runs after commit. For a resident paused seek, the
+  // scene needs the requested source frame in this commit, including when
+  // scrubbing backwards from a fractional playhead. Keep the old display
+  // while a missing range loads and leave the playback clock in charge of RAF.
+  const displayState = buffered && requested !== currentState.effectiveFrame
+    ? stateForEffectiveFrame(requested, frames.length, snapToIntegers)
+    : currentState;
   return {
-    currentState,
+    currentState: displayState,
     setFrame,
     nextFrame,
     prevFrame,
