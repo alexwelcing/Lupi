@@ -157,8 +157,7 @@ export async function writeMoleculeSite(repoRoot: string, distRoot: string): Pro
   const deskDir = path.join(distRoot, 'ar');
   for (const dir of [pagesDir, cardsDir, deskDir]) fs.mkdirSync(dir, { recursive: true });
 
-  // Cards first: a page only names its own card when the card exists.
-  for (const record of site.records) {
+  const writeCard = async (record: MoleculeRecord) => {
     fs.writeFileSync(path.join(cardsDir, `${record.id}-ink.svg`), moleculeInkSvg(record));
     fs.writeFileSync(path.join(cardsDir, `${record.id}-ink.json`), moleculeInkJson(record));
     const png = await moleculeCardPng(site, record);
@@ -166,6 +165,10 @@ export async function writeMoleculeSite(repoRoot: string, distRoot: string): Pro
       fs.writeFileSync(path.join(cardsDir, `${record.id}.png`), png);
       report.cards += 1;
     }
+  };
+  // Limit in-flight PNG encoders and their full-size canvases. Pages need the final card count.
+  for (let i = 0; i < site.records.length; i += 2) {
+    await Promise.all(site.records.slice(i, i + 2).map(writeCard));
   }
   const cards = report.cards === site.records.length;
   if (!cards && report.cards > 0) report.failures.push('some cards failed to rasterise; pages use the site card');
