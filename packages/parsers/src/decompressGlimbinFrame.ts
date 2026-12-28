@@ -36,7 +36,7 @@ export async function decompressGlimbinFrame(
     );
   }
 
-  let decoded: Uint8Array;
+  let decoded: ArrayBuffer;
   try {
     const stream = new DecompressionStream('gzip');
     const writer = stream.writable.getWriter();
@@ -68,7 +68,8 @@ export async function decompressGlimbinFrame(
         result.set(chunk, offset);
         offset += chunk.byteLength;
       }
-      return result;
+      // This view owns the exact-size buffer, so the frame can use it directly.
+      return result.buffer;
     })();
 
     // Malformed streams may reject the writer and reader independently.
@@ -88,7 +89,5 @@ export async function decompressGlimbinFrame(
       `Frame decompression failed: expected ${expectedRawSize} raw bytes, but gzip produced ${decoded.byteLength}.`,
     );
   }
-  const output = new ArrayBuffer(decoded.byteLength);
-  new Uint8Array(output).set(decoded);
-  return output;
+  return decoded;
 }
