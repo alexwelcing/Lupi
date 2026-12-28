@@ -200,6 +200,7 @@ export async function loadMoleculeSource(loadUrl: string, options: LoadMoleculeS
       installStreamingFrameCoordinator(streamingSource, {
         label: 'streaming',
         sourceUrl: loadUrl,
+        prioritizePausedSeeks: true,
         initialLookahead: 12,
         playbackLookahead: 14,
       });

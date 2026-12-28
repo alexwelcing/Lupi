@@ -268,6 +268,68 @@ describe('streamingFrameCoordinator', () => {
     }
   });
 
+  it.each([true, false])('schedules a paused seek and reuses its window with prioritizePausedSeeks=%s', async (prioritizePausedSeeks) => {
+    const frames = new Array<Frame | undefined>(40);
+    frames[0] = createMockFrame({ timestep: 0 });
+    useStore.getState().setFile({
+      name: 'seek.glimbin',
+      size: 4096,
+      trajectory: sparseTrajectory(frames),
+      thermo: null,
+    });
+    const fetchFrame = vi.fn(async (timestep: number) => createMockFrame({ timestep }));
+    installStreamingFrameCoordinator(
+      { fetchFrame },
+      { label: 'seek', initialLookahead: 0, prioritizePausedSeeks },
+    );
+
+    useStore.getState().setFrame(20);
+    // ViewerApp widens the idle window while waiting for the same source frame.
+    requestStreamingFrame(20, 1, 12);
+    const fullWindow = Array.from({ length: 13 }, (_, index) => 20 + index);
+    expect(fetchFrame.mock.calls.map(([index]) => index)).toEqual(prioritizePausedSeeks ? [20] : fullWindow);
+    await flushAsyncWork();
+    expect(frames[20]?.timestep).toBe(20);
+    expect(fetchFrame.mock.calls.map(([index]) => index)).toEqual(fullWindow);
+    useStore.getState().setFrame(21);
+    expect(fetchFrame).toHaveBeenCalledTimes(13);
+  });
+
+  it('discards stale lookahead across a reverse seek and prefetches immediately on play', async () => {
+    const frames = new Array<Frame | undefined>(16);
+    frames[0] = createMockFrame({ timestep: 0 });
+    useStore.getState().setFile({
+      name: 'reverse.glimbin',
+      size: 4096,
+      trajectory: sparseTrajectory(frames),
+      thermo: null,
+    });
+    const fetchFrame = vi.fn(async (timestep: number) => createMockFrame({ timestep }));
+    const releaseFrame = vi.fn();
+    installStreamingFrameCoordinator(
+      { fetchFrame, releaseFrame },
+      { label: 'reverse', initialLookahead: 0, idleLookahead: 2, playbackLookahead: 2, prioritizePausedSeeks: true },
+    );
+
+    // Frame 4 finishes late and also belongs to the new reverse window.
+    // Its stale completion must not restart it ahead of the selected frame.
+    useStore.getState().setFrame(4);
+    useStore.getState().setFrame(10);
+    useStore.getState().setFrame(6);
+    expect(fetchFrame.mock.calls.map(([index]) => index)).toEqual([4, 10, 6]);
+    await flushAsyncWork();
+    expect(releaseFrame).toHaveBeenCalledWith(4);
+    expect(releaseFrame).toHaveBeenCalledWith(10);
+    expect(frames[10]).toBeUndefined();
+    expect(fetchFrame.mock.calls.map(([index]) => index)).toEqual([4, 10, 6, 5, 4]);
+
+    useStore.getState().setFrame(12);
+    useStore.getState().togglePlay();
+    expect(fetchFrame.mock.calls.map(([index]) => index)).toEqual([4, 10, 6, 5, 4, 12, 13, 14]);
+    await flushAsyncWork();
+    expect(frames[14]?.timestep).toBe(14);
+  });
+
   it('retries a transient same-window failure and splices the recovered frame', async () => {
     vi.useFakeTimers();
     const loaded = [
