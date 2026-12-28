@@ -259,7 +259,6 @@ export function ViewerApp() {
       useStore.getState().setActivePanel(null);
     }
   }, [file]);
-  const frameIsBuffered = Boolean(file?.trajectory.frames[frame]);
   const displayFrameIndex = useMemo(() => {
     if (!file || totalFrames <= 0) return 0;
     const frames = file.trajectory.frames;
@@ -298,10 +297,10 @@ export function ViewerApp() {
 
   const {
     currentState: interpState,
-    setFrame: setSmoothFrame,
     liveStateRef,
   } = useSmoothFramePlayback(playing, {
     frames: file?.trajectory.frames ?? EMPTY_TRAJECTORY_FRAMES,
+    pausedFrame: file ? frame : undefined,
     speed: playbackSpeed,
     targetFPS: highFidelityPlayback ? 120 : 60,
     mdFrameRate: playbackFrameRate,
@@ -316,22 +315,6 @@ export function ViewerApp() {
     onPlaybackEnd: stopAtPlaybackEnd,
     onFrame: handlePlaybackFrame,
   });
-
-  // Sync external frame updates back to the hook when NOT playing.
-  useEffect(() => {
-    if (!playing && frameIsBuffered && interpState.effectiveFrame !== frame) {
-      setSmoothFrame(frame);
-    } else if (!playing && !frameIsBuffered) {
-      requestBufferedFrame(frame);
-    }
-  }, [
-    frame,
-    frameIsBuffered,
-    playing,
-    requestBufferedFrame,
-    setSmoothFrame,
-    interpState.effectiveFrame,
-  ]);
 
   // URL state restore + auto-load
   useEffect(() => {

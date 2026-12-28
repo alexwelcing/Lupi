@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Frame } from '@atlas/core/types';
@@ -102,6 +103,46 @@ describe('useSmoothFramePlayback', () => {
   });
 
   afterEach(() => vi.unstubAllGlobals());
+
+  it('commits the paused source index immediately on a cached seek or a late range arrival', () => {
+    const source: Array<Frame | undefined> = frames(4);
+    const late = source[3];
+    source[3] = undefined;
+    const onFrameNeeded = vi.fn();
+    const onFrame = vi.fn();
+    const commits: number[] = [];
+    const { result, rerender } = renderHook(({ playing, index }) => {
+      const clock = useSmoothFramePlayback(playing, {
+        frames: source, pausedFrame: index, mdFrameRate: 1, onFrame, onFrameNeeded,
+      });
+      // The scene receives this commit before passive clock synchronization.
+      useLayoutEffect(() => { commits.push(clock.currentState.effectiveFrame); });
+      return clock;
+    }, { initialProps: { playing: false, index: 0 } });
+
+    commits.length = 0;
+    rerender({ playing: false, index: 2 });
+    expect(commits[0]).toBe(2);
+    expect(result.current.liveStateRef.current.effectiveFrame).toBe(2);
+
+    rerender({ playing: false, index: 3 });
+    expect(onFrameNeeded).toHaveBeenCalledWith(3);
+    expect(result.current.currentState.frameIndex).toBe(2);
+    commits.length = 0;
+    source[3] = late;
+    rerender({ playing: false, index: 3 });
+    expect(commits[0]).toBe(3);
+    expect(result.current.liveStateRef.current.effectiveFrame).toBe(3);
+
+    rerender({ playing: true, index: 0 });
+    act(() => tick(0));
+    act(() => tick(500));
+    expect(result.current.currentState.effectiveFrame).toBe(3.5);
+    commits.length = 0;
+    rerender({ playing: false, index: 1 });
+    expect(commits[0]).toBe(1);
+    expect(result.current.currentState.isInterpolating).toBe(false);
+  });
 
   function setup(initial: {
     isPlaying?: boolean;
