@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { hasUsableSourceIds, resolveTypeLabel } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
 import { useStore } from './store';
+import { createMeasurementRecord, measurementSource, type MeasurementRecord, type MeasurementSource } from './measurementRecord';
 import { playStore } from './play/playStore';
-import { captureMeasurement, measurementValueLabel, resolveMeasurementAtomIndices, resolveMolecularMeasurement, requiredMeasurementAtoms, type MeasurementKind } from './measurements';
+import { captureMeasurement, measurementValueLabel, resolveMeasurementAtomIndices, resolveMolecularMeasurement, requiredMeasurementAtoms, type MeasurementKind, type MolecularMeasurement } from './measurements';
 
 /** Measurement controls live in Data; the unoccluded molecule remains touchable. */
 export function MeasurementWorkbench({ frame, frameIndex }: { frame: Frame | undefined; frameIndex: number }) {
@@ -12,6 +13,10 @@ export function MeasurementWorkbench({ frame, frameIndex }: { frame: Frame | und
   const target = useStore(s => s.measurementTarget);
   const playing = useStore(s => s.playing);
   const file = useStore(s => s.file);
+  const card = useStore(s => s.activeCardId);
+  const linkError = useStore(s => s.measurementLinkError);
+  const source = useMemo(() => measurementSource(file, card), [file, card]);
+  const shareable = frameIndex === 0 && source && source.frame === frame ? source : null;
   const hiddenAtomTypes = useStore(s => s.hiddenAtomTypes);
   const [finding, setFinding] = useState<number | null>(null);
   const [query, setQuery] = useState('');
@@ -32,11 +37,16 @@ export function MeasurementWorkbench({ frame, frameIndex }: { frame: Frame | und
     && resolved.kind === 'distance' && resolved.unit === 'angstrom' && baseline.unit === 'angstrom'
     && measurement?.capturedFrame !== frameIndex
     ? resolved.value! - baseline.value! : null;
-  const start = (kind: MeasurementKind) => {
+  const start = (kind: MeasurementKind, indices: number[] = []) => {
     if (!frame) return;
     playStore.getState().setVerb('orbit');
     playStore.getState().setTrayOpen(false);
-    useStore.setState({ playing: false, selectedAtoms: [], measurement: captureMeasurement(frame, frameIndex, kind, []), measurementTool: kind, measurementTarget: 0 });
+    const next = captureMeasurement(frame, frameIndex, kind, indices);
+    const done = next.atoms.length === requiredMeasurementAtoms(kind);
+    useStore.setState({
+      playing: false, selectedAtoms: [], measurement: next, measurementLinkError: false,
+      measurementTool: done ? null : kind, measurementTarget: done ? null : 0,
+    });
     useStore.getState().fitCameraView();
     setFinding(null);
   };
@@ -81,8 +91,15 @@ export function MeasurementWorkbench({ frame, frameIndex }: { frame: Frame | und
     setFinding(null);
   };
   if (!measurement) return <section aria-label="Coordinate measurement" style={panel}>
+    {linkError && <p role="alert" style={{ ...hint, color: '#ffe49a' }}>Couldn’t verify this measurement. The link or source geometry may have changed. Choose the atoms again.</p>}
     <strong>Measure atoms</strong><p style={hint}>Tap two atoms for a distance. Rotate to see more, or choose an exact atom.</p>
     <div style={row}><button style={button} onClick={() => start('distance')} disabled={!frame}>Distance A–B</button><button style={button} onClick={() => start('angle')} disabled={!frame}>Angle A–B–C</button></div>
+    {shareable && ['diamond_crystal', 'graphene_ribbon'].includes(shareable.id) && (
+      <div style={{ ...row, flexWrap: 'wrap', marginTop: 8 }}>
+        <button style={button} onClick={() => start('distance', [0, 1])}>Try rows 1–2</button>
+        <button style={button} onClick={() => start('angle', [0, 1, 2])}>Try rows 1–2–3</button>
+      </div>
+    )}
   </section>;
   const nextSlot = target ?? resolved?.atoms.length ?? 0;
   return <section aria-label="Measure atoms" style={panel}>
@@ -111,6 +128,9 @@ export function MeasurementWorkbench({ frame, frameIndex }: { frame: Frame | und
         useStore.setState({ hiddenAtomTypes: visibleTypes });
       }}>Show measured atoms</button>
     </p>}
+    {resolved?.status === 'ready' && !tool && (shareable
+      ? <MeasurementShare source={shareable} measurement={measurement} />
+      : <p style={hint}>Measurement links require a single-frame XYZ from the curated gallery.</p>)}
     <div style={{ ...row, flexWrap: 'wrap' }}>
       <button style={button} onClick={() => useStore.getState().fitCameraView()}>Fit molecule</button>
       <button style={button} onClick={() => start(measurement.kind === 'distance' ? 'angle' : 'distance')}>{measurement.kind === 'distance' ? 'Angle…' : 'Distance…'}</button>
@@ -133,3 +153,53 @@ const row: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8 };
 const hint: CSSProperties = { color: '#bdceca', fontSize: 12, lineHeight: 1.45, margin: '7px 0' };
 const button: CSSProperties = { minHeight: 44, padding: '8px 12px', borderRadius: 10, border: '1px solid #586967', background: '#203330', color: '#f2f8f6', fontSize: 13, cursor: 'pointer' };
 const value: CSSProperties = { display: 'block', fontSize: 27, fontWeight: 750, color: '#ffe49a', fontVariantNumeric: 'tabular-nums' };
+
+function MeasurementShare({ source, measurement }: { source: MeasurementSource; measurement: MolecularMeasurement }) {
+  const [prepared, setPrepared] = useState<{
+    source: MeasurementSource; measurement: MolecularMeasurement; record: MeasurementRecord | null;
+  } | null>(null);
+  // Prepare before the tap. Clipboard access can require transient user activation on phones.
+  useEffect(() => {
+    let current = true;
+    void createMeasurementRecord(source, measurement, window.location.origin).catch(() => null).then(record => {
+      if (current) setPrepared({ source, measurement, record });
+    });
+    return () => { current = false; };
+  }, [source, measurement]);
+  if (prepared?.source !== source || prepared.measurement !== measurement) {
+    return <p role="status" style={hint}>Preparing measurement…</p>;
+  }
+  return prepared.record
+    ? <RecordActions key={prepared.record.url} source={source} record={prepared.record} />
+    : <p role="alert" style={hint}>Couldn’t verify the geometry for sharing. The measurement is still available here.</p>;
+}
+
+function RecordActions({ source, record }: { source: MeasurementSource; record: MeasurementRecord }) {
+  const [status, setStatus] = useState('');
+  const [manual, setManual] = useState('');
+  async function copy(text: string, message: string) {
+    setManual('');
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(message);
+    } catch {
+      setManual(text);
+      setStatus('Copy the selected text below.');
+    }
+  }
+  return (
+    <div style={{ margin: '10px 0 12px', borderTop: '1px solid #39524d' }}>
+      <p style={hint}><strong>{source.title}</strong> · Gallery XYZ · Frame 1<br />
+        Reopen these atoms without an account. The record includes coordinates, units, source and link.</p>
+      <div style={{ ...row, flexWrap: 'wrap' }}>
+        <button style={{ ...button, background: '#ace8de', color: '#10201f', fontWeight: 650 }}
+          onClick={() => copy(record.url, 'Measurement link copied.')}>Copy measurement link</button>
+        <button style={button} onClick={() => copy(record.text, 'Measurement record copied.')}>Copy record</button>
+      </div>
+      <div role="status" style={{ ...hint, color: '#ace8de' }}>{status}</div>
+      {manual && <textarea aria-label="Measurement to copy" readOnly rows={4} value={manual}
+        ref={field => { if (field) { field.focus(); field.select(); } }}
+        style={{ ...button, cursor: 'text', fontSize: 16, width: '100%', boxSizing: 'border-box' }} />}
+    </div>
+  );
+}

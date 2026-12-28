@@ -72,6 +72,16 @@ export function HomeQuestion({ guide, mobile }: {
 }) {
   const { id, answer, revealed, toggle, dismiss } = guide;
   const [hint, action] = cues[id];
+  const measuring = useStore(s => Boolean(s.measurement));
+  const measure = () => {
+    const state = useStore.getState();
+    if (state.measurement || state.frame !== 0 || state.file?.trajectory.frames[0] !== guide.frame) return;
+    useStore.setState({
+      measurement: guide.paths[0], measurementTool: null, measurementTarget: null,
+      measurementLinkError: false, playing: false, activePanel: 'telemetry',
+    });
+    dismiss();
+  };
   const source = nomenclatureForGalleryId(id);
   const { ref } = useViewOccluder('home-question', mobile);
   return (
@@ -85,6 +95,9 @@ export function HomeQuestion({ guide, mobile }: {
         <button type="button" className="home-question__action" onClick={toggle}>
           {revealed ? 'Try again' : action}
         </button>
+        {revealed && guide.paths.length === 1 && !measuring && (
+          <button type="button" className="home-question__measure" onClick={measure}>Measure in Data</button>
+        )}
         {source?.sourceUrl && (
           <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
             PubChem {source.pubchemCid}

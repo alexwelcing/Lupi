@@ -45,6 +45,7 @@ import {
 } from './gallery/catalog';
 import { getBackdropRadiusLimit, useViewerSceneModel } from './viewer/useViewerSceneModel';
 import { ViewerCanvas, budgetAtomCount } from './viewer/ViewerCanvas';
+import { watchMeasurementLinks } from './viewer/measurementLinks';
 import { HomeQuestion, GuideHighlights, useHomeGuide } from './viewer/HomeQuestion';
 import { selectViewerFrames } from './viewer/artifactFrameSelection';
 import { PresetLegacyBridge } from './viewer/PresetLegacyBridge';
@@ -337,8 +338,12 @@ export function ViewerApp() {
     // A shared replay (`?replay=`) is taken first and leaves the address bar;
     // so does a shared look (`?remix=`), which lands once the molecule opens,
     // and the Illustrate look (`?ink=`), which lands now so it opens inked.
-    intakeReplayParam();
-    intakeRemixParam();
+    // A measurement link validates its own source. Leave conflicting tokens
+    // in place so validation rejects them before any replay or look runs.
+    if (!new URLSearchParams(window.location.search).has('measure')) {
+      intakeReplayParam();
+      intakeRemixParam();
+    }
     intakeInkParam();
     const params = new URLSearchParams(window.location.search);
     const intent = recognizeLupiUrlPayload(window.location.href);
@@ -365,6 +370,8 @@ export function ViewerApp() {
       }
     }
   }, []);
+
+  useEffect(watchMeasurementLinks, []);
 
   // Own molecule URL history in the shell that remains mounted while a scene
   // is open. Gallery used to own popstate, but Gallery unmounts as soon as a
