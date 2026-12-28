@@ -82,7 +82,7 @@ export function ShareMolecule({ pageId, title, compact }: { pageId: string; titl
         >
           <div style={panelBodyStyle}>
             <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-              Anyone can open this molecule without signing in. Your rotation and highlights stay here.
+              Anyone can open this molecule without signing in. This link omits your view and measurements. Use Data to copy a supported measurement.
             </p>
             <input ref={field} aria-label="Public molecule link" className="viewer-share-link" value={url} readOnly
               onFocus={event => event.currentTarget.select()} />

@@ -640,6 +640,7 @@ export interface AppState {
   /** Atom references plus capture-frame provenance. Values are recomputed
    * from the active frame; measured numbers are never stored as source data. */
   measurement: MolecularMeasurement | null;
+  measurementLinkError: boolean;
   setMeasurementTool: (tool: MeasurementTool) => void;
   setMeasurement: (measurement: MolecularMeasurement | null) => void;
 
@@ -1090,6 +1091,7 @@ const DEFAULTS = {
   measurementTool: null as MeasurementTool,
   measurementTarget: null as number | null,
   measurement: null as MolecularMeasurement | null,
+  measurementLinkError: false,
   annotations: [] as Annotation[],
   labelStyle: 'tag' as LabelStyle,
   knowledgeLabels: [] as KnowledgeLabel[],
@@ -1435,6 +1437,7 @@ export const useStore = create<AppState>()(
         measurementTool: null,
         measurementTarget: null,
         measurement: null,
+        measurementLinkError: false,
         rendererWarning: null,
         ...(options?.preserveStreamingTelemetry ? {} : { streamingTelemetry: null }),
         gpuBondsStatus: 'idle',
@@ -1744,6 +1747,7 @@ export const useStore = create<AppState>()(
       measurementTool: null,
       measurementTarget: null,
       measurement: null,
+      measurementLinkError: false,
       exportRequest: { type: null },
       loadedAtomCount: 0,
       streamingProgress: 0,

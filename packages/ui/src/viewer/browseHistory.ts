@@ -6,10 +6,12 @@ export const BrowseReturn = createContext<{ label: string; goBack(): void } | nu
 /** Count consecutive molecule picks, so Switch keeps normal browser history
  * while the viewer's own Back action can still reach the original list. */
 export function writeMoleculeUrl(url: URL | string, mode: 'push' | 'replace') {
+  const next = new URL(url, window.location.href);
+  next.searchParams.delete('measure');
   if (mode === 'replace') {
-    window.history.replaceState(window.history.state, '', url);
+    window.history.replaceState(window.history.state, '', next);
   } else {
-    window.history.pushState({ lupiPicks: moleculeDepth() + 1 }, '', url);
+    window.history.pushState({ lupiPicks: moleculeDepth() + 1 }, '', next);
   }
 }
 

@@ -44,6 +44,8 @@
 .home-question__dismiss:hover { background: #ffffff12; }
 .home-question__action { min-height: 42px; padding: 0 14px; font-size: 14px; font-weight: 650; color: #17211a; background: var(--guide-accent); }
 .home-question__action:hover { background: white; }
+.home-question__measure { min-height: 44px; padding: 0 12px; font-size: 13px; font-weight: 650; background: #28443b; color: var(--guide-accent); }
+.home-question__measure:hover { background: #33574b; }
 
 @media (max-width: 640px), (max-height: 500px) and (max-width: 900px) {
   .home-question {
