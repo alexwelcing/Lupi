@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DataUtils } from 'three';
-import type * as THREE from 'three/webgpu';
+import * as THREE from 'three/webgpu';
+import { registerGuideHighlights } from '../viewer/guideCapture';
 import { registerCaptureGuard } from '@atlas/scene';
 import {
   captureSupersamplePlan,
@@ -199,5 +200,69 @@ describe('renderSceneToPixels capture guards', () => {
       off();
     }
     expect(log).toEqual(['setRenderTarget', 'render', 'setRenderTarget']);
+  });
+});
+
+describe('true transmission captures', () => {
+  it.each(['refraction', 'scene', 'readback', 'success'] as const)('isolates the live buffer through %s', async (failure) => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    camera.setViewOffset(100, 100, 10, 10, 80, 80);
+    const guide = new THREE.Group();
+    const measurement = new THREE.Group();
+    const off = registerGuideHighlights(guide);
+    const live = new THREE.RenderTarget(256, 192, { type: THREE.HalfFloatType });
+    const material = Object.assign(new THREE.MeshPhysicalMaterial(), {
+      isMeshTransmissionMaterial: true, buffer: live.texture,
+    });
+    const atoms = new THREE.Mesh(new THREE.SphereGeometry(), material);
+    scene.add(atoms, guide, measurement);
+    let target: THREE.RenderTarget | null = null;
+    let refraction: THREE.RenderTarget | null = null;
+    let released = 0;
+    const renderer = {
+      backend: { isWebGPUBackend: true },
+      getRenderTarget: () => target, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getMRT: () => null,
+      getClearColor: (color: THREE.Color) => color.set(0), getClearAlpha: () => 1,
+      setRenderTarget: (next: THREE.RenderTarget | null) => { target = next; },
+      setMRT: () => {}, setClearColor: () => {},
+      render: (current: THREE.Scene, view: THREE.Camera) => {
+        expect(current).toBe(scene);
+        expect(view).toBe(camera);
+        expect(guide.visible).toBe(false);
+        expect(measurement.visible).toBe(true);
+        if (!atoms.visible) {
+          expect(target).not.toBe(live);
+          expect(target).toMatchObject({ width: 256, height: 192 });
+          refraction = target!;
+          refraction.addEventListener('dispose', () => { released++; });
+          if (failure === 'refraction') throw new Error(failure);
+        } else {
+          expect(material.buffer).toBe(refraction!.texture);
+          if (failure === 'scene') throw new Error(failure);
+        }
+      },
+      readRenderTargetPixelsAsync: async () => {
+        expect(material.buffer).toBe(live.texture);
+        expect(guide.visible).toBe(true);
+        if (failure === 'readback') throw new Error(failure);
+        return new Uint16Array([half(1), 0, 0, half(1)]);
+      },
+    } as unknown as THREE.WebGPURenderer;
+    try {
+      const result = renderSceneToPixels({ scene, camera, renderer, width: 1, height: 1, maxSupersample: 1, transparent: false });
+      expect(material.buffer).toBe(live.texture);
+      expect(atoms.visible && guide.visible).toBe(true);
+      expect(target).toBeNull();
+      if (failure === 'success') expect(Array.from((await result).rgba)).toEqual([255, 0, 0, 255]);
+      else await expect(result).rejects.toThrow(failure);
+      expect(released).toBe(0);
+    } finally {
+      off();
+      live.dispose();
+      atoms.geometry.dispose();
+      material.dispose();
+    }
+    expect(released).toBe(1);
   });
 });

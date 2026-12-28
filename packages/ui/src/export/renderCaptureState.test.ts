@@ -158,6 +158,17 @@ describe('transparent capture scene state', () => {
     expect(scene.fog).toBe(originalFog);
     expect(backdrop.visible).toBe(true);
 
+    transaction.withCaptureScene(withRefractionBackground => {
+      expect(() => withRefractionBackground!(() => {
+        expect(scene.background).toBe(originalBackground);
+        expect(scene.fog).toBe(originalFog);
+        expect(backdrop.visible).toBe(true);
+        throw new Error('refraction failed');
+      })).toThrow('refraction failed');
+      expect(scene.background).toBeNull();
+      expect(scene.fog).toBeNull();
+      expect(backdrop.visible).toBe(false);
+    });
     expect(() => transaction.withCaptureScene(() => {
       throw new Error('capture failed');
     })).toThrow('capture failed');

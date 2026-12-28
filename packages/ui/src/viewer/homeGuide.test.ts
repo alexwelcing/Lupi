@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { Group } from 'three';
+import { beginCaptureRender, beginRecording } from '@atlas/scene';
 import { parseXyzText } from '@atlas/parsers';
 import { describe, expect, it } from 'vitest';
 import { EXAMPLES } from '../gallery/catalog';
 import { resolveMeasurementAtomIndices } from '../measurements';
+import { registerGuideHighlights } from './guideCapture';
 import { guideTargets } from './guideTargets';
 import { cancelHomeGuide, startHomeGuide, takeHomeGuide, type HomeGuideId } from './homeGuide';
 
@@ -41,5 +44,46 @@ describe('homepage questions', () => {
     const guide = guideTargets('alanine_dipeptide', frame)!;
     expect(guide.paths.map(path => resolveMeasurementAtomIndices(frame, 0, path))).toEqual([[2, 7], [3, 6]]);
     expect(guideTargets('alanine_dipeptide', load('caffeine'))).toBeNull();
+  });
+});
+
+describe('temporary guide highlights', () => {
+  it.each(['still', 'video'])('stays hidden when the %s finishes first, including a remount', (first) => {
+    const old = new Group();
+    const current = new Group();
+    const off = registerGuideHighlights(old);
+    const video = beginRecording();
+    const still = beginCaptureRender();
+    expect(old.visible).toBe(false);
+    off();
+    const unmount = registerGuideHighlights(current);
+    try {
+      expect(current.visible).toBe(false);
+      const [finish, last] = first === 'still' ? [still, video] : [video, still];
+      finish();
+      finish();
+      expect(current.visible).toBe(false);
+      last();
+      expect(current.visible).toBe(true);
+    } finally {
+      still();
+      video();
+      unmount();
+    }
+  });
+
+  it('leaves illustrative playback alone and preserves an already hidden group', () => {
+    const group = new Group();
+    const off = registerGuideHighlights(group);
+    const stop = beginRecording({ illustrative: true });
+    try {
+      expect(group.visible).toBe(true);
+      group.visible = false;
+      beginCaptureRender()();
+      expect(group.visible).toBe(false);
+    } finally {
+      stop();
+      off();
+    }
   });
 });

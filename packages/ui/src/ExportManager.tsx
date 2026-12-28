@@ -523,7 +523,8 @@ function ImageCaptureFrameLifecycle({
         : resolveCaptureLook(useStore.getState(), { transparent });
       // The render into the target and the scene restore both happen inside
       // this call; only the readback resolves later.
-      const readback = transaction.withCaptureScene(() => renderSceneToPixels({
+      const readback = transaction.withCaptureScene(withRefractionBackground => renderSceneToPixels({
+        withRefractionBackground,
         renderer,
         scene,
         camera: captureCamera,

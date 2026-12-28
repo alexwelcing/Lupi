@@ -16,6 +16,8 @@ import { LupiText } from './labels/LupiText';
 import type { Frame } from '@atlas/core/types';
 import type { MolecularMeasurement, ResolvedMolecularMeasurement } from './measurements';
 import { measurementValueLabel, resolveMolecularMeasurement } from './measurements';
+import { MAX_TRANSMISSION_ATOMS } from '@atlas/scene';
+import { useStore } from './store';
 import { FollowAtom, useDisplayFollower } from './play/displayFollow';
 
 // drei 11's Line forwards unknown props to its Line2NodeMaterial as well as
@@ -26,6 +28,11 @@ const MEASUREMENT_LINE_MATERIAL = {
   depthTest: false,
   toneMapped: false,
 };
+
+// Three's transparent Line2 samples a copy of the viewport. The live view
+// and drei's smaller refraction target alternate sizes, invalidating that
+// copy. Use a solid stroke with transmission, including after “Measure in Data”.
+const SOLID_LINE_MATERIAL = { ...MEASUREMENT_LINE_MATERIAL, transparent: false, opacity: 1 };
 
 type Vec3 = [number, number, number];
 type LineObject = ComponentRef<typeof Line>;
@@ -87,6 +94,7 @@ function MeasurementShape({ frame, resolved, highlightOnly }: {
   resolved: ResolvedMolecularMeasurement;
   highlightOnly: boolean;
 }) {
+  const refracting = useStore(s => s.materialPreset === 'transmission') && frame.natoms <= MAX_TRANSMISSION_ATOMS;
   const points = resolved.atoms.map((atom) => atom.position);
   const ready = resolved.status === 'ready';
   const labelPosition = ready ? valueLabelPosition(resolved.kind, points) : points[0];
@@ -131,11 +139,12 @@ function MeasurementShape({ frame, resolved, highlightOnly }: {
 
   const stroke = points.length > 1 && (
     <Line
+      key={refracting ? 'solid' : 'blended'}
       ref={lineRef}
       points={points}
       color={highlightOnly ? '#d5ef9c' : '#fbbf24'}
       lineWidth={highlightOnly ? 7 : 2.2}
-      {...MEASUREMENT_LINE_MATERIAL}
+      {...(refracting ? SOLID_LINE_MATERIAL : MEASUREMENT_LINE_MATERIAL)}
       renderOrder={98}
     />
   );

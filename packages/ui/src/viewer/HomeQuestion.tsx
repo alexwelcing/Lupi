@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Vector3 } from 'three';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Vector3, type Group } from 'three';
 import type { Frame } from '@atlas/core/types';
 import { IconClose } from '../icons';
 import { nomenclatureForGalleryId } from '../galleryNomenclature';
@@ -11,6 +11,7 @@ import { resolveMolecularMeasurement } from '../measurements';
 import { SelectionMarkers } from '../SelectionMarkers';
 import { MeasurementLayer } from '../MeasurementLayer';
 import { HOME_QUESTIONS, takeHomeGuide } from './homeGuide';
+import { registerGuideHighlights } from './guideCapture';
 import { guideTargets, type GuideTargets } from './guideTargets';
 import './home-question.css';
 
@@ -112,8 +113,10 @@ export function GuideHighlights({ guide }: { guide: Guide }) {
   const atomScale = useStore(s => s.atomScale);
   const atomTypeScales = useStore(s => s.atomTypeScales);
   const hidden = useStore(s => s.hiddenAtomTypes);
+  const group = useRef<Group>(null);
+  useLayoutEffect(() => registerGuideHighlights(group.current!), []);
   return (
-    <>
+    <group ref={group}>
       {guide.atoms.length > 0 && (
         <SelectionMarkers
           frame={guide.frame}
@@ -126,6 +129,6 @@ export function GuideHighlights({ guide }: { guide: Guide }) {
       {guide.paths.map((path, index) => (
         <MeasurementLayer key={index} frame={guide.frame} frameIndex={0} measurement={path} hiddenAtomTypes={hidden} highlightOnly />
       ))}
-    </>
+    </group>
   );
 }
