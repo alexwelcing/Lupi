@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { MOLECULE_PROVIDERS, searchMolecules } from '../molecules';
-import type { MoleculeHit, MoleculeSourceId } from '../molecules/types';
+import { searchMolecules } from '../molecules/search';
+import type { MoleculeHit, MoleculeProvider, MoleculeSourceId } from '../molecules/types';
 import { LibraryCard, SOURCE_LABEL } from './LibraryCard';
 import { openLibraryHit, useLibraryHandoff } from './openHit';
 import { trackLibrarySearch } from './trackLibrarySearch';
@@ -30,7 +30,11 @@ function isSourceId(value: string | null): value is MoleculeSourceId {
   return value !== null && value in SOURCE_LABEL;
 }
 
-export function LibraryBrowser({ lockedSource = null, picks }: { lockedSource?: MoleculeSourceId | null; picks?: ReactNode }) {
+export function LibraryBrowser({ providers, lockedSource = null, picks }: {
+  providers: MoleculeProvider[];
+  lockedSource?: MoleculeSourceId | null;
+  picks?: ReactNode;
+}) {
   const [query, update] = useLibraryQuery();
   const handoff = useLibraryHandoff();
   const source = lockedSource ?? (isSourceId(query.source) ? query.source : null);
@@ -60,10 +64,10 @@ export function LibraryBrowser({ lockedSource = null, picks }: { lockedSource?: 
   const elementsKey = query.elements.join(',');
   const availableSources = useMemo(
     () =>
-      MOLECULE_PROVIDERS.filter((provider) => provider.isAvailable() && (!source || provider.id === source)).map(
+      providers.filter((provider) => provider.isAvailable() && (!source || provider.id === source)).map(
         (provider) => provider.id,
       ),
-    [source],
+    [providers, source],
   );
 
   useEffect(() => {
@@ -76,7 +80,7 @@ export function LibraryBrowser({ lockedSource = null, picks }: { lockedSource?: 
         sources: source ? [source] : undefined,
         limit: PER_SOURCE_LIMIT,
       },
-      MOLECULE_PROVIDERS,
+      providers,
     )
       .then((results) => {
         if (id !== requestId.current) return;
@@ -96,7 +100,7 @@ export function LibraryBrowser({ lockedSource = null, picks }: { lockedSource?: 
         if (id === requestId.current) setLoading(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debounced, source, elementsKey]);
+  }, [debounced, source, elementsKey, providers]);
 
   const toggleElement = (symbol: string) => {
     const next = query.elements.includes(symbol)

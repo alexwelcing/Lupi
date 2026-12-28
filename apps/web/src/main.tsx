@@ -185,10 +185,16 @@ async function mountLanding() {
 
 async function mountLibrary(collection: NonNullable<typeof libraryCollection>) {
   try {
-    const mod = await import('@atlas/ui/library/LibraryShell');
+    // Only federated search needs the full provider registry, including Firebase.
+    const [page, mod] = await Promise.all([
+      collection === 'all'
+        ? import('@atlas/ui/molecules').then(({ MOLECULE_PROVIDERS }) => ({ collection, providers: MOLECULE_PROVIDERS }))
+        : { collection },
+      import('@atlas/ui/library/LibraryShell'),
+    ]);
     root.render(
       <QueryClientProvider client={queryClient}>
-        <mod.LibraryShell collection={collection} onEnterViewer={mountViewer} />
+        <mod.LibraryShell {...page} onEnterViewer={mountViewer} />
       </QueryClientProvider>,
     );
   } catch (err) {

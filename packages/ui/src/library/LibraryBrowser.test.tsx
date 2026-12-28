@@ -1,8 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { MoleculeHit, MoleculeProvider } from '../molecules/types';
+import { LibraryBrowser } from './LibraryBrowser';
+import { ResearchCollection } from './ResearchCollection';
 
-const { providers, searchMolecules } = vi.hoisted(() => {
+const providers = testProviders();
+
+function testProviders() {
   const hit = (over: Partial<MoleculeHit> & { id: string; title: string; source: MoleculeHit['source'] }): MoleculeHit => ({
     load: { kind: 'url', url: `/${over.id}.xyz` },
     ...over,
@@ -27,26 +31,25 @@ const { providers, searchMolecules } = vi.hoisted(() => {
     },
   };
   const saved: MoleculeProvider = { id: 'saved', label: 'Saved', isAvailable: () => false, async search() { return []; } };
-  return { providers: [gallery, research, saved], searchMolecules: vi.fn() };
-});
-
-vi.mock('../molecules', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../molecules')>();
-  searchMolecules.mockImplementation(actual.searchMolecules);
-  return { ...actual, MOLECULE_PROVIDERS: providers, searchMolecules };
-});
-
-import { LibraryBrowser } from './LibraryBrowser';
+  return [gallery, research, saved];
+}
 
 describe('LibraryBrowser', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/library');
-    searchMolecules.mockClear();
   });
   afterEach(cleanup);
 
+  it('keeps a research link scoped to the cited catalog even with a different source in the URL', async () => {
+    window.history.replaceState({}, '', '/library/research?source=saved');
+    render(<ResearchCollection />);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/^8 results from 1 source$/));
+    expect(screen.getAllByText('Zenodo research')).toHaveLength(8);
+    expect(screen.queryByRole('group', { name: 'Source' })).toBeNull();
+  });
+
   it('browses every available source with an empty query and names the source on each card', async () => {
-    render(<LibraryBrowser />);
+    render(<LibraryBrowser providers={providers} />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/^3 results from 2 sources$/));
     expect(screen.getByText('Ge-Sb-Te phase-change start')).toBeTruthy();
     const badges = document.querySelectorAll('.library-badge');
@@ -54,7 +57,7 @@ describe('LibraryBrowser', () => {
   });
 
   it('narrows by source chip and element chip through the URL', async () => {
-    render(<LibraryBrowser />);
+    render(<LibraryBrowser providers={providers} />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/3 results/));
     fireEvent.click(screen.getByRole('button', { name: 'Zenodo research' }));
     expect(window.location.search).toBe('?source=research');
@@ -68,7 +71,7 @@ describe('LibraryBrowser', () => {
 
   it('prefills from ?q= and recovers from no matches', async () => {
     window.history.replaceState({}, '', '/library?q=benzene');
-    render(<LibraryBrowser />);
+    render(<LibraryBrowser providers={providers} />);
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('benzene');
     await waitFor(() => expect(screen.getByText('Benzene')).toBeTruthy());
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'unobtainium' } });
