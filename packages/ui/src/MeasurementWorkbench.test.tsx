@@ -129,6 +129,53 @@ describe('Data measurement workspace', () => {
     expect(screen.getByText('5.000 source units')).toBeTruthy();
   });
 
+  it('finds oxygen without matching cobalt or the word row, and distinguishes source IDs from rows', () => {
+    load();
+    const frame = useStore.getState().file!.trajectory.frames[0];
+    frame.ids.set([20, 2, -5]);
+    frame.typeSemantics = { kind: 'explicit-element-map', provenance: 'catalog-element-map', elementMap: { 6: 27, 7: 53, 8: 8 } };
+    render(<DataPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Distance A–B' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose atom A' }));
+    const find = (value: string) => fireEvent.change(screen.getByRole('textbox', { name: 'Find atom' }), { target: { value } });
+    find('o');
+    expect(screen.getByText('O · ID -5 · row 3')).toBeTruthy();
+    expect(screen.queryByText('Co · ID 20 · row 1')).toBeNull();
+    find('I');
+    expect(screen.getByText('I · ID 2 · row 2')).toBeTruthy();
+    expect(screen.queryByText('O · ID -5 · row 3')).toBeNull();
+    find('ID 2');
+    expect(screen.queryByText('Co · ID 20 · row 1')).toBeNull();
+    fireEvent.click(screen.getByText('I · ID 2 · row 2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose atom B' }));
+    find('id -5');
+    fireEvent.click(screen.getByText('O · ID -5 · row 3'));
+    expect(useStore.getState().measurement?.atoms).toMatchObject([{ id: 2 }, { id: -5 }]);
+  });
+
+  it('finds a one-based row beyond the first 30 results without promoting synthetic IDs or raw types', () => {
+    const trajectory = createMockTrajectory(1, 120);
+    const frame = trajectory.frames[0];
+    frame.identity = { kind: 'synthetic-row', unique: true };
+    frame.typeSemantics = { kind: 'opaque', provenance: 'legacy-unknown' };
+    frame.types.fill(8);
+    useStore.getState().setFile({ name: 'types', size: 0, thermo: null, trajectory });
+    useStore.setState({ activePanel: 'telemetry' });
+    render(<DataPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Distance A–B' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose atom A' }));
+    const field = screen.getByRole('textbox', { name: 'Find atom' });
+    for (const query of ['O', 'ID 1', 'row 0', 'row 121']) {
+      fireEvent.change(field, { target: { value: query } });
+      expect(screen.getByText('No matching atoms.')).toBeTruthy();
+    }
+    fireEvent.change(field, { target: { value: 'Row 12' } });
+    expect(screen.queryByText('Type 8 · row 120')).toBeNull();
+    fireEvent.change(field, { target: { value: 'row 120' } });
+    fireEvent.click(screen.getByText('Type 8 · row 120'));
+    expect(useStore.getState().measurement?.atoms).toEqual([{ identity: 'frame-row', frame: 0, row: 119 }]);
+  });
+
   it('reveals an explicitly chosen hidden atom and restores picking when rearming', () => {
     load(); useStore.setState({ hiddenAtomTypes: new Set([7, 8]) });
     render(<DataPanel />);

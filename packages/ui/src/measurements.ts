@@ -1,6 +1,8 @@
 import {
+  getAtomicNumberBySymbol,
   hasAngstromDistances,
   hasUsableSourceIds,
+  resolveAtomicNumber,
   resolveTypeLabel,
 } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
@@ -80,6 +82,33 @@ export function sanitizeMolecularMeasurement(value: unknown): MolecularMeasureme
     capturedFrame: candidate.capturedFrame,
     atoms,
   };
+}
+
+// Search the scientific fields before formatting a result. Matching a symbol
+// against the entire label would match “O” in every “row” and “I” in every “ID”.
+export function findMeasurementAtoms(frame: Frame, query: string) {
+  const q = query.trim().toLowerCase();
+  const hasIds = hasUsableSourceIds(frame);
+  const candidate = (index: number) => ({
+    index,
+    label: `${resolveTypeLabel(frame, frame.types[index])} · ${hasIds ? `ID ${frame.ids[index]} · ` : ''}row ${index + 1}`,
+  });
+
+  const exact = /^(row|id)\s+(-?\d+)$/.exec(q);
+  if (exact) {
+    const value = Number(exact[2]);
+    const index = exact[1] === 'row' ? value - 1 : hasIds ? frame.ids.indexOf(value) : -1;
+    return index >= 0 && index < frame.natoms ? [candidate(index)] : [];
+  }
+
+  const element = /^[a-z]{1,2}$/.test(q) ? getAtomicNumberBySymbol(q[0].toUpperCase() + q.slice(1)) : undefined;
+  const result: { index: number; label: string }[] = [];
+  for (let index = 0; index < frame.natoms && result.length < 30; index++) {
+    if (element !== undefined && resolveAtomicNumber(frame, frame.types[index]) !== element) continue;
+    const atom = candidate(index);
+    if (element !== undefined || !q || atom.label.toLowerCase().includes(q)) result.push(atom);
+  }
+  return result;
 }
 
 export function captureMeasurement(
