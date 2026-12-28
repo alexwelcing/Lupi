@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { MeshTransmissionMaterial } from '@react-three/drei/webgpu';
+import ReactThreeTestRenderer from '@react-three/test-renderer/webgpu';
 import * as THREE from 'three';
+import { PhysicalLightingModel, type MeshPhysicalNodeMaterial } from 'three/webgpu';
 import {
   MAX_TRANSMISSION_ATOMS,
   applyTransmissionInstanceMatrices,
@@ -34,6 +38,22 @@ const baseResolverOptions = {
   propMin: 0,
   propMax: 1,
 };
+
+it('builds clearcoat and transmission with the renderer’s own shader nodes', async () => {
+  // A second Three build assigns its own node IDs. The WebGL2 fallback
+  // could then reuse a roughness uniform in place of clearcoat attenuation.
+  const renderer = await ReactThreeTestRenderer.create(createElement('mesh', null,
+    createElement(MeshTransmissionMaterial, { transmission: 1, clearcoat: 0.5, roughness: 0.08 }),
+  ));
+  try {
+    const mesh = renderer.scene.findByType('Mesh').instance as THREE.Mesh<THREE.BufferGeometry, MeshPhysicalNodeMaterial>;
+    const lighting = mesh.material.setupLightingModel();
+    expect(lighting).toMatchObject({ clearcoat: true, transmission: true });
+    expect(lighting).toBeInstanceOf(PhysicalLightingModel);
+  } finally {
+    await renderer.unmount();
+  }
+});
 
 describe('transmissionSphereDetail', () => {
   it('gives small molecules hero tessellation and crowds a budget mesh', () => {
