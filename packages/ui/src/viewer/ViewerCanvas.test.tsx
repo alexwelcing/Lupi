@@ -3,8 +3,26 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { budgetAtomCount, viewerDprRange } from './ViewerCanvas';
 import { configureViewerRenderer } from './createLupiRenderer';
+import { isBufferProgressOnly } from './FrameDemandDriver';
+import { useStore } from '../store';
+import { createMockTrajectory } from '@atlas/core/test-utils';
 
 describe('ViewerCanvas renderer policy', () => {
+  it('keeps a paused canvas idle for buffer counters but wakes when a new file clears them', () => {
+    const initial = useStore.getState();
+    try {
+      initial.setStreamingTelemetry({ cacheHits: 1, cacheMisses: 0, cacheSize: 1, bytesTransferred: 256 });
+      const withTelemetry = useStore.getState();
+      expect(isBufferProgressOnly(withTelemetry, initial)).toBe(true);
+      expect(isBufferProgressOnly({ ...initial, prefetchRevision: initial.prefetchRevision + 1 }, initial)).toBe(true);
+      withTelemetry.setFile({ name: 'next', trajectory: createMockTrajectory(), size: 1, thermo: null });
+      expect(useStore.getState().streamingTelemetry).toBeNull();
+      expect(isBufferProgressOnly(useStore.getState(), withTelemetry)).toBe(false);
+    } finally {
+      useStore.setState(initial, true);
+    }
+  });
+
   it('bounds DPR by the detected device tier and the structure size', () => {
     expect(viewerDprRange('mobile')).toEqual([1, 3]);
     expect(viewerDprRange('mobile', 49_999)).toEqual([1, 3]);

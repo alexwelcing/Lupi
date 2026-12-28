@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import React from 'react';
 import { parseXyzText, summarizeFrames } from '@atlas/parsers';
 import { captureMeasurement } from './measurements';
+import { installStreamingFrameCoordinator, requestStreamingFrame } from './streamingFrameCoordinator';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { ViewerPanelBody } from './ViewerPanelBody';
@@ -112,6 +113,31 @@ describe('Data measurement workspace', () => {
     expect(screen.getByText('10.00 Å')).toBeTruthy();
     expect(screen.getByText(/Δ \+5.000 Å vs capture frame 1/)).toBeTruthy();
   });
+  it('restores the comparison when a captured frame arrives behind the paused playhead', async () => {
+    load(3);
+    const { frames } = useStore.getState().file!.trajectory;
+    const captured = frames[1]!;
+    frames[1] = undefined;
+    frames[2]!.positions.set([6, 8, 0], 3);
+    useStore.setState({
+      frame: 2, playing: false, measurement: captureMeasurement(captured, 1, 'distance', [0, 1]),
+    });
+    const stop = installStreamingFrameCoordinator(
+      { fetchFrame: async () => captured },
+      { label: 'measurement', initialLookahead: 0 },
+    );
+    try {
+      render(<DataPanel />);
+      expect(screen.getByText('10.00 Å')).toBeTruthy();
+      expect(screen.queryByText(/Δ/)).toBeNull();
+      await act(async () => { requestStreamingFrame(1); });
+      expect(screen.getByText(/Δ \+5.000 Å vs capture frame 2/)).toBeTruthy();
+      expect(useStore.getState().frame).toBe(2);
+    } finally {
+      stop();
+    }
+  });
+
   it('does not pretend row-only references track a trajectory or unknown units are Å', () => {
     load(3);
     for (const frame of useStore.getState().file!.trajectory.frames) {

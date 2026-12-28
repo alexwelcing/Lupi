@@ -7,7 +7,7 @@
  * - runs the frame-demand driver in `finish` (LUPI_JOB.frameDemand): counts
  *   the drawn frame and invalidates the root while frames are owed, a settle
  *   window is open or a keeper is active (see `@atlas/scene` frameDemand);
- * - requests frames on every app-store write (camera, look, selection, hover,
+ * - requests frames on scene-related app-store writes (camera, look, selection, hover,
  *   bonds, MCP, export requests…): fiber invalidates on its own only for
  *   React prop changes on three objects and for its root store;
  * - keeps the loop awake during trajectory playback (its rAF loop lives
@@ -31,7 +31,7 @@ import {
   requestLupiFrames,
   stopLupiFrameDemand,
 } from '@atlas/scene';
-import { useStore } from '../store';
+import { useStore, type AppState } from '../store';
 import { installPlayDevHooks, registerPlayDevHook } from '../play/devHooks';
 
 export type ViewerFrameloop = 'always' | 'demand';
@@ -48,6 +48,15 @@ export function viewerFrameloop(
   const hashQuery = hash.includes('?') ? hash.slice(hash.indexOf('?')) : '';
   const asked = new URLSearchParams(search).get('frameloop') ?? new URLSearchParams(hashQuery).get('frameloop');
   return asked === 'always' ? 'always' : 'demand';
+}
+
+/** A cache counter alone is a DOM update. A mixed write must still draw. */
+export function isBufferProgressOnly(state: AppState, previous: AppState): boolean {
+  if (state.prefetchRevision === previous.prefetchRevision
+    && state.streamingTelemetry === previous.streamingTelemetry) return false;
+  return (Object.keys(state) as (keyof AppState)[]).every(key =>
+    key === 'prefetchRevision' || key === 'streamingTelemetry' || Object.is(state[key], previous[key]),
+  );
 }
 
 export function FrameDemandDriver(): null {
@@ -87,9 +96,9 @@ export function FrameDemandDriver(): null {
     const offs = [
       // `__lupiPlay` (ref-counted with PlayLayer), so `frames` reads before a molecule opens.
       installPlayDevHooks(),
-      // Any store write may change the scene; the settle window covers the
-      // layout effects and post-commit effects that follow it.
-      useStore.subscribe(wake),
+      useStore.subscribe((state, previous) => {
+        if (!isBufferProgressOnly(state, previous)) wake();
+      }),
       keepLupiAwake('playback', () => useStore.getState().playing),
       keepLupiAwake('flythrough', () => useStore.getState().flythroughPreview),
       registerPlayDevHook('frames', () => ({ ...lupiFrameStats(), frameloop: get().frameloop })),

@@ -11,6 +11,7 @@ export function PlaybackStatus({
   showFrame?: boolean;
 }) {
   const file = useStore(s => s.file);
+  useStore(s => s.prefetchRevision);
   // Science loads are zero-based NEB image sequences: every readout follows
   // the reaction-path convention (no "FRAME 1/5" contradictions).
   const hasScience = Boolean(file?.science);
