@@ -14,6 +14,22 @@ import { referenceBondDetect, diffBonds } from '../bondReference';
 import { BOND_FIXTURES } from './bondFixtures';
 
 describe('detectBondsCpu vs reference (differential)', () => {
+  it('keeps the exact pair and distance prefix when a dense cell fills the buffer', () => {
+    // In one cell the hash visits neighbors in the same order as the reference.
+    const natoms = 32;
+    const positions = new Float32Array(natoms * 3);
+    for (let i = 0; i < natoms; i++) positions[i * 3] = i / natoms;
+    const input = { natoms, positions, types: new Int32Array(natoms), maxBondLength: 1 };
+    const expected = referenceBondDetect(input);
+    const limit = natoms * 12;
+    expect(expected.count).toBeGreaterThan(limit);
+    expect(detectBondsCpu(input)).toEqual({
+      count: limit,
+      bondPairs: expected.bondPairs.slice(0, 2 * limit),
+      distances: expected.distances.slice(0, limit),
+    });
+  });
+
   for (const fixture of BOND_FIXTURES) {
     it(`${fixture.name}`, () => {
       const expected = referenceBondDetect(fixture.input);

@@ -111,7 +111,7 @@ export function detectBondsCpu(input: BondDetectInput): BondDetectOutput {
   const distBuf = new Float32Array(maxPairs);
   let count = 0;
 
-  for (let i = 0; i < natoms; i++) {
+  for (let i = 0; i < natoms && count < maxPairs; i++) {
     const ix = positions[i * 3];
     const iy = positions[i * 3 + 1];
     const iz = positions[i * 3 + 2];
