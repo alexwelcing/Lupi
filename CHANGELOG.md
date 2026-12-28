@@ -3,6 +3,34 @@
 Since 2026-09-20 every merge to `main` deploys to lupi.live, so entries from
 then on are dated by the day they merged, with their pull requests.
 
+## 2026-12-28 - Share a measurement and revisit a trajectory frame
+
+- **Reopen an exact measurement.** [See the H–O–H angle in Water](https://lupi.live/?sim=water&measure=v1.2-1-3.4ca06463903e2d5c4c79814d11890a26e84102f31aa72b3393dff7f4db385d00).
+  This gallery model gives 103.98°. In Data, choose **Copy measurement link**
+  to reopen the same atoms. **Download JSON** saves their ordered rows,
+  coordinates, units, result and source together. Both options work with
+  verified single-frame XYZ entries in the public gallery. Find atoms by
+  exact element, row or source ID where available. (#168, #176, #181)
+- **Export a clean figure.** Still images and thumbnails exclude the temporary
+  guide highlights, including colors refracted through transparent atoms.
+  Your measurement stays visible. The first WebGL2 PNG now uses the same
+  lighting as a repeat capture. (#175, #177)
+- **Compare source frames.** Touch and keyboard controls select whole frames.
+  When paused, Lupi requests the selected frame first on supported HTTP
+  trajectories and can show a buffered frame on the first scene update.
+  [Try the 10,000-atom R32 trajectory](https://lupi.live/?sim=hfc_r32_research).
+  (#182, #183, #184, #185)
+
+In [three local runs per build](https://github.com/alexwelcing/Lupi/pull/185),
+the median time from pressing Home to submitting the updated R32 draw fell
+from 2,396 to 219 ms with the first frame buffered. Browser CPU time during
+the initial uncached seek rose 8.8% over a 15-second window. These tests used
+Chromium with software WebGL2, a 390 × 720 touch viewport and a simulated
+4.8 Mbps connection with 150 ms latency. Physical phone performance remains
+unverified.
+
+[All changes in #168–185](https://github.com/alexwelcing/Lupi/compare/cc06a28...ca1db6b)
+
 ## Unreleased - privacy page, licence and clean-up (branch `claude/sleepy-edison-taqk9i`)
 
 - **The Lupine Sphere Grid gallery entry is gone.** Its data files mapped a
