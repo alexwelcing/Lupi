@@ -416,6 +416,7 @@ export async function loadGalleryExample(
       installStreamingFrameCoordinator(streamingSource, {
         label: 'gallery-streaming',
         sourceUrl: url,
+        prioritizePausedSeeks: true,
         initialLookahead: 12,
         playbackLookahead: 14,
       });

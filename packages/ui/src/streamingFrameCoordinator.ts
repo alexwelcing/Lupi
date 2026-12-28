@@ -23,6 +23,8 @@ type InstallOptions = {
   initialLookahead?: number;
   playbackLookahead?: number;
   idleLookahead?: number;
+  /** Reserve bandwidth for a missing playhead on HTTP range sources. */
+  prioritizePausedSeeks?: boolean;
   maxResidentFrames?: number;
   /** Aggregate typed-array payload retained by the UI/source handoff. */
   maxResidentBytes?: number;
@@ -106,6 +108,7 @@ export function installStreamingFrameCoordinator(
     initialLookahead = 10,
     playbackLookahead = 12,
     idleLookahead = 4,
+    prioritizePausedSeeks = false,
     maxResidentFrames = DEFAULT_STREAMING_RESIDENT_FRAMES,
     maxResidentBytes = DEFAULT_STREAMING_RESIDENT_BYTES,
   } = options;
@@ -129,6 +132,7 @@ export function installStreamingFrameCoordinator(
   let windowGeneration = 0;
   let windowTarget = useStore.getState().frame;
   let windowDirection = 1;
+  let deferredLookahead: (() => void) | undefined;
   let disposed = false;
 
   const clearFrameRetry = (frameIndex: number) => {
@@ -200,6 +204,8 @@ export function installStreamingFrameCoordinator(
     signal: AbortSignal,
   ) => {
     if (disposed || signal.aborted) return;
+    // Retries and late completions of aborted requests can also re-enter here.
+    if (deferredLookahead && frameIndex !== windowTarget) return;
     const scheduledRetry = retryTimers.get(frameIndex);
     if (scheduledRetry?.generation === generation) return;
     if (scheduledRetry) clearFrameRetry(frameIndex);
@@ -233,6 +239,11 @@ export function installStreamingFrameCoordinator(
         touchResident(frameIndex);
         evictToBudget(file);
         useStore.setState({ file: { ...file } });
+        if (frameIndex === windowTarget && generation === windowGeneration && deferredLookahead) {
+          const prefetch = deferredLookahead;
+          deferredLookahead = undefined;
+          prefetch();
+        }
       } else if (file.trajectory.frames[frameIndex] !== frame) {
         source.releaseFrame?.(frameIndex);
       }
@@ -360,12 +371,21 @@ export function installStreamingFrameCoordinator(
     }
     const generation = windowGeneration;
     const signal = windowController.signal;
+    const prefetch = () => {
+      for (let i = 1; i <= safeLookahead; i += 1) {
+        const next = frameIndex + step * i;
+        if (next < 0 || next >= totalFrames) break;
+        void fetchAndSplice(next, generation, signal);
+      }
+    };
+    // A paused seek needs one frame to draw. Keep the same reserved window,
+    // but don't make that range compete with its speculative neighbours.
+    const { frame, playing } = useStore.getState();
+    const waitForTarget = prioritizePausedSeeks && !playing
+      && frame === frameIndex && !file.trajectory.frames[frameIndex];
+    deferredLookahead = waitForTarget ? prefetch : undefined;
     void fetchAndSplice(frameIndex, generation, signal);
-    for (let i = 1; i <= safeLookahead; i += 1) {
-      const next = frameIndex + step * i;
-      if (next < 0 || next >= totalFrames) break;
-      void fetchAndSplice(next, generation, signal);
-    }
+    if (!waitForTarget) prefetch();
   };
 
   let previousFrame = useStore.getState().frame;
