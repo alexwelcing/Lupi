@@ -2,7 +2,7 @@
  * ThermoMinimap — Temperature-colored timeline minimap
  *
  * Shows a color-coded overview of thermo data across frames.
- * Click to jump, drag handles for range selection.
+ * Both sliders address discrete source frames. Playback interpolates between them.
  */
 
 import { useRef, useEffect, useMemo, useCallback } from 'react';
@@ -101,7 +101,7 @@ export function ThermoMinimap({
           type="range"
           min={0}
           max={Math.max(totalFrames - 1, 0)}
-          step={0.01}
+          step={1}
           value={currentFrame}
           onChange={(e) => onFrameChange(+e.target.value)}
           style={{ 
@@ -203,7 +203,7 @@ export function ThermoMinimap({
         type="range"
         min={0}
         max={Math.max(totalFrames - 1, 0)}
-        step={0.01}
+        step={1}
         value={currentFrame}
         onChange={(e) => onFrameChange(+e.target.value)}
         style={{

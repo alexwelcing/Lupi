@@ -39,6 +39,28 @@ describe('PlaybackScrubber', () => {
     expect(onFrameChange).toHaveBeenCalledWith(5);
   });
 
+  it.each([false, true])('steps to an addressable source frame with thermo=%s', (withThermo) => {
+    const onFrameChange = vi.fn();
+    const thermo = withThermo ? {
+      numRuns: 1,
+      runs: [{ columns: ['Temp'], nrows: 3, getColumn: () => new Float64Array([271, 272, 273]) }],
+    } : null;
+    render(
+      <PlaybackScrubber
+        hasScience={false}
+        thermo={thermo}
+        totalFrames={3}
+        currentFrame={0}
+        onFrameChange={onFrameChange}
+      />,
+    );
+
+    const slider = screen.getByRole('slider', { name: 'Frame scrubber' }) as HTMLInputElement;
+    slider.stepUp();
+    fireEvent.input(slider);
+    expect(onFrameChange).toHaveBeenCalledWith(1);
+  });
+
   it('keeps ThermoMinimap for ordinary loads', () => {
     render(
       <PlaybackScrubber
