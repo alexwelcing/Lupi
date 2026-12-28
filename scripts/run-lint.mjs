@@ -108,14 +108,13 @@ if (missing.length > 0 || unexpected.length > 0) {
 }
 console.log(`[lint] Turbo summary covers all ${expectedWorkspaces.length} app/package workspaces.`);
 
-const nonWorkspaceLanes = [
-  ['tools', 'tools/**/*.{js,mjs,cjs,ts,tsx}'],
-  ['scripts', 'scripts/**/*.{js,mjs,cjs,ts,tsx}'],
-  ['Playwright and root test config', 'tests/**/*.{js,mjs,cjs,ts,tsx}', 'playwright.config.mjs'],
-  ['Cloud Functions', 'functions/src/**/*.{js,mjs,cjs,ts,tsx}'],
-];
-
-for (const [label, ...patterns] of nonWorkspaceLanes) {
-  console.log(`[lint] non-workspace lane: ${label}`);
-  runPnpm(['exec', 'eslint', '--no-warn-ignored', ...patterns]);
-}
+// Share ESLint startup and config loading across the paths outside Turbo.
+console.log('[lint] Checking tools, scripts, root tests, Playwright config and Cloud Functions.');
+runPnpm([
+  'exec', 'eslint', '--no-warn-ignored',
+  'tools/**/*.{js,mjs,cjs,ts,tsx}',
+  'scripts/**/*.{js,mjs,cjs,ts,tsx}',
+  'tests/**/*.{js,mjs,cjs,ts,tsx}',
+  'playwright.config.mjs',
+  'functions/src/**/*.{js,mjs,cjs,ts,tsx}',
+]);
