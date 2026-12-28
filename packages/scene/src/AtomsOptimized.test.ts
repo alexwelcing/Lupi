@@ -233,6 +233,29 @@ describe('AtomsOptimized material resource policy', () => {
     expect(lookup.dense![5 - lookup.base]).toBe(-1);
   });
 
+  it('keeps a small molecule compact and marks moved positions for upload', async () => {
+    const frame = makeFrame();
+    const render = (current: Frame) => React.createElement(AtomsOptimized, { frame: current });
+    const renderer = await ReactThreeTestRenderer.create(render(frame));
+    try {
+      const mesh = renderer.scene.findByType('Mesh').instance as AtomMesh;
+      const position = mesh.geometry.attributes[ATOM_ATTR.position] as THREE.InstancedBufferAttribute;
+      const data = mesh.geometry.attributes[ATOM_ATTR.data] as THREE.InstancedBufferAttribute;
+      expect(position.array.byteLength + data.array.byteLength).toBeLessThanOrEqual(16 * 1024);
+      expect(position.usage).not.toBe(THREE.DynamicDrawUsage);
+      expect(data.usage).not.toBe(THREE.DynamicDrawUsage);
+
+      const version = position.version;
+      const moved = { ...frame, positions: new Float32Array([2, 1, 1, 3, 2, 2]) };
+      await renderer.update(render(moved));
+      expect(position.version).toBeGreaterThan(version);
+      expect(position.updateRanges).toEqual([{ start: 0, count: 6 }]);
+      expect(position.array.slice(0, 6)).toEqual(moved.positions);
+    } finally {
+      await renderer.unmount();
+    }
+  });
+
   it('keeps stable material resources alive across capacity growth and disposes them on unmount', async () => {
     const frame = makeFrame();
     const hiddenAtomTypes = new Set([1]);

@@ -894,7 +894,7 @@ export function Bonds({
   // Grow on demand (with headroom), shrink when sustainably under-utilized.
   // The instanced geometry is capacity-keyed so its per-bond attributes are
   // reallocated whenever the ratchet moves.
-  const MIN_BOND_CAPACITY = 20000;
+  const MIN_BOND_CAPACITY = 1024;
   const SHRINK_THRESHOLD = 0.5;
   const SHRINK_IDLE_RENDERS = 60;
   const SHRINK_MIN_GAIN = 0.7;
@@ -925,11 +925,11 @@ export function Bonds({
 
   // ─── Geometry: one box per bond, ray-cast cylinder in the fragment ────
   const geometry = useMemo(() => {
+    // As with atoms, use versioned range updates. DynamicDrawUsage would
+    // re-upload the full bond buffers even on camera-only draws.
     const geo = createBondBoxGeometry();
     const startAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    startAttr.setUsage(THREE.DynamicDrawUsage);
     const endAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    endAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute(BOND_ATTR.start, startAttr);
     geo.setAttribute(BOND_ATTR.end, endAttr);
     // Static frames alias the interpolation targets (the static program never
@@ -938,18 +938,14 @@ export function Bonds({
     geo.setAttribute(BOND_ATTR.startTarget, startAttr);
     geo.setAttribute(BOND_ATTR.endTarget, endAttr);
     const radiusAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
-    radiusAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute(BOND_ATTR.radius, radiusAttr);
     // Display-sRGB endpoint colours, one normalized Uint8×4 word each (D4).
     const colorStart = new THREE.InstancedBufferAttribute(new Uint8Array(capacity * BOND_COLOR_STRIDE), BOND_COLOR_STRIDE, true);
-    colorStart.setUsage(THREE.DynamicDrawUsage);
     const colorEnd = new THREE.InstancedBufferAttribute(new Uint8Array(capacity * BOND_COLOR_STRIDE), BOND_COLOR_STRIDE, true);
-    colorEnd.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute(BOND_ATTR.colorStart, colorStart);
     geo.setAttribute(BOND_ATTR.colorEnd, colorEnd);
     // The morph arrival's per-end atom indices (tsl/displayMotion.ts).
     const pairAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
-    pairAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute(BOND_ATTR.pair, pairAttr);
     geo.instanceCount = 0;
     // Bonds live inside the atom cloud; the atom mesh already frustum-culls
@@ -965,12 +961,10 @@ export function Bonds({
     let endTarget = geo.attributes[BOND_ATTR.endTarget] as THREE.InstancedBufferAttribute;
     if (startTarget === startAttr) {
       startTarget = new THREE.InstancedBufferAttribute(new Float32Array(startAttr.array.length), 3);
-      startTarget.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute(BOND_ATTR.startTarget, startTarget);
     }
     if (endTarget === endAttr) {
       endTarget = new THREE.InstancedBufferAttribute(new Float32Array(endAttr.array.length), 3);
-      endTarget.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute(BOND_ATTR.endTarget, endTarget);
     }
     return { startTarget, endTarget };

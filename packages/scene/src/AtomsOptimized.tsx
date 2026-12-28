@@ -515,7 +515,9 @@ export function buildColormapTexture(
 
 // ─── Component ───────────────────────────────────────────────────────
 
-const MIN_CAPACITY = 50000;
+// Keep the initial allocation small for gallery molecules. Larger frames
+// still reserve headroom and grow geometrically.
+const MIN_CAPACITY = 1024;
 /** Longest wait for idle time before the picking spatial hash is built anyway. */
 const SPATIAL_HASH_IDLE_TIMEOUT_MS = 750;
 /** Capacity headroom shrinks for very large scenes: 20% of 10M atoms is a
@@ -721,9 +723,10 @@ export function AtomsOptimized({
     geo.setAttribute('position', new THREE.BufferAttribute(quadPos, 3));
     geo.setIndex(new THREE.BufferAttribute(quadIdx, 1));
 
-    // Per-instance attributes
+    // Keep the default usage. Three's WebGPURenderer (including WebGL2)
+    // uploads DynamicDrawUsage attributes on every draw. Each write below
+    // already marks the changed range and increments the attribute version.
     const posAttr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    posAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute(ATOM_ATTR.position, posAttr);
 
     // Target positions (next frame, PBC-unwrapped). The vertex stage lerps
@@ -737,7 +740,6 @@ export function AtomsOptimized({
     const atomData = new Uint8Array(capacity * ATOM_DATA_STRIDE);
     for (let i = ATOM_DATA_OCCLUSION; i < atomData.length; i += ATOM_DATA_STRIDE) atomData[i] = 255;
     const dataAttr = new THREE.InstancedBufferAttribute(atomData, ATOM_DATA_STRIDE, true);
-    dataAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute(ATOM_ATTR.data, dataAttr);
 
     geo.instanceCount = 0;
@@ -757,7 +759,6 @@ export function AtomsOptimized({
     const existing = geo.attributes[ATOM_ATTR.target] as THREE.InstancedBufferAttribute;
     if (existing !== posAttr) return existing;
     const tgtAttr = new THREE.InstancedBufferAttribute(new Float32Array(posAttr.array.length), 3);
-    tgtAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute(ATOM_ATTR.target, tgtAttr);
     return tgtAttr;
   }, []);
