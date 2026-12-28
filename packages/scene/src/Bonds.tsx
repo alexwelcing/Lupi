@@ -408,7 +408,7 @@ export function Bonds({
   // GPU bond pipeline. Initializes lazily; falls back via `unsupported`.
   // Destructure so dep arrays aren't churned by the hook returning a fresh
   // object each render — `compute` is useCallback'd and stable.
-  const { ready: gpuReady, unsupported: gpuUnsupported, compute: gpuCompute } = useBondGpuPipeline(wantGpu);
+  const { ready: gpuReady, unsupported: gpuUnsupported, compute: gpuCompute } = useBondGpuPipeline(wantGpu, frame.natoms);
   // Effective GPU mode: requested AND not known-unsupported. When GPU init
   // fails, this drops to false and the worker takes over without a hiccup.
   // EXCEPT when forceGpu is true and gpu is unsupported — in that case we

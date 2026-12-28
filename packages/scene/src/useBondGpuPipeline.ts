@@ -6,6 +6,10 @@ import type { BondReadback } from '@atlas/renderer';
 
 const MIN_GRID_DIM = 32;
 const MAX_GRID_DIM = 80;
+// Each atom occupies at most one grid cell and the shader emits only a < b.
+// Even a complete graph fits this budget, with the same 32³ grid as usual.
+const SMALL_MAX_ATOMS = 256;
+const SMALL_MAX_BONDS = SMALL_MAX_ATOMS * (SMALL_MAX_ATOMS - 1) / 2;
 const INITIAL_MAX_ATOMS = 100_000;
 const INITIAL_MAX_BONDS = INITIAL_MAX_ATOMS * 12;
 
@@ -208,8 +212,14 @@ async function growPipeline(
     return false;
   }
 
-  const newMaxAtoms = Math.max(Math.ceil(newAtomCount * 1.5), oldMaxAtoms * 2);
-  const newMaxBonds = newMaxAtoms * bondsPerAtomFactor(newAtomCount);
+  // A direct compute call can outgrow the hook's size hint before a
+  // rerender. Restore the standard budget before applying the growth rule.
+  const newMaxAtoms = newAtomCount <= INITIAL_MAX_ATOMS
+    ? INITIAL_MAX_ATOMS
+    : Math.max(Math.ceil(newAtomCount * 1.5), Math.max(oldMaxAtoms, INITIAL_MAX_ATOMS) * 2);
+  const newMaxBonds = newAtomCount <= INITIAL_MAX_ATOMS
+    ? INITIAL_MAX_BONDS
+    : newMaxAtoms * bondsPerAtomFactor(newAtomCount);
   let replacement: BondPipeline;
   try {
     replacement = new BondPipeline(pipelineOptions(device, newMaxAtoms, newMaxBonds));
@@ -238,7 +248,11 @@ async function growPipeline(
   return true;
 }
 
-export function useBondGpuPipeline(enabled: boolean): UseBondGpuPipelineResult {
+export function useBondGpuPipeline(enabled: boolean, atomCount = INITIAL_MAX_ATOMS): UseBondGpuPipelineResult {
+  // Promote once per enabled lifetime. Crossing back below the threshold
+  // during playback must not repeatedly tear down and reacquire the device.
+  const [promoted, setPromoted] = useState(false);
+  const compact = enabled && !promoted && atomCount <= SMALL_MAX_ATOMS;
   const [ready, setReady] = useState(false);
   // A page known to have no WebGPU adapter reports unsupported from the
   // first render, so the caller's CPU path dispatches without a GPU attempt.
@@ -267,12 +281,14 @@ export function useBondGpuPipeline(enabled: boolean): UseBondGpuPipelineResult {
   useEffect(() => {
     const state = stateRef.current;
     if (!enabled) {
+      setPromoted(false);
       invalidateAndDestroy(state);
       setReady(false);
       setUnsupported(false);
       return;
     }
 
+    if (!compact) setPromoted(true);
     state.enabled = true;
     state.initFailed = false;
     state.generation += 1;
@@ -286,14 +302,20 @@ export function useBondGpuPipeline(enabled: boolean): UseBondGpuPipelineResult {
     }
     setUnsupported(false);
 
-    void ensureInitialized(state, generation, INITIAL_MAX_ATOMS, INITIAL_MAX_BONDS).then((ok) => {
+    // A promotion starts a fresh generation just like re-enabling. Late
+    // compact readbacks cannot overwrite the larger structure's result.
+    void ensureInitialized(
+      state, generation,
+      compact ? SMALL_MAX_ATOMS : INITIAL_MAX_ATOMS,
+      compact ? SMALL_MAX_BONDS : INITIAL_MAX_BONDS,
+    ).then((ok) => {
       if (!ownsGeneration(state, generation)) return;
       setReady(ok);
       setUnsupported(!ok);
     });
 
     return () => invalidateAndDestroy(state, generation);
-  }, [enabled]);
+  }, [enabled, compact]);
 
   const compute = useCallback(async (input: BondGpuComputeInput): Promise<BondReadback | null> => {
     const state = stateRef.current;

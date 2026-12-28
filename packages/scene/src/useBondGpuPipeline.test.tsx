@@ -94,6 +94,72 @@ describe('useBondGpuPipeline ownership', () => {
     hook.unmount();
   });
 
+  it('fits all pairs through 256 atoms, promotes once and preserves large-scene growth', async () => {
+    const pending = deferred<ReturnType<typeof readback>>();
+    const small = pipeline(pending.promise);
+    const full = pipeline();
+    renderer.initWebGPU.mockImplementation(async () => ({ device: device(), format: 'bgra8unorm' }));
+    renderer.construct.mockReturnValueOnce(small).mockReturnValueOnce(full).mockReturnValueOnce(pipeline());
+    const hook = renderHook((count) => useBondGpuPipeline(true, count), { initialProps: 24 });
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    const grid = { gridDimX: 32, gridDimY: 32, gridDimZ: 32, maxAtomsPerCell: 64, stagingPoolDepth: 3 };
+    expect(renderer.construct.mock.calls[0][0]).toMatchObject({ ...grid, maxAtoms: 256, maxBonds: 32_640 });
+
+    hook.rerender(256);
+    const old = hook.result.current.compute(input(256));
+    await waitFor(() => expect(small.readBondsAsync).toHaveBeenCalledOnce());
+    expect(small.updateConfig.mock.calls[0].slice(0, 2)).toEqual([256, 32_640]);
+
+    hook.rerender(257);
+    hook.rerender(256);
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    expect(renderer.construct).toHaveBeenCalledTimes(2);
+    expect(renderer.construct.mock.calls[1][0]).toMatchObject({ ...grid, maxAtoms: 100_000, maxBonds: 1_200_000 });
+    expect(small.destroy).toHaveBeenCalledOnce();
+    await expect(hook.result.current.compute(input(256))).resolves.toEqual(readback());
+    pending.resolve(readback(2));
+    await expect(old).resolves.toBeNull();
+
+    hook.rerender(100_001);
+    await expect(hook.result.current.compute(input(100_001))).resolves.toEqual(readback());
+    expect(renderer.construct.mock.calls[2][0]).toMatchObject({ maxAtoms: 200_000, maxBonds: 1_200_000 });
+    expect(full.destroy).toHaveBeenCalledOnce();
+    hook.unmount();
+  });
+
+  it.each([[257, 100_000], [100_000, 100_000], [100_001, 200_000]])(
+    'uses the original budget for a direct %i-atom dispatch beyond the size hint',
+    async (natoms, maxAtoms) => {
+      renderer.initWebGPU.mockResolvedValue({ device: device(), format: 'bgra8unorm' });
+      renderer.construct.mockImplementation(() => pipeline());
+      const hook = renderHook(() => useBondGpuPipeline(true, 24));
+      await waitFor(() => expect(hook.result.current.ready).toBe(true));
+      await expect(hook.result.current.compute(input(natoms))).resolves.toEqual(readback());
+      expect(renderer.construct.mock.calls[1][0]).toMatchObject({ maxAtoms, maxBonds: 1_200_000 });
+      hook.unmount();
+    },
+  );
+
+  it('retires a pending small initialization and reports failed promotion for CPU fallback', async () => {
+    const pending = deferred<{ device: GPUDevice; format: GPUTextureFormat }>();
+    const late = device();
+    const failed = device();
+    renderer.initWebGPU.mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ device: failed, format: 'bgra8unorm' });
+    renderer.construct.mockImplementationOnce(() => { throw new Error('allocation failed'); });
+    const hook = renderHook((count) => useBondGpuPipeline(true, count), { initialProps: 256 });
+    const old = hook.result.current.compute(input(256));
+    hook.rerender(257);
+    await waitFor(() => expect(hook.result.current.unsupported).toBe(true));
+    pending.resolve({ device: late, format: 'bgra8unorm' });
+    await expect(old).resolves.toBeNull();
+    expect(late.destroy).toHaveBeenCalledOnce();
+    expect(failed.destroy).toHaveBeenCalledOnce();
+    expect(renderer.construct).toHaveBeenCalledOnce();
+    expect(hook.result.current.ready).toBe(false);
+    hook.unmount();
+  });
+
   it('destroys the installed pipeline and device exactly once on unmount', async () => {
     const { unmount, gpuDevice, gpuPipeline } = await initialize();
     unmount();
