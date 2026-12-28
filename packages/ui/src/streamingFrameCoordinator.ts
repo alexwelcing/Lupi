@@ -237,8 +237,19 @@ export function installStreamingFrameCoordinator(
         clearFrameRetry(frameIndex);
         file.trajectory.frames[frameIndex] = frame;
         touchResident(frameIndex);
-        evictToBudget(file);
-        useStore.setState({ file: { ...file } });
+        const evicted = evictToBudget(file);
+        const state = useStore.getState();
+        // The sparse array is live. Publishing a new file for each neighbour
+        // also commits the entire scene, even on a stationary, paused frame.
+        // Retain full notification for changes that can affect what is drawn
+        // or read, including frame-zero metadata and captured measurements.
+        if (!evicted && !state.playing && frameIndex !== 0 && frameIndex !== state.frame
+          && file.trajectory.frames[state.frame] && file.trajectory.frames[0]
+          && !state.measurement && !state.vectorField && !state.exportRequest.type) {
+          useStore.setState({ prefetchRevision: state.prefetchRevision + 1 });
+        } else {
+          useStore.setState({ file: { ...file } });
+        }
         if (frameIndex === windowTarget && generation === windowGeneration && deferredLookahead) {
           const prefetch = deferredLookahead;
           deferredLookahead = undefined;

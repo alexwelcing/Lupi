@@ -408,6 +408,8 @@ export interface AppState {
    *  path). Distinct from `error`: the scene still renders. Audit findings:
    *  no-offline-fallback-webgpu-init. Null when there's nothing to surface. */
   rendererWarning: string | null;
+  /** New off-screen frames in the existing sparse array, for the buffer readout. */
+  prefetchRevision: number;
   streamingTelemetry: {
     bytesTransferred: number;
     cacheHits: number;
@@ -961,6 +963,7 @@ const DEFAULTS = {
   activeCardId: null,
   error: null,
   rendererWarning: null,
+  prefetchRevision: 0,
   streamingTelemetry: null,
   frame: 0,
   colorScheme: 'element' as ColorSchemeId,
