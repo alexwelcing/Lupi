@@ -39,7 +39,7 @@ vi.mock('./bondWorker.ts?worker', () => ({
   },
 }));
 
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { MeshBasicNodeMaterial } from 'three/webgpu';
 import { Bonds } from './Bonds';
 import { BOND_ATTR, BOND_COLOR_STRIDE } from './tsl/bondImpostorMaterial';
@@ -196,9 +196,20 @@ describe('bond inference backend fallback', () => {
       expect(Array.from(drawn.radii ?? [])).toEqual([Math.fround(0.12)]);
       expect(drawn.fadeEnd).toBe(200);
 
+      const mesh = renderer.scene.findByType('Mesh').instance as THREE.Mesh<THREE.InstancedBufferGeometry>;
+      const end = mesh.geometry.attributes[BOND_ATTR.end] as THREE.InstancedBufferAttribute;
+      expect(end.count).toBeLessThanOrEqual(1024);
+      for (const name of Object.values(BOND_ATTR)) {
+        const attribute = mesh.geometry.attributes[name] as THREE.InstancedBufferAttribute;
+        expect(attribute.usage).not.toBe(THREE.DynamicDrawUsage);
+      }
+      const version = end.version;
+
       // The same pair on a frame where the atoms moved apart: drawn collapsed.
       const apart: Frame = { ...frame, positions: new Float32Array([0, 0, 0, 3.5, 0, 0]) };
       await renderer.update(render(apart));
+      expect(end.version).toBeGreaterThan(version);
+      expect(end.updateRanges).toEqual([{ start: 0, count: 3 }]);
       await vi.waitFor(() => {
         const last = reports.at(-1) as { radii: Float32Array | null } | null;
         expect(last && Array.from(last.radii ?? [])).toEqual([0]);
