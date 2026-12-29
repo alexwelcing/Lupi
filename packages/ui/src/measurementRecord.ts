@@ -1,5 +1,6 @@
 import { computeRenderArtifactDigestV1, normalizeDistanceSemantics } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
+import { FCC_PROVENANCE, isFccControl } from './gallery/fccAlloy';
 import { EXAMPLES, resolveExampleUrl } from './gallery/catalog';
 import {
   captureMeasurement,
@@ -23,7 +24,7 @@ export interface MeasurementSource {
 export function measurementSource(file: LoadedFile | null, activeCardId: string | null): MeasurementSource | null {
   const entry = EXAMPLES.find(item => item.id === activeCardId);
   if (!entry?.available || entry.route || entry.sourceUrl || entry.frames !== '1' || entry.isTrajectory
-    || !entry.file.startsWith('gallery/curated/') || !entry.file.endsWith('.xyz')
+    || (!entry.file.startsWith('gallery/curated/') && !isFccControl(entry.id, entry.file)) || !entry.file.endsWith('.xyz')
     || !file || file.sourceUrl !== resolveExampleUrl(entry)
     || file.trajectory.totalFrames !== 1 || file.trajectory.frames.length !== 1) return null;
   const frame = file.trajectory.frames[0];
@@ -59,12 +60,14 @@ export async function createMeasurementRecord(
   url.searchParams.set('measure', await measurementToken(source, rows, frameDigest));
   const kind = result.kind === 'angle' ? 'Angle A–B–C (vertex B)' : 'Distance A–B';
   const sourceUrl = new URL(source.path, url.origin).href;
+  const provenanceUrl = isFccControl(source.id, source.path) ? new URL(FCC_PROVENANCE, url.origin).href : undefined;
   const displayValue = measurementValueLabel(result);
   const text = [
     `Lupi · ${source.title} · ${kind} = ${displayValue}`,
     `Gallery XYZ · ${source.method ?? 'Lupi gallery'} · ${sourceUrl}`,
     `Frame 1 · rows start at 1 · decoded timestep ${source.frame.timestep} (defaults to frame index)`,
     result.coordinateProvenance,
+    ...(provenanceUrl ? [`Control provenance · ${provenanceUrl}`] : []),
     'Decoded Float32 coordinates, shown for reproducibility. Extra digits do not indicate precision.',
     ...result.atoms.map((atom, i) => `${'ABC'[i]} · ${atom.label} · (x, y, z) = (${atom.position.join(', ')})`),
     'Direct Cartesian geometry. No minimum image, unwrapping or bond assignment.',
@@ -76,7 +79,7 @@ export async function createMeasurementRecord(
   const distance = normalizeDistanceSemantics(source.frame.distanceSemantics);
   const json = JSON.stringify({
     schema: 'lupi.measurement-record.v1',
-    source: { galleryId: source.id, title: source.title, url: sourceUrl, method: source.method ?? null },
+    source: { galleryId: source.id, title: source.title, url: sourceUrl, provenanceUrl, method: source.method ?? null },
     frame: {
       number: 1,
       decodedTimestep: source.frame.timestep,

@@ -31,3 +31,18 @@ it('keeps a late preview for one sample out of the next sample’s download and 
   expect(open.getAttribute('href')).toBe('/?load=' + download.getAttribute('href'));
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('pairs each alloy control with its own public geometry, without prefetching either file', () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  render(<ResearchSamples />);
+  fireEvent.click(screen.getByRole('button', { name: 'Co–Ni alloy' }));
+  for (const [name, id] of [['Random', 'fcc_alloy_01_random'], ['Layered', 'fcc_alloy_01_layered']]) {
+    const choose = screen.getByRole('button', { name });
+    fireEvent.click(choose);
+    expect(choose.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('link', { name: 'Open in viewer' }).getAttribute('href')).toBe('/?sim=' + id);
+    expect(screen.getByRole('link', { name: 'Download XYZ' }).getAttribute('href')).toBe('/gallery/research/fcc-alloy-01/' + id + '.xyz');
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});

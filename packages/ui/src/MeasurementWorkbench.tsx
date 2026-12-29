@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { hasUsableSourceIds, type Frame } from '@atlas/core';
 import { useStore } from './store';
 import { createMeasurementRecord, measurementSource, type MeasurementRecord, type MeasurementSource } from './measurementRecord';
+import { isFccControl } from './gallery/fccAlloy';
 import { playStore } from './play/playStore';
 import { captureMeasurement, findMeasurementAtoms, measurementValueLabel, resolveMeasurementAtomIndices, resolveMolecularMeasurement, requiredMeasurementAtoms, type MeasurementKind, type MolecularMeasurement } from './measurements';
 
@@ -86,7 +87,7 @@ export function MeasurementWorkbench({ frame, frameIndex }: { frame: Frame | und
     {linkError && <p role="alert" style={{ ...hint, color: '#ffe49a' }}>Couldn’t verify this measurement. The link or source geometry may have changed. Choose the atoms again.</p>}
     <strong>Measure atoms</strong><p style={hint}>Tap two atoms for a distance. Rotate to see more, or choose an exact atom.</p>
     <div style={row}><button style={button} onClick={() => start('distance')} disabled={!frame}>Distance A–B</button><button style={button} onClick={() => start('angle')} disabled={!frame}>Angle A–B–C</button></div>
-    {shareable && ['diamond_crystal', 'graphene_ribbon'].includes(shareable.id) && (
+    {shareable && (['diamond_crystal', 'graphene_ribbon'].includes(shareable.id) || isFccControl(shareable.id, shareable.path)) && (
       <div style={{ ...row, flexWrap: 'wrap', marginTop: 8 }}>
         <button style={button} onClick={() => start('distance', [0, 1])}>Try rows 1–2</button>
         <button style={button} onClick={() => start('angle', [0, 1, 2])}>Try rows 1–2–3</button>
