@@ -209,6 +209,15 @@ describe('detectExportBonds', () => {
     }
   });
 
+  it.each([10, 50])('flags an inner inference limit below the export cap with chunk size %i', async (chunkAtoms) => {
+    const result = await detectExportBonds(makeRandomFrame(32, 0.1), {
+      chunkAtoms, covalentRadii: COVALENT_RADII, tolerance: 0.45, cap: 5000,
+    });
+    expect(result.count).toBeLessThan(5000);
+    expect(result.capped).toBe(true);
+    expect(() => assertCompleteExportBondLayer(result)).toThrow(/inference budget/);
+  });
+
   it('truncates at the cap, flags it, and warns', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const frame = makeRandomFrame(2_000, 24);

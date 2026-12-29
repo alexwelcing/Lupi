@@ -423,7 +423,7 @@ export function assertCompleteExportBondLayer(
 ): void {
   if (!result.capped) return;
   throw new ModelExportLayerIncompleteError(
-    `The requested bonds layer exceeds the complete-export limit of ${limit.toLocaleString()} bonds.`,
+    `The requested bonds layer reached its inference budget or the complete-export limit of ${limit.toLocaleString()} bonds.`,
     {
       layer: 'bonds',
       topology: result.topology,
@@ -551,11 +551,8 @@ export async function detectExportBonds(
 
   const finish = (pairs: Int32Array, count: number, capped: boolean): ExportBondResult => {
     if (capped) {
-      console.warn(
-        `[3D Export] Bond count hit the export cap (${cap.toLocaleString()}); ` +
-        'remaining bonds were dropped.',
-      );
-      opts.onProgress?.(`bonds (capped at ${cap.toLocaleString()})`, cap, cap);
+      console.warn('[3D Export] Bond inference or export reached its pair budget. The layer is incomplete.');
+      opts.onProgress?.('bonds (capped)', count, cap);
     } else {
       opts.onProgress?.('bonds', natoms, natoms);
     }
@@ -567,13 +564,13 @@ export async function detectExportBonds(
   if (natoms <= chunkAtoms) {
     const out = detectBondsCpu({ positions, types, natoms, maxBondLength, covalentRadii, tolerance });
     if (!opts.atomVisibility) {
-      const capped = out.count > cap;
+      const capped = !!out.truncated || out.count > cap;
       const count = Math.min(out.count, cap);
       return finish(out.bondPairs.subarray(0, count * 2).slice(), count, capped);
     }
     const kept = new Int32Array(Math.min(out.count, cap) * 2);
     let count = 0;
-    let capped = false;
+    let capped = !!out.truncated;
     for (let pairIndex = 0; pairIndex < out.count; pairIndex += 1) {
       const atomA = out.bondPairs[pairIndex * 2];
       const atomB = out.bondPairs[pairIndex * 2 + 1];
@@ -629,6 +626,7 @@ export async function detectExportBonds(
       tolerance,
     });
 
+    if (out.truncated) capped = true;
     // Local indices follow the x-sorted subset order, and detectBondsCpu
     // emits canonical a < b, so `a` is always the lower-x endpoint —
     // ownership is simply "a inside the core".

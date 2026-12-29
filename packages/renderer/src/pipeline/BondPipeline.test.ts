@@ -50,6 +50,7 @@ beforeAll(() => {
     MAP_READ: 64,
   });
   vi.stubGlobal('GPUShaderStage', { COMPUTE: 1 });
+  vi.stubGlobal('GPUMapMode', { READ: 1 });
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -93,5 +94,47 @@ describe('BondPipeline transactional construction', () => {
 
     for (const buffer of failedBuffers) expect(buffer.destroy).toHaveBeenCalledTimes(1);
     for (const buffer of successfulBuffers) expect(buffer.destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('bond readback capacity', () => {
+  it('discards flagged prefixes, coalesces busy frames and cancels queued reads at teardown', async () => {
+    const { BondPipeline } = await import('./BondPipeline');
+    const control = makeDevice();
+    Object.assign(control.device, {
+      queue: { submit: vi.fn() },
+      createCommandEncoder: () => ({ copyBufferToBuffer: vi.fn(), finish: vi.fn() }),
+    });
+    const pipeline = new BondPipeline({ device: control.device, maxAtoms: 10, maxBonds: 20, stagingPoolDepth: 1 });
+    const calls = vi.mocked(control.device.createBuffer).mock.calls;
+    const buffer = (name: string) => control.buffers[calls.findIndex(([d]) => d.label === name)];
+    const indirect = buffer('Staging Indirect [0]');
+    const first = Promise.withResolvers<void>();
+    const mapPairs = vi.fn();
+    const flags = [1, 2, 0];
+    Object.assign(indirect, {
+      mapAsync: vi.fn().mockImplementationOnce(() => first.promise),
+      getMappedRange: () => new Uint32Array([0, 20, 0, 0, 0, flags.shift()!]).buffer,
+      unmap: vi.fn(),
+    });
+    Object.assign(buffer('Staging Bonds [0]'), {
+      mapAsync: mapPairs, getMappedRange: () => new ArrayBuffer(20 * 16), unmap: vi.fn(),
+    });
+    const original = pipeline.readBondsAsync();
+    const superseded = pipeline.readBondsAsync();
+    const newest = pipeline.readBondsAsync();
+    await expect(superseded).resolves.toBeNull();
+    first.resolve();
+    await expect(original).resolves.toMatchObject({ count: 0, overflow: { reason: 'grid', maxBonds: 20 } });
+    await expect(newest).resolves.toMatchObject({ count: 0, overflow: { reason: 'output', maxBonds: 20 } });
+    expect(mapPairs).not.toHaveBeenCalled();
+    await expect(pipeline.readBondsAsync()).resolves.toMatchObject({ count: 20 });
+    expect(mapPairs).toHaveBeenCalledOnce();
+    const finishing = pipeline.readBondsAsync();
+    const queued = pipeline.readBondsAsync();
+    pipeline.destroy();
+    await expect(queued).resolves.toBeNull();
+    await expect(finishing).resolves.toBeNull();
+    await expect(pipeline.readBondsAsync()).resolves.toBeNull();
   });
 });

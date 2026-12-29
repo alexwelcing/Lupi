@@ -22,12 +22,16 @@ export interface BondDetectInput {
   covalentRadii?: Float32Array;
   /** Default 0.45 Å — matches the worker's pre-extract default. */
   tolerance?: number;
+  /** When replacing a discarded GPU result, stay within its output budget. */
+  recoveryLimit?: number;
 }
 
 export interface BondDetectOutput {
   bondPairs: Int32Array;     // [a0, b0, a1, b1, ...]
   distances: Float32Array;   // [d0, d1, ...]
   count: number;
+  /** Set only after observing an additional eligible pair beyond the budget. */
+  truncated?: true;
 }
 
 class SpatialHash {
@@ -101,17 +105,23 @@ export function detectBondsCpu(input: BondDetectInput): BondDetectOutput {
     return { bondPairs: new Int32Array(0), distances: new Float32Array(0), count: 0 };
   }
 
+  if (input.recoveryLimit !== undefined && (!Number.isSafeInteger(input.recoveryLimit) || input.recoveryLimit < 1)) {
+    throw new RangeError('Invalid bond recovery limit');
+  }
   const hash = new SpatialHash(maxBondLength);
   hash.build(positions, natoms);
 
-  // Generous capacity. Refused pairs beyond this fall on the floor — same
-  // contract as the worker's pre-extract behavior.
-  const maxPairs = Math.min(natoms * 12, 50_000_000);
+  // Keep the existing CPU prefix. A retry can use the GPU's pair budget,
+  // bounded by the largest normal viewer worker (200k atoms × 12).
+  const maxPairs = input.recoveryLimit === undefined
+    ? Math.min(natoms * 12, 50_000_000)
+    : Math.min(input.recoveryLimit, 2_400_000, natoms * (natoms - 1) / 2);
+  let truncated = false;
   const pairBuf = new Int32Array(maxPairs * 2);
   const distBuf = new Float32Array(maxPairs);
   let count = 0;
 
-  for (let i = 0; i < natoms && count < maxPairs; i++) {
+  scan: for (let i = 0; i < natoms; i++) {
     const ix = positions[i * 3];
     const iy = positions[i * 3 + 1];
     const iz = positions[i * 3 + 2];
@@ -131,7 +141,11 @@ export function detectBondsCpu(input: BondDetectInput): BondDetectOutput {
         accepted = d2 <= maxBondLength * maxBondLength;
       }
 
-      if (accepted && count < maxPairs) {
+      if (accepted) {
+        if (count === maxPairs) {
+          truncated = true;
+          break scan;
+        }
         pairBuf[count * 2] = i;
         pairBuf[count * 2 + 1] = j;
         distBuf[count] = Math.sqrt(d2);
@@ -141,8 +155,9 @@ export function detectBondsCpu(input: BondDetectInput): BondDetectOutput {
   }
 
   return {
-    bondPairs: pairBuf.slice(0, count * 2),
-    distances: distBuf.slice(0, count),
+    ...(truncated ? { truncated: true as const } : {}),
+    bondPairs: count === maxPairs ? pairBuf : pairBuf.slice(0, count * 2),
+    distances: count === maxPairs ? distBuf : distBuf.slice(0, count),
     count,
   };
 }

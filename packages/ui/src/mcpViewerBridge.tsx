@@ -1974,6 +1974,7 @@ function readBondFields() {
   const bondTopology = effectiveBondTopology(frame);
   return {
     bondCount: bonds.bondCount,
+    ...(bonds.bondCoverage ? { bondCoverage: bonds.bondCoverage } : {}),
     bondSource: state.bondSource,
     bondTopology,
     showBondsEffective: state.showBonds && bondTopology !== 'unavailable' && bonds.bondCount > 0,

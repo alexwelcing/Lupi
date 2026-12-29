@@ -382,6 +382,20 @@ export function Bonds({
   // before a molecule, parameter or visibility change stay rejected.
   const cpuAcceptFromRef = useRef(1);
   const cpuAppliedRef = useRef(0);
+  const recoveryRef = useRef<{ requestId: number; reason: 'grid' | 'output'; limit: number } | null>(null);
+  const invalidateWorker = useCallback(() => {
+    cpuAcceptFromRef.current = cpuDispatchGenRef.current + 1;
+    pendingMsgRef.current = null;
+    recoveryRef.current = null;
+  }, []);
+  const enqueueWorker = useCallback((msg: Record<string, unknown> & { requestId: number }, transferList: ArrayBuffer[]) => {
+    if (workerBusyRef.current) {
+      pendingMsgRef.current = { msg, transferList, requestId: msg.requestId };
+    } else if (workerRef.current) {
+      workerBusyRef.current = true;
+      workerRef.current.postMessage(msg, transferList);
+    }
+  }, []);
 
   // Auto-force GPU for big systems regardless of the user's toggle: at
   // hundreds of thousands of atoms the CPU worker is unusable (60+ seconds
@@ -429,6 +443,7 @@ export function Bonds({
   const [detectedBondPairs, setBondPairs] = useState<Int32Array>(EMPTY_BOND_PAIRS);
   const [detectedBondDistances, setBondDistances] = useState<Float32Array>(EMPTY_BOND_DISTANCES);
   const [detectedBondSource, setDetectedBondSource] = useState<'cpu' | 'gpu' | 'none'>('none');
+  const [coverage, setCoverage] = useState<BondsUpdateDetail['coverage']>();
   // Molecular: the same filter as the atom card, MCP and exports.
   const drawnMolecular = useMemo(
     () => (molecular && perceivedBonds
@@ -461,16 +476,18 @@ export function Bonds({
       onBondsUpdateRef.current?.({ source: 'cpu', count: detail.kinds.covalent + detail.kinds.coordination, detail });
       return;
     }
-    const detail = bondSource === 'none' || recipe === null
+    const detail = (bondSource === 'none' && !coverage) || recipe === null
       ? undefined
       : bondsUpdateDetail(recipe, bondCount, tolerance);
+    if (detail && coverage && recipe !== 'source') detail.coverage = coverage;
     onBondsUpdateRef.current?.({ source: bondSource, count: bondCount, detail });
-  }, [bondCount, bondSource, drawnMolecular, perceivedBonds, recipe, tolerance]);
+  }, [bondCount, bondSource, coverage, drawnMolecular, perceivedBonds, recipe, tolerance]);
 
   const clearBondState = useCallback(() => {
     setBondPairs(prev => prev.length === 0 ? prev : EMPTY_BOND_PAIRS);
     setBondDistances(prev => prev.length === 0 ? prev : EMPTY_BOND_DISTANCES);
     setDetectedBondSource('none');
+    setCoverage(undefined);
   }, []);
 
   // (Geometry and material live below the capacity ratchet.)
@@ -484,6 +501,14 @@ export function Bonds({
     const worker = new BondWorkerCtor();
     workerRef.current = worker;
 
+    worker.onerror = () => {
+      const retry = recoveryRef.current;
+      if (retry && retry.requestId >= cpuAcceptFromRef.current) {
+        setCoverage({ status: 'unavailable', reason: retry.reason, limit: retry.limit });
+        recoveryRef.current = null;
+      }
+      workerBusyRef.current = false;
+    };
     worker.onmessage = (e: MessageEvent) => {
       const { requestId, bondPairs: pairs, distances } = e.data;
       const isFresh = typeof requestId === 'number'
@@ -501,6 +526,13 @@ export function Bonds({
               ? new Float32Array(distances)
               : EMPTY_BOND_DISTANCES
         );
+        const retry = recoveryRef.current;
+        if (retry?.requestId === requestId) {
+          setCoverage({ status: e.data.truncated ? 'partial' : 'recovered', reason: retry.reason, limit: retry.limit });
+          recoveryRef.current = null;
+        } else {
+          setCoverage(e.data.truncated ? { status: 'partial', reason: 'cpu-limit', limit: nextPairs.length / 2 } : undefined);
+        }
         setDetectedBondSource('cpu');
       }
 
@@ -514,6 +546,8 @@ export function Bonds({
     };
 
     return () => {
+      worker.onmessage = null;
+      worker.onerror = null;
       worker.terminate();
       workerRef.current = null;
       workerBusyRef.current = false;
@@ -548,12 +582,9 @@ export function Bonds({
   const lastDispatchMaxBondLengthRef = useRef<number>(NaN);
 
   useEffect(() => {
-    if (gpuActive) {
-      cpuDispatchGenRef.current += 1;
-      cpuAcceptFromRef.current = cpuDispatchGenRef.current + 1;
-      pendingMsgRef.current = null;
-      return; // GPU effect below owns dispatch in this mode.
-    }
+    // A GPU retry can still be in flight during a motion-cache hit.
+    if (gpuActive) return;
+    if (recoveryRef.current) invalidateWorker();
     if (molecular) {
       // Drawn from the synchronous molecular graph; nothing to detect. Forget
       // the last dispatch so a switch back to distance detects afresh.
@@ -615,6 +646,7 @@ export function Bonds({
         const dz = frame.positions[b + 2] - frame.positions[a + 2];
         distances[index] = Math.sqrt(dx * dx + dy * dy + dz * dz);
       }
+      setCoverage(undefined);
       setBondPairs(pairs);
       setBondDistances(distances);
       setDetectedBondSource('cpu');
@@ -720,7 +752,7 @@ export function Bonds({
 
       const transferList: ArrayBuffer[] = [posCopy.buffer, typesCopy.buffer];
       if (sourceBondCopy) transferList.push(sourceBondCopy.buffer);
-      const msg: Record<string, any> = {
+      const msg = {
         requestId,
         positions: posCopy,
         types: typesCopy,
@@ -742,12 +774,7 @@ export function Bonds({
       lastDispatchToleranceRef.current = tolerance;
       lastDispatchMaxBondLengthRef.current = maxBondLength;
 
-      if (workerBusyRef.current) {
-        pendingMsgRef.current = { msg, transferList, requestId };
-      } else {
-        workerBusyRef.current = true;
-        worker.postMessage(msg, transferList);
-      }
+      enqueueWorker(msg, transferList);
     }, delay);
 
     return () => {
@@ -756,7 +783,7 @@ export function Bonds({
         debounceRef.current = null;
       }
     };
-  }, [frame, maxBondLength, tolerance, gpuActive, molecular, visible, skipDetection, clearBondState, hasSourceTopology, inferenceAllowed, typeSemanticsKey, sourceKey]);
+  }, [frame, maxBondLength, tolerance, gpuActive, molecular, visible, skipDetection, clearBondState, hasSourceTopology, inferenceAllowed, typeSemanticsKey, sourceKey, enqueueWorker, invalidateWorker]);
 
   // ─── GPU dispatch ──────────────────────────────────────────────────
   // Runs only when gpuActive is true. Mirrors the worker effect's contract:
@@ -777,6 +804,7 @@ export function Bonds({
     // millions of bonds the user hid.
     if (!visible) {
       gpuDispatchGenRef.current += 1;
+      invalidateWorker();
       clearBondState();
       lastDispatchPositionsRef.current = null;
       lastDispatchBackendRef.current = null;
@@ -786,6 +814,7 @@ export function Bonds({
     }
     if (!frame || frame.natoms < 2) {
       gpuDispatchGenRef.current += 1;
+      invalidateWorker();
       clearBondState();
       lastDispatchPositionsRef.current = null;
       lastDispatchBackendRef.current = null;
@@ -800,9 +829,12 @@ export function Bonds({
       !atomTypesContentEqual(frame.types, lastDispatchTypesRef.current) ||
       typeSemanticsKey !== lastDispatchTypeSemanticsKeyRef.current
     );
-    const gpuMoleculeSwitch = frame.natoms !== prevNatomsRef.current || gpuTypeInterpretationChanged;
+    const gpuMoleculeSwitch = frame.natoms !== prevNatomsRef.current ||
+      gpuTypeInterpretationChanged || sourceKey !== prevSourceKeyRef.current;
+    prevSourceKeyRef.current = sourceKey;
     prevNatomsRef.current = frame.natoms;
     if (gpuMoleculeSwitch) {
+      clearBondState();
       lastDispatchPositionsRef.current = null;
       lastDispatchBackendRef.current = null;
       lastDispatchToleranceRef.current = NaN;
@@ -828,7 +860,8 @@ export function Bonds({
         return;
       }
     }
-    lastDispatchPositionsRef.current = new Float32Array(frame.positions);
+    const snapshot = new Float32Array(frame.positions);
+    lastDispatchPositionsRef.current = snapshot;
     lastDispatchTypesRef.current = new Int32Array(frame.types);
     lastDispatchTypeSemanticsKeyRef.current = typeSemanticsKey;
     lastDispatchBackendRef.current = 'gpu';
@@ -863,11 +896,12 @@ export function Bonds({
     // the most-recent dispatch.
     gpuDispatchGenRef.current += 1;
     const thisGeneration = gpuDispatchGenRef.current;
+    invalidateWorker();
 
     lastDispatchedFrameRef.current = frame;
 
     void gpuCompute({
-      positions: frame.positions,
+      positions: snapshot,
       types: typesArray,
       natoms: frame.natoms,
       covalentRadii,
@@ -878,6 +912,27 @@ export function Bonds({
       if (!readback) return;
       // Discard if a newer dispatch was initiated after this one.
       if (gpuDispatchGenRef.current !== thisGeneration) return;
+      if (readback.overflow) {
+        // Never draw the schedule-dependent GPU prefix. Reuse the bounded
+        // worker queue and the exact input snapshot of this dispatch.
+        clearBondState();
+        const { reason, maxBonds } = readback.overflow;
+        if (forceGpu || !workerRef.current) {
+          setCoverage({ status: 'unavailable', reason, limit: maxBonds });
+          return;
+        }
+        const limit = Math.min(maxBonds, FORCE_GPU_ATOM_THRESHOLD * 12);
+        const requestId = ++cpuDispatchGenRef.current;
+        recoveryRef.current = { requestId, reason, limit };
+        setCoverage({ status: 'retrying', reason, limit });
+        const positions = new Float32Array(snapshot);
+        enqueueWorker({
+          requestId, positions, types: typesArray, natoms: frame.natoms,
+          maxBondLength, covalentRadii, tolerance, recoveryLimit: limit,
+        }, [positions.buffer, typesArray.buffer]);
+        return;
+      }
+      setCoverage(undefined);
       // readBondsAsync returns freshly-allocated arrays — no need to clone.
       setBondPairs(readback.pairs);
       setBondDistances(readback.distances);
@@ -888,7 +943,7 @@ export function Bonds({
 
     // No cleanup needed — staleness is tracked via gpuDispatchGenRef, not a
     // boolean that races with React's synchronous effect teardown.
-  }, [gpuActive, frame, maxBondLength, tolerance, gpuCompute, visible, clearBondState, typeSemanticsKey]);
+  }, [gpuActive, frame, maxBondLength, tolerance, gpuCompute, visible, clearBondState, typeSemanticsKey, sourceKey, forceGpu, enqueueWorker, invalidateWorker]);
 
   // ─── Capacity management ───────────────────────────────────────────
   // Grow on demand (with headroom), shrink when sustainably under-utilized.

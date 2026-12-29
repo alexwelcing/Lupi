@@ -25,9 +25,33 @@ describe('detectBondsCpu vs reference (differential)', () => {
     expect(expected.count).toBeGreaterThan(limit);
     expect(detectBondsCpu(input)).toEqual({
       count: limit,
+      truncated: true,
       bondPairs: expected.bondPairs.slice(0, 2 * limit),
       distances: expected.distances.slice(0, limit),
     });
+  });
+
+  it.each([64, 65, 121])('recovers all unique pairs and distances for a cell of %i atoms', (natoms) => {
+    const positions = new Float32Array(natoms * 3);
+    for (let i = 0; i < natoms; i++) positions[i * 3] = i * 0.01;
+    const input = { natoms, positions, types: new Int32Array(natoms), maxBondLength: 2, recoveryLimit: 32_640 };
+    const expected = referenceBondDetect(input);
+    expect(expected.count).toBe(natoms * (natoms - 1) / 2);
+    for (let i = 0; i < 2; i++) expect(detectBondsCpu(input)).toEqual(expected);
+  });
+
+  it('distinguishes exact capacity from truncation at the inclusive distance cutoff', () => {
+    const input = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 1, 0, 0, 2.01, 0, 0]),
+      natoms: 4, types: new Int32Array(4), maxBondLength: 2, covalentRadii: new Float32Array([0.5]), tolerance: 0,
+    };
+    expect(detectBondsCpu({ ...input, recoveryLimit: 2 })).toEqual({
+      count: 2, bondPairs: new Int32Array([0, 1, 0, 2]), distances: new Float32Array([1, 1]),
+    });
+    expect(detectBondsCpu({ ...input, recoveryLimit: 1 })).toEqual({
+      count: 1, bondPairs: new Int32Array([0, 1]), distances: new Float32Array([1]), truncated: true,
+    });
+    expect(() => detectBondsCpu({ ...input, recoveryLimit: NaN })).toThrow(RangeError);
   });
 
   for (const fixture of BOND_FIXTURES) {

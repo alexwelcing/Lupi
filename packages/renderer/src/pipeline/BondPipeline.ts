@@ -36,7 +36,11 @@ export interface BondReadback {
   pairs: Int32Array;
   distances: Float32Array;
   count: number;
+  /** No GPU pairs are usable after overflow. Retry within this pipeline's budget. */
+  overflow?: { reason: 'grid' | 'output'; maxBonds: number };
 }
+
+const INDIRECT_BYTES = 6 * 4; // five draw arguments followed by the shader overflow flags
 
 const CONFIG_BUFFER_SIZE = 12 * 4; // 12 × u32/f32 fields. Must match Config struct in bond_compute.wgsl.
 
@@ -44,6 +48,7 @@ export class BondPipeline {
   private device: GPUDevice;
   private maxAtoms: number;
   private maxBonds: number;
+  private minimumCellSize = 0;
 
   // Compute pipelines
   private clearGridPipeline!: GPUComputePipeline;
@@ -88,14 +93,9 @@ export class BondPipeline {
   private currentOrigin: [number, number, number] = [0, 0, 0];
   private destroyed = false;
 
-  // Cached last successful readback — returned when all staging slots are
-  // busy so callers always get a valid result. Invariant: the cache reflects
-  // the most recent fully-completed readback, never an in-progress one.
-  private lastReadback: BondReadback = {
-    pairs: new Int32Array(0),
-    distances: new Float32Array(0),
-    count: 0,
-  };
+  // The newest submission owns the output buffers. While all staging slots are
+  // busy, retain only its waiter. A superseded call never gets another frame's pairs.
+  private waiting?: { resolve: (value: BondReadback | null) => void; reject: (error: unknown) => void };
 
   constructor(opts: BondPipelineOptions) {
     this.device = opts.device;
@@ -153,7 +153,7 @@ export class BondPipeline {
     });
 
     this.indirectBuffer = createBuffer({
-      size: 5 * 4,
+      size: INDIRECT_BYTES,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
       label: 'Indirect Draw Buffer',
     });
@@ -179,7 +179,7 @@ export class BondPipeline {
     for (let i = 0; i < this.stagingPoolDepth; i++) {
       this.stagingPool.push({
         indirect: createBuffer({
-          size: 5 * 4,
+          size: INDIRECT_BYTES,
           usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
           label: `Staging Indirect [${i}]`,
         }),
@@ -266,6 +266,7 @@ export class BondPipeline {
     const intView = this.positionScratchI32;
 
     let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (let i = 0; i < numAtoms; i++) {
       const x = positions[i * 3];
       const y = positions[i * 3 + 1];
@@ -277,13 +278,22 @@ export class BondPipeline {
       if (x < minX) minX = x;
       if (y < minY) minY = y;
       if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
     }
 
     if (numAtoms === 0) {
+      this.minimumCellSize = 0;
       this.currentOrigin = [0, 0, 0];
     } else {
-      // Pad the origin by 1 cell so atoms exactly on the boundary land in
-      // cell 1, not -1, which keeps the floor() rounding well-defined.
+      // A point exactly at gridDim * cellSize lies outside the half-open
+      // grid. Leave room for float32 rounding at the outermost coordinate.
+      this.minimumCellSize = Math.max(
+        (maxX - minX) / this.gridDimX,
+        (maxY - minY) / this.gridDimY,
+        (maxZ - minZ) / this.gridDimZ,
+      ) * (1 + 1e-6);
       this.currentOrigin = [minX, minY, minZ];
     }
 
@@ -307,9 +317,8 @@ export class BondPipeline {
   public computeBonds(commandEncoder: GPUCommandEncoder, currentAtomCount: number): void {
     if (currentAtomCount === 0) return;
 
-    // Reset indirect draw instanceCount to 0 (the 2nd u32 in the buffer).
-    const zeroArr = new Uint32Array([0]);
-    this.device.queue.writeBuffer(this.indirectBuffer, 4, zeroArr);
+    // Reset the instance count, zero-based draw offsets and overflow flags together.
+    this.device.queue.writeBuffer(this.indirectBuffer, 4, new Uint32Array(5));
 
     const numCells = this.gridDimX * this.gridDimY * this.gridDimZ;
 
@@ -347,7 +356,7 @@ export class BondPipeline {
     viewU32[0] = numAtoms;
     viewU32[1] = maxBonds;
     viewF32[2] = tolerance;
-    viewF32[3] = cellSize;
+    viewF32[3] = origin ? cellSize : Math.max(cellSize, this.minimumCellSize);
     viewU32[4] = this.gridDimX;
     viewU32[5] = this.gridDimY;
     viewU32[6] = this.gridDimZ;
@@ -372,44 +381,45 @@ export class BondPipeline {
     return [...this.currentOrigin];
   }
 
-  /**
-   * Reads back the computed bonds asynchronously using a 3-deep staging
-   * pool. When all slots are busy (>3 in-flight readbacks — should never
-   * happen in practice), returns the cached last readback so callers always
-   * get a valid result.
-   *
-   * The returned `pairs`/`distances` are freshly allocated so callers can
-   * keep references across frames without aliasing the staging buffers.
-   */
-  public async readBondsAsync(): Promise<BondReadback> {
+  /** A superseded readback returns null. Successful reads own their arrays. */
+  public async readBondsAsync(): Promise<BondReadback | null> {
+    if (this.destroyed) return null;
     const slot = this.acquireStagingSlot();
-    if (!slot) return this.lastReadback;
+    if (!slot) {
+      this.waiting?.resolve(null);
+      return new Promise((resolve, reject) => { this.waiting = { resolve, reject }; });
+    }
 
     try {
       // 1. Copy GPU → staging
       const commandEncoder = this.device.createCommandEncoder({ label: 'BondReadback Copy' });
-      commandEncoder.copyBufferToBuffer(this.indirectBuffer, 0, slot.indirect, 0, 20);
+      commandEncoder.copyBufferToBuffer(this.indirectBuffer, 0, slot.indirect, 0, INDIRECT_BYTES);
       commandEncoder.copyBufferToBuffer(this.bondOutBuffer, 0, slot.bonds, 0, this.maxBonds * 16);
       this.device.queue.submit([commandEncoder.finish()]);
 
       // 2. Read indirect args to get the actual bond count.
       await slot.indirect.mapAsync(GPUMapMode.READ);
+      if (this.destroyed) return null;
       const indirectMapped = new Uint32Array(slot.indirect.getMappedRange());
-      const count = Math.min(indirectMapped[1], this.maxBonds);
+      const count = indirectMapped[1];
+      const flags = indirectMapped[5];
       slot.indirect.unmap();
 
-      if (count === 0) {
+      if (flags || count > this.maxBonds || count === 0) {
         const empty: BondReadback = {
           pairs: new Int32Array(0),
           distances: new Float32Array(0),
           count: 0,
         };
-        this.lastReadback = empty;
+        if (flags || count > this.maxBonds) {
+          empty.overflow = { reason: flags & 1 ? 'grid' : 'output', maxBonds: this.maxBonds };
+        }
         return empty;
       }
 
       // 3. Map only the populated prefix, then iterate directly into outputs.
       await slot.bonds.mapAsync(GPUMapMode.READ, 0, count * 16);
+      if (this.destroyed) return null;
       const mapped = slot.bonds.getMappedRange(0, count * 16);
       const mappedU32 = new Uint32Array(mapped);
       const mappedF32 = new Float32Array(mapped);
@@ -423,11 +433,14 @@ export class BondPipeline {
       }
       slot.bonds.unmap();
 
-      const result: BondReadback = { pairs, distances, count };
-      this.lastReadback = result;
-      return result;
+      return { pairs, distances, count };
     } finally {
       slot.inUse = false;
+      const next = this.waiting;
+      if (next) {
+        this.waiting = undefined;
+        void this.readBondsAsync().then(next.resolve, next.reject);
+      }
     }
   }
 
@@ -459,6 +472,8 @@ export class BondPipeline {
     this.configBuffer.destroy();
     this.cellCountsBuffer.destroy();
     this.cellAtomsBuffer.destroy();
+    this.waiting?.resolve(null);
+    this.waiting = undefined;
     for (const slot of this.stagingPool) {
       slot.indirect.destroy();
       slot.bonds.destroy();

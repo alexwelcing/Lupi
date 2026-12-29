@@ -53,6 +53,21 @@ describe('MCP bond status', () => {
     expect(capped.bondsTruncated).toBe(true);
   });
 
+  it('reports a limited distance layer without substituting a full graph for the drawn subset', () => {
+    loadSalt();
+    useStore.getState().setBondProfile('distance');
+    const coverage = { status: 'partial', reason: 'grid', limit: 1 } as const;
+    useStore.getState().reportBondsUpdate('cpu', 1, {
+      recipe: 'lupi-bonds.distance.v1', coverage, tolerance: 0.45,
+      kinds: { covalent: 1, coordination: 0, ionicContact: 0 },
+      evidence: { long: 0, removed: 0, nearMiss: 0, clashes: 0 },
+    });
+    expect(readBondStatus(useStore.getState())).toMatchObject({ bondCount: 1, bondCoverage: coverage });
+    expect(listViewerBonds(useStore.getState())).toMatchObject({ bonds: [], bondsTruncated: true });
+    useStore.getState().toggleBonds();
+    expect(readBondStatus(useStore.getState()).bondCoverage).toBeUndefined();
+  });
+
   it('keeps distance frames on the distance recipe with every bond covalent', () => {
     loadSalt();
     useStore.getState().setBondProfile('distance');

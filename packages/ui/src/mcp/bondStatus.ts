@@ -12,7 +12,7 @@ import { covalentRadius, filterPerceivedBonds, BOND_KIND_NAMES, DEFAULT_BOND_TOL
 import type { BondKindName, BondRecipeId, DrawnBonds, PerceivedBonds } from '@atlas/core/bonds';
 import { resolveAtomicNumber } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
-import { validateSourceBondTopology } from '@atlas/scene';
+import { validateSourceBondTopology, type BondsUpdateDetail } from '@atlas/scene';
 import type { AppState } from '../store';
 import { getPerceivedBonds, resolveFrameRecipe } from '../bonds/perceivedBonds';
 
@@ -22,6 +22,8 @@ export interface McpBondKinds { covalent: number; coordination: number; ionicCon
 export interface McpBondEvidence { long: number; removed: number; nearMiss: number; clashes: number }
 
 export interface McpBondStatus {
+  /** A distance calculation reached a resource limit, before any visibility filters. */
+  bondCoverage?: BondsUpdateDetail['coverage'];
   /** Covalent plus coordination bonds drawn (ionic contacts are not bonds). */
   bondCount: number;
   /** The rule the current frame gets: 'source', a recipe id, or null when nothing can be drawn. */
@@ -116,6 +118,8 @@ export function readBondStatus(state: BondState): McpBondStatus {
   const reported = state.lastBondDetail?.kinds;
   return {
     bondCount: state.lastBondCount,
+    ...(state.lastBondDetail?.recipe === recipe && state.lastBondDetail?.coverage
+      ? { bondCoverage: state.lastBondDetail.coverage } : {}),
     bondRecipe: recipe,
     bondToleranceAdjusted,
     bondKinds: reported ?? { covalent: state.lastBondCount, coordination: 0, ionicContact: 0 },
@@ -148,6 +152,12 @@ export function listViewerBonds(state: BondState, limit = MAX_LISTED_BONDS): Mcp
   const frame = currentFrame(state);
   if (!frame) return { bonds: [], bondsTruncated: false, bondsFilter, bondsUnavailable: 'No molecule is loaded.' };
   const recipe = frameRecipe(state, frame);
+  const coverage = state.showBonds && state.lastBondDetail?.recipe === recipe ? state.lastBondDetail?.coverage : null;
+  if (coverage && coverage.status !== 'recovered') {
+    // A separately recomputed full graph could disagree with the layer on screen.
+    return { bonds: [], bondsTruncated: coverage.status === 'partial', bondsFilter,
+      bondsUnavailable: 'The distance layer is incomplete. Check bondCoverage before using these links.' };
+  }
   if (recipe === null) {
     return { bonds: [], bondsTruncated: false, bondsFilter, bondsUnavailable: 'This frame has no source bonds and does not prove element identity and Ångström distances.' };
   }

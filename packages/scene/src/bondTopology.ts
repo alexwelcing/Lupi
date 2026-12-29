@@ -58,6 +58,12 @@ export function shouldUseGpuBondInference(
 /** What the drawn bond layer reports upward (store `lastBondDetail`, MCP status). */
 export interface BondsUpdateDetail {
   recipe: BondRecipeId | 'source';
+  /** Exceptional distance-inference paths. Counts above refer to visible links only. */
+  coverage?: {
+    status: 'retrying' | 'recovered' | 'partial' | 'unavailable';
+    reason: 'grid' | 'output' | 'cpu-limit';
+    limit: number;
+  };
   /** Drawn bonds by kind, after hidden types and the contacts toggle. */
   kinds: { covalent: number; coordination: number; ionicContact: number };
   /** The recipe's evidence for the whole frame (zeros outside the molecular recipe). */

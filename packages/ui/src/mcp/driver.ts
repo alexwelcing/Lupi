@@ -44,6 +44,7 @@ export interface LupiMcpStatus extends LupiMcpRendererStatus {
   /** Covalent plus coordination bonds drawn (ionic contacts are not bonds). */
   bondCount: number;
   bondSource: 'cpu' | 'gpu' | 'none';
+  bondCoverage?: import('./bondStatus').McpBondStatus['bondCoverage'];
   bondTopology: 'source' | 'inferred' | 'unavailable';
   showBondsEffective: boolean;
   /** The rule the current frame gets (store bondProfile): 'source', a recipe id, or null. */

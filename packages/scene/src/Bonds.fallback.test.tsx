@@ -1,12 +1,13 @@
 import React from 'react';
 import ReactThreeTestRenderer from '@react-three/test-renderer/webgpu';
+import type { BondReadback } from '@atlas/renderer';
 import type { Frame } from '@atlas/core/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fallbackMocks = vi.hoisted(() => ({
   gpuReady: false,
   gpuUnsupported: false,
-  gpuCompute: vi.fn(async () => null),
+  gpuCompute: vi.fn(async (): Promise<BondReadback | null> => null),
   workerPostMessage: vi.fn(),
   workerTerminate: vi.fn(),
   deliverWorkerMessage: null as ((data: unknown) => void) | null,
@@ -75,6 +76,40 @@ describe('bond inference backend fallback', () => {
     fallbackMocks.workerPostMessage.mockClear();
     fallbackMocks.workerTerminate.mockClear();
     fallbackMocks.deliverWorkerMessage = null;
+  });
+
+  it('discards overflowing GPU pairs and rejects recovery from an older source of the same size', async () => {
+    const frame = inferableFrame();
+    const onBondsUpdate = vi.fn();
+    const render = (sourceKey: object) => React.createElement(Bonds, {
+      frame, sourceKey, useGpu: true, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+    });
+    const overflow: BondReadback = {
+      pairs: new Int32Array([0, 1]), distances: new Float32Array([1.2]), count: 1,
+      overflow: { reason: 'grid', maxBonds: 32640 },
+    };
+    fallbackMocks.gpuCompute.mockResolvedValueOnce(overflow).mockResolvedValueOnce(overflow);
+    const renderer = await ReactThreeTestRenderer.create(render({}));
+    try {
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce());
+      const [first] = fallbackMocks.workerPostMessage.mock.calls[0];
+      expect(first.recoveryLimit).toBe(32640);
+      expect(onBondsUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+        count: 0, detail: expect.objectContaining({ coverage: { status: 'retrying', reason: 'grid', limit: 32640 } }),
+      }));
+      await renderer.update(render({}));
+      await vi.waitFor(() => expect(fallbackMocks.gpuCompute).toHaveBeenCalledTimes(2));
+      const reply = (requestId: number) => fallbackMocks.deliverWorkerMessage?.({
+        requestId, count: 1, bondPairs: new Int32Array([0, 1]), distances: new Float32Array([1.2]),
+      });
+      reply(first.requestId);
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(2));
+      expect(onBondsUpdate.mock.calls.every(([r]) => r.count === 0)).toBe(true);
+      reply(fallbackMocks.workerPostMessage.mock.calls[1][0].requestId);
+      await vi.waitFor(() => expect(onBondsUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+        count: 1, source: 'cpu', detail: expect.objectContaining({ coverage: { status: 'recovered', reason: 'grid', limit: 32640 } }),
+      })));
+    } finally { await renderer.unmount(); }
   });
 
   it('dispatches the unchanged frame to the CPU worker when GPU initialization becomes unsupported', async () => {
