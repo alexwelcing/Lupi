@@ -321,14 +321,6 @@
   font-size: 0.9375rem;
   max-width: 60ch;
 }
-.student-file-intro {
-  padding-block: 56px 24px;
-}
-.student-file-intro > p:last-child {
-  margin-top: 16px;
-  color: var(--home-muted);
-  max-width: 65ch;
-}
 .student-home #dropzone {
   background: transparent !important;
   padding: 0 32px 56px !important;
@@ -802,12 +794,6 @@ img.ink-tile[data-lit] {
 .student-tips a {
   color: var(--home-accent);
   font-size: 0.875rem;
-}
-.student-file-intro {
-  padding-block: 40px 20px;
-}
-.student-file-intro h2 {
-  font-size: 1.75rem;
 }
 @media (max-width: 800px) {
   .wall-grid {

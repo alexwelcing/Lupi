@@ -4,6 +4,7 @@ import { ExploreQuestions } from './ExploreQuestions';
 import { GallerySection } from './GallerySection';
 import { LandingFooter } from './LandingFooter';
 import { MoleculeFinder } from './MoleculeFinder';
+import { ResearchSamples } from './ResearchSamples';
 import { MoleculeWall } from './MoleculeWall';
 import { BuckyHero } from './hero/BuckyHero';
 import { HOME_SEO, useSeo } from '../seo';
@@ -35,10 +36,13 @@ export function LandingPage() {
         </ul>
         <a href="/study/organic-functional-groups">Functional groups guide ↗</a>
       </section>
-      <section className="student-width student-file-intro" aria-labelledby="file-title">
-        <h2 id="file-title">Open your own file</h2>
-      </section>
-      <DropZoneSection />
+      <div className="student-width research-files">
+        <section aria-labelledby="file-title">
+          <h2 id="file-title">Open your own file</h2>
+          <DropZoneSection />
+        </section>
+        <ResearchSamples />
+      </div>
       <LandingFooter />
     </main>
   );

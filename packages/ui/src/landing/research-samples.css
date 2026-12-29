@@ -1,0 +1,74 @@
+.research-files {
+  display: grid;
+  gap: 28px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 40px;
+}
+@media (min-width: 900px) {
+  .research-files { grid-template-columns: 4fr 5fr; }
+}
+.research-files > section { min-width: 0; }
+.research-files h2 { margin-bottom: 16px; font-size: 1.75rem; }
+.research-files #dropzone { padding: 0 !important; }
+.research-files #dropzone button > span:last-child > span { color: var(--home-muted) !important; }
+.sample-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  background: var(--home-panel);
+  border-radius: 14px;
+  padding: clamp(14px, 3vw, 22px);
+  font-size: .9375rem;
+}
+.sample-options, .sample-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sample-options button, .sample-actions a {
+  display: grid;
+  place-items: center;
+  flex: 1 0 auto;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  padding: 6px;
+  min-height: 44px;
+  font-size: .875rem;
+  border: 1px solid #ffffff38;
+  border-radius: 9px;
+}
+.sample-options button[aria-pressed='true'], .sample-actions a:first-child {
+  color: var(--home-bg);
+  background: var(--home-accent);
+  font-weight: 600;
+}
+.sample-card :is(button, a):hover { border-color: var(--home-accent); }
+.sample-info { display: flex; align-items: center; gap: 16px; }
+.sample-info h3 { font-size: 1.125rem; margin-bottom: 4px; }
+.sample-info p, .sample-card .sample-credit, .sample-card summary {
+  font-size: .8125rem;
+  color: var(--home-muted);
+}
+.sample-card .sample-credit { text-decoration: underline; text-underline-offset: 3px; }
+.sample-info img, .sample-energy {
+  width: min(33%, 110px);
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: var(--home-bg);
+  object-fit: cover;
+}
+.sample-energy { padding: 12px 6px; color: var(--home-accent); text-align: center; font-size: .6875rem; }
+.sample-energy svg { width: 100%; }
+.sample-card summary { cursor: pointer; overflow-wrap: anywhere; padding-block: 10px; }
+.sample-card :is(summary, .sample-credit):hover { color: var(--home-accent); }
+.sample-card pre {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--home-bg);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: .8125rem;
+}
