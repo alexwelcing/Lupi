@@ -8,6 +8,27 @@
 .library--omol25 .library-chips button {
   padding-inline: 12px;
 }
+@media (max-width: 480px) {
+  .library--omol25 .omol-views {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.5fr);
+  }
+  .library--omol25 :is(.omol-views, .omol-splits) button {
+    padding: 4px 6px;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+}
+@media (max-width: 375px) {
+  .library--omol25 .omol-splits {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .library--omol25 .omol-splits button small {
+    display: block;
+    margin-left: 0;
+  }
+}
 .library--omol25 .library-pager {
   margin: 0;
   gap: 6px;
@@ -75,4 +96,65 @@
   .library--omol25 .library-nav small {
     display: none;
   }
+}
+
+.omol-row-actions button, .omol-cross {
+  overflow-wrap: anywhere;
+}
+.omol-cross .library-coverage {
+  max-width: 72ch;
+  line-height: 1.55;
+}
+.omol-cross-results {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+.omol-cross-group {
+  min-width: 0;
+  background: var(--home-panel);
+  border: 1px solid #ffffff20;
+  border-radius: 12px;
+  padding: 14px 16px;
+  color: var(--home-muted);
+  font-size: .875rem;
+}
+.omol-cross-group h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  font: 500 1.25rem Georgia, serif;
+  color: var(--home-text);
+}
+.omol-cross-group small {
+  font: .75rem system-ui, sans-serif;
+  color: var(--home-muted);
+}
+.omol-cross-group p {
+  margin-block: 6px !important;
+}
+.omol-cross-group a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--home-accent);
+}
+.omol-cross-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid #ffffff26;
+}
+.omol-cross-row a:first-child {
+  flex: 1;
+  color: var(--home-text);
+}
+.omol-cross-row a:not(:first-child) {
+  min-width: 44px;
+  justify-content: center;
+}
+.omol-cross-group a:hover, .omol-cross-group a:focus-visible {
+  text-decoration: underline;
 }

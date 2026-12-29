@@ -16,6 +16,11 @@ then on are dated by the day they merged, with their pull requests.
   occur in several geometries. Choose a collection, enter a row number or
   try [neutral validation row 1008](https://lupi.live/library/omol25?collection=neutral-validation&offset=1008).
   Download its XYZ with source IDs. Bond lines are inferred. (#188)
+- **[Search all five OMol25 collections](https://lupi.live/library/omol25?view=search).**
+  Try `H₁₄C₄N₄OS₃` or a ColabFit configuration or property ID. Each collection
+  reports its own matches and search limits. In Browse, jump to a row such
+  as `#841,735` or follow a preview’s source link to the full ColabFit
+  download. A partial search can miss structures. (#189)
 
 Typing filters the visible page. Remote collection searches can time out.
 The [neutral validation filters](https://lupi.live/library/omol25?view=facets)

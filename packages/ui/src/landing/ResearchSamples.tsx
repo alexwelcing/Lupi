@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ComponentType } from 'react';
 import { OMOL_PICKS } from './omolShelf.data';
 import { omolPickHref } from './omolPicks';
 import { ALL_EXAMPLES, publicAssetUrl } from './shared';
@@ -11,13 +11,31 @@ function galleryFile(id: string) {
   return { file: publicAssetUrl(example.file), open: `/?sim=${id}`, atoms: example.atoms };
 }
 
-const samples = [
+// Each source-cleared case declares its units and optional illustration.
+// A missing image must never inherit a different experiment's chart.
+type ResearchSample = {
+  label: string;
+  title: string;
+  format: string;
+  atoms: number | string;
+  units: string;
+  note: string;
+  credit: string;
+  source: string;
+  open: string;
+  file: string;
+  image?: string;
+  figure?: ComponentType;
+};
+
+const samples: ResearchSample[] = [
   {
     ...galleryFile('z1_science_path_27'),
     label: 'Lithium',
     title: 'Lithium migration',
+    units: 'Å',
     format: 'ExtXYZ · 16.7 kB',
-    image: null,
+    figure: EnergyProfile,
     note: 'Follow five images along a reaction path. Open the viewer for the energy comparison. The file contains the geometries only.',
     credit: 'Lupine Z1 · Path 27 · LiTraj / Materials Project',
     source: 'https://doi.org/10.1038/s41524-025-01571-z',
@@ -25,6 +43,7 @@ const samples = [
   {
     label: 'OMol25',
     title: 'Off equilibrium',
+    units: 'Å',
     format: 'XYZ · 1.3 kB',
     atoms: offEquilibrium.atoms,
     image: offEquilibrium.ink,
@@ -38,6 +57,7 @@ const samples = [
     ...galleryFile('research_cu'),
     label: 'Copper',
     title: 'Copper potentials',
+    units: 'Å',
     format: 'LAMMPS dump · 2.56 MB',
     image: '/gallery/snapshots/research_cu.jpg',
     note: 'Compare 58 potentials on a synthetic crystal. Error colors include random variation. Open in Lupi for the Cu mapping and units missing from the dump.',
@@ -48,6 +68,7 @@ const samples = [
     ...galleryFile('graphene_ribbon'),
     label: 'Graphene',
     title: 'Graphene ribbon',
+    units: 'Å',
     format: 'XYZ · 6.1 kB',
     image: '/gallery/snapshots/graphene_ribbon.jpg',
     note: 'Find the 16 hydrogens that cap the two armchair edges. This constructed ribbon repeats along one axis. Bond lines are inferred.',
@@ -111,11 +132,11 @@ export function ResearchSamples() {
         <div className="sample-info" aria-live="polite" aria-atomic="true">
           {sample.image
             ? <img src={sample.image} width="100" height="98" alt="" loading="lazy" />
-            : <EnergyProfile />}
+            : sample.figure && <sample.figure />}
           <div>
             <h3>{sample.title}</h3>
             <p>{sample.format}</p>
-            <p>{sample.atoms} atoms · Å</p>
+            <p>{sample.atoms} atoms · {sample.units}</p>
           </div>
         </div>
         <p>{sample.note}</p>

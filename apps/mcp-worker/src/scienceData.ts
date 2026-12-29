@@ -11,6 +11,7 @@ import {
   OMOL25_MAX_PAGE_SIZE,
   OMOL25_PAPER_URL,
   OMOL25_VIEWER_BOND_RECIPE,
+  omolRecordId,
   omolStructurePath,
   type Omol25CollectionId,
 } from '@atlas/core/omol25';
@@ -378,13 +379,18 @@ async function browseOmolRows(url: URL, dataset: OmolDatasetDefinition, options:
     return jsonResponse({ error: 'Use either query or formula, not both.' }, { status: 400 });
   }
 
-  const upstream = new URL(query ? '/search' : formula ? '/filter' : '/rows', HF_DATASET_VIEWER_ORIGIN);
+  // The text index tokenizes long ColabFit IDs. Use an exact, allowlisted
+  // column predicate, just as for a Hill formula.
+  const id = query && omolRecordId(query);
+  const column = id?.startsWith('CO_') ? 'configuration_id' : 'property_id';
+  const upstream = new URL(id || formula ? '/filter' : query ? '/search' : '/rows', HF_DATASET_VIEWER_ORIGIN);
   upstream.searchParams.set('dataset', dataset.dataset);
   upstream.searchParams.set('config', dataset.config);
   upstream.searchParams.set('split', dataset.split);
   upstream.searchParams.set('offset', String(offset));
   upstream.searchParams.set('length', String(limit));
-  if (query) upstream.searchParams.set('query', query);
+  if (id) upstream.searchParams.set('where', `"${column}"='${id}'`);
+  else if (query) upstream.searchParams.set('query', query);
   if (formula) upstream.searchParams.set('where', `"chemical_formula_hill"='${formula}'`);
 
   const timeoutMs = options.rowsTimeoutMs ?? OMOL_ROWS_TIMEOUT_MS;
@@ -398,6 +404,9 @@ async function browseOmolRows(url: URL, dataset: OmolDatasetDefinition, options:
     const compact = compactOmolRow(entry, dataset);
     return compact ? [compact] : [];
   });
+  if (id && rows.some((row) => (column === 'configuration_id' ? row.configurationId : row.propertyId) !== id)) {
+    return jsonResponse({ error: 'The search service returned a different record ID.' }, { status: 502 });
+  }
   const upstreamTotal = numberOrNull(payload.num_rows_total);
   const sourceRevision = omolRevision(upstreamResponse);
 

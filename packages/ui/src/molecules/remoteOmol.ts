@@ -155,6 +155,7 @@ export async function remoteOmolPage(options: {
   limit?: number;
   query?: string;
   formula?: string;
+  signal?: AbortSignal;
 }): Promise<RemoteOmolPage> {
   const url = new URL(
     scienceDataUrl(`/v1/datasets/omol25/${options.collection}/rows`),
@@ -167,7 +168,7 @@ export async function remoteOmolPage(options: {
   const path = url.origin === (typeof window === 'undefined' ? 'https://lupi.live' : window.location.origin)
     ? `${url.pathname}${url.search}`
     : url.toString();
-  return fetchJson<RemoteOmolPage>(path);
+  return fetchJson<RemoteOmolPage>(path, options.signal);
 }
 
 /** arXiv's DataCite DOI for the OMol25 paper. */
@@ -206,8 +207,11 @@ export function remoteOmolHit(row: RemoteOmolRow): MoleculeHit {
   };
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
+async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
   const timeout = globalThis.setTimeout(() => controller.abort(), 20_000);
   try {
     const response = await fetch(url, { headers: { accept: 'application/json' }, signal: controller.signal });
@@ -230,5 +234,6 @@ async function fetchJson<T>(url: string): Promise<T> {
     return payload as T;
   } finally {
     globalThis.clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
   }
 }

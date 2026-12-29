@@ -369,6 +369,26 @@ describe('external science-data routes', () => {
     ]));
   });
 
+  it.each([
+    ['co_2436443309593284359689318', 'configuration_id'],
+    ['PO_1055695705807699439959167', 'property_id'],
+  ])('looks up %s as an exact string and refuses a mismatched record', async (id, column) => {
+    const path = `/v1/datasets/omol25/neutral-validation/rows?query=${id}`;
+    const hit = (value: string) => jsonUpstream({
+      rows: [{ row_idx: 1008, row: { [column]: value, chemical_formula_hill: 'C4H14N4OS3', nsites: 26 } }],
+      num_rows_total: 1,
+    });
+    const fetchMock = vi.fn().mockResolvedValueOnce(hit(id.toUpperCase())).mockResolvedValueOnce(hit('different'));
+    vi.stubGlobal('fetch', fetchMock);
+    const first = await routeScienceData(req(path));
+    const upstream = new URL(fetchMock.mock.calls[0][0]);
+    expect(upstream.pathname).toBe('/filter');
+    expect(upstream.searchParams.get('where')).toBe(`"${column}"='${id.toUpperCase()}'`);
+    expect(upstream.searchParams.has('query')).toBe(false);
+    expect((await first!.json() as { rows: unknown[] }).rows[0]).toMatchObject({ rowIndex: 1008 });
+    expect((await routeScienceData(req(path)))!.status).toBe(502);
+  });
+
   it('turns Dataset Viewer index warming into a retryable response', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonUpstream(
       { error: 'The search index is loading.' },

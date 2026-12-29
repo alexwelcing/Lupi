@@ -201,6 +201,9 @@ export function OmolShelf() {
         >
           Surprise me <small>one of {OMOL25_NEUTRAL_TRAIN_ROWS.toLocaleString('en-US')}</small>
         </a>
+        <a className="student-secondary" href="/library/omol25?view=search">
+          Search all five <span aria-hidden="true">→</span>
+        </a>
         <a className="student-secondary" href="/library/omol25?view=facets">
           Filter by element <span aria-hidden="true">→</span>
         </a>

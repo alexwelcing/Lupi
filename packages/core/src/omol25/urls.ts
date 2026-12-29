@@ -5,6 +5,12 @@ const STRUCTURE_PATH_RE = /^\/v1\/datasets\/omol25\/([a-z0-9-]+)\/structures\/(\
 export const OMOL25_FEATURED_PATH_RE = /^\/datasets\/omol25\/featured\/omol25_nv_(\d+)\.xyz$/;
 export const OMOL25_FEATURED_FILE_PATH = '/datasets/omol25/featured.v1.json';
 
+/** ColabFit record IDs are opaque strings. Never round their digits through Number. */
+export function omolRecordId(value: string): string | null {
+  const id = value.trim().toUpperCase();
+  return /^(?:CO|PO)_[0-9]{1,64}$/.test(id) ? id : null;
+}
+
 /** The edge route that materializes one source row as XYZ. */
 export function omolStructurePath(collection: Omol25CollectionId, row: number): string {
   return `/v1/datasets/omol25/${collection}/structures/${row}.xyz`;

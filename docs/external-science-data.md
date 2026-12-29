@@ -47,6 +47,42 @@ paths have different scopes.
   A timeout leaves the query visible for retry or an explicit switch to
   neutral validation. Direct row browsing uses a separate upstream route.
 
+[Search all five](https://lupi.live/library/omol25?view=search&q=C4H14N4OS3)
+checks each collection separately. Try `H₁₄C₄N₄OS₃` or
+`CO_2436443309593284359689318`. The formula parser combines repeated
+symbols, respects case (`Co` differs from `CO`) and accepts subscript digits.
+For a known row, choose **Browse**, select its collection and enter a row
+such as `#841,735`. Row positions are zero-based and specific to one split.
+
+Submitting a formula searches all neutral validation metadata locally and
+requests up to three hits per remaining collection. A ColabFit ID uses
+all five remote indexes. Up to two requests run concurrently against the
+provider. Editing alone sends no requests. A new search cancels the previous
+queue. Each result shows its own scope. Hugging Face [filter](https://huggingface.co/docs/dataset-viewer/en/filter)
+and [search](https://huggingface.co/docs/dataset-viewer/en/search) can
+index only the first 5 GB of a large split. Even a fully browsable split
+may have a partial search index. A partial miss leaves the rest unknown.
+
+### Complete source downloads
+
+ColabFit lists these Parquet archive sizes for the three larger splits.
+The browser links to each record without downloading the archive.
+
+- [All train](https://materials.colabfit.org/id/DS_bzcf331ql8ji_0) · 305.6 GB
+- [4M train](https://materials.colabfit.org/id/DS_k8m3sm6ves4u_0) · 12.3 GB
+- [Validation](https://materials.colabfit.org/id/DS_lcjsp7ctc1hy_0) · 14.2 GB
+
+[ColabFit documents extraction](https://materials.colabfit.org/docs/how_to_use_parquet)
+from compressed tar archives. Hugging Face also hosts individual source
+shards, for example the [4M configuration files](https://huggingface.co/datasets/colabfit/OMol25_train_4M/tree/main/co).
+The [viewer conversion](https://huggingface.co/docs/dataset-viewer/en/parquet#partially-converted-datasets)
+can be partial. Before mapping original shards to viewer URLs, verify the
+revision, file and row-group order, configuration and property IDs and
+coordinate agreement at the boundaries. A file count or source split size
+alone cannot establish a working viewer row range.
+
+### Browsing and provenance
+
 Each remote page holds up to 24 rows. The browser retains four recent
 metadata pages for up to five minutes and skips rendering offscreen cards
 where supported. Open or download a row to request its coordinates.
@@ -90,6 +126,8 @@ All routes accept `GET` and `HEAD`:
   `sourceRows`), attribution, the citation and collection URLs.
 - `/v1/datasets/omol25/:collection/rows?offset=0&limit=24` returns compact row
   metadata. Add either `query=...` or an exact `formula=...`, never both.
+  The edge sends complete `CO_` and `PO_` IDs to exact `configuration_id` or
+  `property_id` filters. Other text uses the provider’s full-text search.
 - `/v1/datasets/omol25/:collection/structures/:row.xyz` materializes one XYZ
   file from the selected source row. Its comment and response headers preserve
   coordinate, charge and bond-topology provenance.
@@ -265,3 +303,13 @@ as production without CORS workarounds or bundled dataset copies. Override the
 target with `VITE_DATA_EDGE_ORIGIN` when the Worker runs elsewhere. The
 compatibility-date override above is for the currently bundled local workerd;
 production continues to use the date pinned in `apps/mcp-worker/wrangler.toml`.
+
+## Adding a public research sample
+
+Add a case to `packages/ui/src/landing/ResearchSamples.tsx` after verifying
+publication rights, attribution, units, atom types, frame order and any
+model or synthetic-data limitations. Use the same public asset for preview,
+download and the viewer. Specify units per case and supply an optional image
+or a figure tied to that case. Keep large files behind an explicit action.
+Check the preview, exact downloaded bytes, direct open and local re-import
+from the homepage. Document any metadata the raw format cannot preserve.
