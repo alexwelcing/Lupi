@@ -1,4 +1,5 @@
-import { useState, type ComponentType } from 'react';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { FCC_CONTROLS, FCC_PROVENANCE } from '../gallery/fccAlloy';
 import { OMOL_PICKS } from './omolShelf.data';
 import { omolPickHref } from './omolPicks';
 import { ALL_EXAMPLES, publicAssetUrl } from './shared';
@@ -116,10 +117,70 @@ function FilePreview({ file }: { file: string }) {
   );
 }
 
-export function ResearchSamples() {
-  const [sample, select] = useState(samples[0]);
+function AlloySamples() {
+  const [control, setControl] = useState<(typeof FCC_CONTROLS)[number]>(FCC_CONTROLS[0]);
+  const sample = galleryFile(control.id);
   return (
-    <section aria-labelledby="samples-title">
+    <div className="sample-alloy">
+      <div>
+        <h3>Co₅₄Ni₅₄ · FCC-ALLOY-01</h3>
+        <p>Compare a fixed random arrangement with alternating (001) planes. Both cells have 108 sites in a 10.605 Å periodic cube.</p>
+      </div>
+      <table>
+        <caption>Choose a control · 648 periodic first-neighbor pairs</caption>
+        <thead><tr><th scope="col">Occupancy</th><th scope="col">Co–Ni pairs</th><th scope="col">Signatures</th></tr></thead>
+        <tbody>{FCC_CONTROLS.map(item => (
+          <tr key={item.id}>
+            <th scope="row"><button type="button" aria-pressed={item === control} onClick={() => setControl(item)}>{item.label}</button></th>
+            <td>{item.unlike}</td><td>{item.signatures}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      <p className="sample-note">A signature combines the central species with the Co and Ni counts among its 12 nearest neighbors. It measures neither force error nor overall complexity.</p>
+      <div aria-live="polite">
+        <figure className="sample-planes" aria-label={`Co atoms per plane out of 18, in order along z, ${control.cobaltPerPlane.join(', ')}`}>
+          <figcaption>Co atoms per plane · out of 18</figcaption>
+          <div aria-hidden="true">
+            {control.cobaltPerPlane.map((n, i) => (
+              <span key={i}><i style={{ width: `${n / 18 * 100}%` }} />{n}</span>
+            ))}
+          </div>
+        </figure>
+        <strong>{control.label} · ExtXYZ · 2.9 kB</strong>
+        <p className="sample-note">In Data, try rows 1–2. The ruler measures direct distance. Inferred bonds start off and do not represent the 648 periodic pairs.</p>
+      </div>
+      <div className="sample-actions">
+        <a href={sample.open}>Open in viewer</a>
+        <a href={sample.file} download>Download XYZ</a>
+      </div>
+      <div>
+        <p className="sample-note">Ideal geometry controls only. These files contain no DFT results, relaxed coordinates or historical pilot inputs.</p>
+        <div className="sample-references">
+          <a href="https://lupine.science/studies/alloy-lattice/">Science study</a>
+          <a href="https://library.lupine.science/evidence/#fcc-alloy-01">Ledger evidence</a>
+          <a href={FCC_PROVENANCE}>Provenance &amp; hashes</a>
+        </div>
+        <a className="sample-credit" href="https://github.com/alexwelcing/lupine-rhizo/blob/7bb1684d64dd654eb5e7996e0189f956217203ab/data/candidates/round1_cloud/manifest.json">
+          Adapted from Lupine Science · CC BY 4.0 ↗
+        </a>
+      </div>
+      <FilePreview key={sample.file} file={sample.file} />
+    </div>
+  );
+}
+
+export function ResearchSamples() {
+  const section = useRef<HTMLElement>(null);
+  const [sample, select] = useState<ResearchSample | null>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sample') === 'fcc-alloy-01'
+      ? null : samples[0]);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('sample') === 'fcc-alloy-01') {
+      section.current?.scrollIntoView?.({ block: 'start' });
+    }
+  }, []);
+  return (
+    <section ref={section} aria-labelledby="samples-title">
       <h2 id="samples-title">Try a research sample</h2>
       <div className="sample-card">
         <div className="sample-options" role="group" aria-label="Sample files">
@@ -128,24 +189,27 @@ export function ResearchSamples() {
               {item.label}
             </button>
           ))}
+          <button type="button" aria-pressed={!sample} onClick={() => select(null)}>Co–Ni alloy</button>
         </div>
-        <div className="sample-info" aria-live="polite" aria-atomic="true">
-          {sample.image
-            ? <img src={sample.image} width="100" height="98" alt="" loading="lazy" />
-            : sample.figure && <sample.figure />}
-          <div>
-            <h3>{sample.title}</h3>
-            <p>{sample.format}</p>
-            <p>{sample.atoms} atoms · {sample.units}</p>
+        {sample ? <>
+          <div className="sample-info" aria-live="polite" aria-atomic="true">
+            {sample.image
+              ? <img src={sample.image} width="100" height="98" alt="" loading="lazy" />
+              : sample.figure && <sample.figure />}
+            <div>
+              <h3>{sample.title}</h3>
+              <p>{sample.format}</p>
+              <p>{sample.atoms} atoms · {sample.units}</p>
+            </div>
           </div>
-        </div>
-        <p>{sample.note}</p>
-        <a className="sample-credit" href={sample.source} target="_blank" rel="noreferrer">{sample.credit} ↗</a>
-        <div className="sample-actions">
-          <a href={sample.open}>Open in viewer</a>
-          <a href={sample.file} download>Download</a>
-        </div>
-        <FilePreview key={sample.file} file={sample.file} />
+          <p>{sample.note}</p>
+          <a className="sample-credit" href={sample.source} target="_blank" rel="noreferrer">{sample.credit} ↗</a>
+          <div className="sample-actions">
+            <a href={sample.open}>Open in viewer</a>
+            <a href={sample.file} download>Download</a>
+          </div>
+          <FilePreview key={sample.file} file={sample.file} />
+        </> : <AlloySamples />}
       </div>
     </section>
   );

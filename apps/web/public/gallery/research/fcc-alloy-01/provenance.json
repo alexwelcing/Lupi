@@ -1,0 +1,56 @@
+{
+  "schema": "lupi.fcc-controls.v1",
+  "record": "FCC-ALLOY-01",
+  "attribution": "Adapted from Lupine Science, FCC-ALLOY-01 companion occupations. CC BY 4.0.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "terms": "https://github.com/alexwelcing/lupine-rhizo/blob/7bb1684d64dd654eb5e7996e0189f956217203ab/LICENSE-DATA.md",
+  "source": "https://github.com/alexwelcing/lupine-rhizo/blob/7bb1684d64dd654eb5e7996e0189f956217203ab/data/candidates/round1_cloud/manifest.json",
+  "sourceSha256": "396922e67a1c1aeb9fb746207f03128a569f8f5cc2fd1ef3c1dc0da4d5cf1690",
+  "structureId": "round1-hea-coni-relax-perturbed",
+  "transformReference": "https://github.com/alexwelcing/lupine-science/blob/1bd906d86095622b38b507904ed6d07e20f74053/scripts/render-alloy-cells.mjs",
+  "credits": "https://github.com/alexwelcing/lupine-science/blob/1bd906d86095622b38b507904ed6d07e20f74053/public/data/alloy-lattice-v1/CREDITS.txt",
+  "study": "https://lupine.science/studies/alloy-lattice/",
+  "evidence": "https://library.lupine.science/evidence/#fcc-alloy-01",
+  "change": "Snap to the nearest half-lattice grid point, wrap indices modulo six and preserve row order. Discard perturbations. Replace occupations only for the layered control.",
+  "scope": "Ideal geometry controls only. No DFT, relaxed coordinates, historical solver inputs, six-point pilot inputs, or force predictions.",
+  "atoms": {
+    "Co": 54,
+    "Ni": 54
+  },
+  "latticeAngstrom": 3.535,
+  "cubicBoxAngstrom": 10.605,
+  "periodic": [
+    true,
+    true,
+    true
+  ],
+  "firstShell": {
+    "neighborsPerSite": 12,
+    "distanceAngstrom": 2.4996224714944457,
+    "method": "Periodic FCC offsets, permutations of (±1, ±1, 0) in half-lattice units. Each undirected pair counted once.",
+    "signature": "Central species and unordered multiset of the twelve neighbor species. This does not measure universal complexity or force error.",
+    "viewer": "Inferred links start off. The viewer ruler measures direct Cartesian distance without periodic wrapping."
+  },
+  "controls": [
+    {
+      "id": "fcc_alloy_01_random",
+      "viewer": "/?sim=fcc_alloy_01_random",
+      "xyz": "/gallery/research/fcc-alloy-01/fcc_alloy_01_random.xyz",
+      "sha256": "5a6bdf8d916610163a242e6bc0f3234a18f5eed82dfedb859036fd539024cf2a",
+      "occupations": "Pinned random companion occupations",
+      "periodicPairs": 648,
+      "unlikePairs": 332,
+      "distinctLocalSignatures": 13
+    },
+    {
+      "id": "fcc_alloy_01_layered",
+      "viewer": "/?sim=fcc_alloy_01_layered",
+      "xyz": "/gallery/research/fcc-alloy-01/fcc_alloy_01_layered.xyz",
+      "sha256": "ddb149427f03c6017b1ba5a8132c5728f865dbc1ab4665097a7132294d1c307b",
+      "occupations": "Co on even z planes, Ni on odd z planes (001)",
+      "periodicPairs": 648,
+      "unlikePairs": 432,
+      "distinctLocalSignatures": 2
+    }
+  ]
+}

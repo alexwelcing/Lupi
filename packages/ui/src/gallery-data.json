@@ -585,6 +585,46 @@
     "featured": true
   },
   {
+    "id": "fcc_alloy_01_random",
+    "title": "CoNi · Random FCC",
+    "subtitle": "Fixed random occupations on the same 108 ideal sites. FCC-ALLOY-01 geometry control.",
+    "domain": "Metals & Alloys",
+    "atoms": "108",
+    "frames": "1",
+    "file": "gallery/research/fcc-alloy-01/fcc_alloy_01_random.xyz",
+    "available": true,
+    "initialShowBonds": false,
+    "colors": [
+      "#78bcff",
+      "#c3d9e2",
+      "#24374c"
+    ],
+    "metadata": {
+      "method": "Lupine Science · FCC-ALLOY-01 · Ideal FCC geometry control · CC BY 4.0",
+      "reference": "https://lupine.science/studies/alloy-lattice/"
+    }
+  },
+  {
+    "id": "fcc_alloy_01_layered",
+    "title": "CoNi · Layered FCC",
+    "subtitle": "Alternating (001) cobalt and nickel planes on the same 108 ideal sites. FCC-ALLOY-01 geometry control.",
+    "domain": "Metals & Alloys",
+    "atoms": "108",
+    "frames": "1",
+    "file": "gallery/research/fcc-alloy-01/fcc_alloy_01_layered.xyz",
+    "available": true,
+    "initialShowBonds": false,
+    "colors": [
+      "#78bcff",
+      "#c3d9e2",
+      "#24374c"
+    ],
+    "metadata": {
+      "method": "Lupine Science · FCC-ALLOY-01 · Ideal FCC geometry control · CC BY 4.0",
+      "reference": "https://lupine.science/studies/alloy-lattice/"
+    }
+  },
+  {
     "id": "graphene_ribbon",
     "title": "Graphene Nanoribbon",
     "subtitle": "Hydrogen atoms cap the two armchair edges of this graphene strip.",

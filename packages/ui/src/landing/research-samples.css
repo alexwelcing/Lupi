@@ -72,3 +72,18 @@
   padding: 12px;
   font-size: .8125rem;
 }
+.sample-alloy { display: grid; gap: 12px; min-width: 0; }
+.sample-alloy h3 { margin-bottom: 4px; font-size: 1.125rem; }
+.sample-alloy table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.sample-alloy caption { text-align: left; margin-bottom: 6px; font-size: .8125rem; }
+.sample-alloy :is(td, th) { padding: 4px; text-align: right; border-bottom: 1px solid #ffffff26; }
+.sample-alloy th:first-child { text-align: left; padding-left: 0; }
+.sample-alloy button { width: 100%; min-height: 44px; border-radius: 8px; border: 1px solid #ffffff38; background: transparent; color: inherit; cursor: pointer; }
+.sample-alloy button[aria-pressed="true"] { background: var(--home-accent); color: var(--home-bg); font-weight: 650; }
+.sample-alloy .sample-note { font-size: .8125rem; color: var(--home-muted); line-height: 1.45; }
+.sample-references { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.sample-references a, .sample-alloy .sample-credit { display: inline-flex; align-items: center; min-height: 36px; font-size: .8125rem; text-decoration: underline; text-underline-offset: 3px; }
+.sample-planes { margin: 0 0 10px; font-size: .8125rem; }
+.sample-planes div { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-top: 5px; }
+.sample-planes span { text-align: center; font-variant-numeric: tabular-nums; background: linear-gradient(#465353 8px, transparent 8px); }
+.sample-planes i { display: block; height: 8px; margin-bottom: 3px; background: var(--home-accent); }

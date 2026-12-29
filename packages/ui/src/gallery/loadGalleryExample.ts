@@ -13,6 +13,7 @@ import {
 import type { ViewerOpenResult } from '../viewer/openTypes';
 import type { Frame, Trajectory } from '@atlas/core/types';
 import { resolveExampleUrl, type GalleryExample, publicAssetUrl } from './catalog';
+import { isFccControl } from './fccAlloy';
 import { minimumImageUnwrapTrajectory } from '../science/minimumImage';
 import {
   assertViewerLoadCurrent,
@@ -544,6 +545,9 @@ export async function loadGalleryExample(
       thermo: result.thermo ?? null,
       sourceUrl: url,
     }, { initialShowBonds: example.initialShowBonds });
+    // Look across the (001) planes instead of down their normal. Both controls
+    // use the same bounds, including on a fresh measurement-link visit.
+    if (isFccControl(example.id, example.file)) parsedStore.setCameraPreset('side');
     if (example.colorBy && result.trajectory.frames[0]?.properties?.has(example.colorBy)) {
       parsedStore.setColorScheme('property');
       parsedStore.setColorProperty(example.colorBy);
