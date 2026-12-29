@@ -64,8 +64,14 @@ export interface BondsUpdateDetail {
     reason: 'grid' | 'output' | 'cpu-limit' | 'frame' | 'gpu-error' | 'gpu-unavailable' | 'worker' | 'work-limit';
     limit: number;
   };
-  /** The committed distance result. Only small frames retain a bounded pair sample. */
-  distance?: { frame: number; hidden: string; pairs?: Int32Array; distances?: Float32Array };
+  distance?: {
+    frame: number;
+    hidden: string;
+    /** Complete visible indices shared with the draw. Never mutate or transfer. */
+    pairs?: Int32Array;
+    /** The small per-pair API sample. Its length does not limit model exports. */
+    distances?: Float32Array;
+  };
   /** Drawn bonds by kind, after hidden types and the contacts toggle. */
   kinds: { covalent: number; coordination: number; ionicContact: number };
   /** The recipe's evidence for the whole frame (zeros outside the molecular recipe). */

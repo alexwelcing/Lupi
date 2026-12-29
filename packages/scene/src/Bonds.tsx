@@ -42,6 +42,7 @@ import BondWorkerCtor from './bondWorker.ts?worker';
 import {
   BOND_KIND_RADIUS_SCALE,
   BOND_KIND_STYLE_ALPHA,
+  DISTANCE_RECIPE_ID,
   MOLECULAR_RECIPE_ID,
   filterPerceivedBonds,
   type BondRecipeId,
@@ -467,9 +468,17 @@ export function Bonds({
 
     function release() {
       if (!worker) return;
-      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      worker.onmessage = null;
+      worker.removeEventListener('error', fail);
+      worker.removeEventListener('messageerror', fail);
       worker.terminate();
       worker = null;
+    }
+
+    function fail(event: Event) {
+      if (!worker || event.currentTarget !== worker) return;
+      release();
+      if (active !== null) settle({ requestId: active, error: 'worker' });
     }
 
     function dispatch(msg: WorkerMessage, transferList: ArrayBuffer[]) {
@@ -486,11 +495,8 @@ export function Bonds({
             if (owner !== worker || data?.requestId !== active) return;
             settle(data);
           };
-          owner.onerror = owner.onmessageerror = () => {
-            if (owner !== worker) return;
-            release();
-            if (active !== null) settle({ requestId: active, error: 'worker' });
-          };
+          owner.addEventListener('error', fail);
+          owner.addEventListener('messageerror', fail);
         }
         worker.postMessage(msg, transferList);
       } catch {
@@ -922,23 +928,34 @@ export function Bonds({
       onBondsUpdateRef.current?.({ source: 'cpu', count: detail.kinds.covalent + detail.kinds.coordination, detail });
       return;
     }
+    // A singleton has no possible pairs, so there is no worker reply to await.
+    if (visible && frame.natoms === 1 && recipe === DISTANCE_RECIPE_ID) {
+      const detail = bondsUpdateDetail(recipe, 0, tolerance);
+      detail.distance = {
+        frame: frameIndex ?? 0, hidden: hiddenAtomTypesKey,
+        pairs: EMPTY_BOND_PAIRS, distances: EMPTY_BOND_DISTANCES,
+      };
+      onBondsUpdateRef.current?.({ source: 'none', count: 0, detail });
+      return;
+    }
     if (starting.current && coverage !== UPDATING) return;
     const detail = (bondSource === 'none' && !coverage) || recipe === null
       ? undefined
       : bondsUpdateDetail(recipe, bondCount, tolerance);
     if (detail && recipe !== 'source') {
       if (coverage) detail.coverage = coverage;
-      const small = frame.natoms <= 2000 && (!coverage || coverage.status === 'recovered');
+      const complete = !coverage || coverage.status === 'recovered';
       detail.distance = {
         frame: frameIndex ?? 0, hidden: hiddenAtomTypesKey,
-        ...(small ? {
-          pairs: bondCount <= 5000 ? bondPairs : bondPairs.slice(0, 10000),
-          distances: bondCount <= 5000 ? bondDistances : bondDistances.slice(0, 5000),
-        } : {}),
+        // The renderer replaces this array on each result. Export can safely
+        // share it, even when the public per-pair list is capped or unavailable.
+        pairs: complete ? bondPairs : undefined,
+        distances: complete && frame.natoms <= 2000
+          ? bondDistances.subarray(0, 5000) : undefined,
       };
     }
     onBondsUpdateRef.current?.({ source: bondSource, count: bondCount, detail });
-  }, [bondCount, bondSource, coverage, drawnMolecular, perceivedBonds, recipe, tolerance, frameIndex, frame.natoms, hiddenAtomTypesKey, bondPairs, bondDistances]);
+  }, [bondCount, bondSource, coverage, drawnMolecular, perceivedBonds, recipe, tolerance, frameIndex, frame.natoms, hiddenAtomTypesKey, bondPairs, bondDistances, visible]);
 
   // ─── Capacity management ───────────────────────────────────────────
   // Grow on demand (with headroom), shrink when sustainably under-utilized.

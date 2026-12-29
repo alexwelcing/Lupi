@@ -9,7 +9,7 @@ const fallbackMocks = vi.hoisted(() => ({
   gpuUnsupported: false,
   gpuCompute: vi.fn(async (): Promise<BondReadback | null> => null),
   workerPostMessage: vi.fn(),
-  failWorker: null as (() => void) | null,
+  failWorker: null as ((kind?: string) => void) | null,
   workerTerminate: vi.fn(),
   deliverWorkerMessage: null as ((data: unknown) => void) | null,
 }));
@@ -23,13 +23,12 @@ vi.mock('./useBondGpuPipeline', () => ({
 }));
 
 vi.mock('./bondWorker.ts?worker', () => ({
-  default: class MockBondWorker {
+  default: class MockBondWorker extends EventTarget {
     onmessage: ((event: MessageEvent) => void) | null = null;
 
-    onerror: (() => void) | null = null;
-
     constructor() {
-      fallbackMocks.failWorker = () => this.onerror?.();
+      super();
+      fallbackMocks.failWorker = (kind = 'error') => this.dispatchEvent(new Event(kind));
       fallbackMocks.deliverWorkerMessage = (data) =>
         this.onmessage?.({ data } as MessageEvent);
     }
@@ -81,6 +80,73 @@ describe('bond inference backend fallback', () => {
     fallbackMocks.workerPostMessage.mockClear();
     fallbackMocks.workerTerminate.mockClear();
     fallbackMocks.deliverWorkerMessage = null;
+  });
+
+  it.each([[2000, 1], [2001, 1], [1120, 5000], [1122, 5001]])(
+    'retains the complete drawn pairs for export at %i atoms and %i links without copying',
+    async (natoms, count) => {
+      const onBondsUpdate = vi.fn();
+      const pairs = new Int32Array(count * 2);
+      for (let i = 0, k = 0; k < count; i++) {
+        for (let j = i + 1; j < natoms && k < count; j++, k++) {
+          pairs[2 * k] = i;
+          pairs[2 * k + 1] = j;
+        }
+      }
+      const distances = new Float32Array(count).fill(1.25);
+      fallbackMocks.gpuCompute.mockResolvedValueOnce({ pairs, count, distances });
+      const renderer = await ReactThreeTestRenderer.create(React.createElement(Bonds, {
+        frame: { ...inferableFrame(), natoms, positions: new Float32Array(natoms * 3), types: new Int32Array(natoms).fill(6) },
+        useGpu: true, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+      }));
+      try {
+        await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0].count).toBe(count));
+        const { distance } = onBondsUpdate.mock.calls.at(-1)?.[0].detail;
+        expect(distance.pairs).toBe(pairs);
+        if (natoms > 2000) expect(distance.distances).toBeUndefined();
+        else expect(distance.distances).toHaveLength(Math.min(count, 5000));
+      } finally { await renderer.unmount(); }
+    },
+  );
+
+  it.each([false, true])('commits a complete empty distance layer for one atom (GPU %s)', async (useGpu) => {
+    const onBondsUpdate = vi.fn();
+    const renderer = await ReactThreeTestRenderer.create(React.createElement(Bonds, {
+      frame: { ...inferableFrame(), natoms: 1, types: new Int32Array([6]), positions: new Float32Array(3) },
+      frameIndex: 4, useGpu, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+    }));
+    try {
+      const report = onBondsUpdate.mock.calls.at(-1)?.[0];
+      expect(report).toMatchObject({ count: 0, source: 'none', detail: {
+        recipe: 'lupi-bonds.distance.v1', distance: { frame: 4, hidden: '', pairs: new Int32Array(), distances: new Float32Array() },
+      } });
+      expect(report.detail.coverage).toBeUndefined();
+      expect(fallbackMocks.workerPostMessage).not.toHaveBeenCalled();
+      expect(fallbackMocks.gpuCompute).not.toHaveBeenCalled();
+    } finally { await renderer.unmount(); }
+  });
+
+  it('retires a broken worker on messageerror without looping or accepting its late reply', async () => {
+    const frame = inferableFrame();
+    const onBondsUpdate = vi.fn();
+    const render = () => React.createElement(Bonds, {
+      frame, useGpu: false, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+    });
+    const renderer = await ReactThreeTestRenderer.create(render());
+    try {
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce());
+      const { requestId } = fallbackMocks.workerPostMessage.mock.calls[0][0];
+      fallbackMocks.failWorker?.('messageerror');
+      await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail?.coverage).toMatchObject({
+        status: 'unavailable', reason: 'worker',
+      }));
+      fallbackMocks.failWorker?.('messageerror');
+      fallbackMocks.deliverWorkerMessage?.({ requestId, count: 0, bondPairs: new Int32Array(), distances: new Float32Array() });
+      await renderer.update(render());
+      expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail.coverage.status).toBe('unavailable');
+      expect(fallbackMocks.workerTerminate).toHaveBeenCalledOnce();
+      expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce();
+    } finally { await renderer.unmount(); }
   });
 
   it('rechecks a 0.03 Å crossing, including a change from complete to partial and back', async () => {
@@ -178,7 +244,7 @@ describe('bond inference backend fallback', () => {
     } finally { await renderer.unmount(); }
   });
 
-  it.each(['request', 'fatal'])('advances queued B once after a stale %s failure in A', async (failure) => {
+  it.each(['request', 'fatal', 'messageerror'])('advances queued B once after a stale %s failure in A', async (failure) => {
     const onBondsUpdate = vi.fn();
     const frame = inferableFrame();
     const render = () => React.createElement(Bonds, {
@@ -194,10 +260,10 @@ describe('bond inference backend fallback', () => {
       const late = fallbackMocks.deliverWorkerMessage!;
       await renderer.update(render());
       await vi.waitFor(() => expect(fallbackMocks.gpuCompute).toHaveBeenCalledTimes(2));
-      if (failure === 'fatal') fallbackMocks.failWorker?.();
+      if (failure !== 'request') fallbackMocks.failWorker?.(failure === 'fatal' ? 'error' : failure);
       else late({ requestId: first, error: 'worker' });
       await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(2));
-      expect(fallbackMocks.workerTerminate).toHaveBeenCalledTimes(failure === 'fatal' ? 1 : 0);
+      expect(fallbackMocks.workerTerminate).toHaveBeenCalledTimes(failure === 'request' ? 0 : 1);
       const result = { count: 1, bondPairs: new Int32Array([0, 1]), distances: new Float32Array([1.2]) };
       late({ ...result, requestId: first });
       expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail.coverage.status).toBe('retrying');

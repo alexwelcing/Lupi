@@ -73,7 +73,7 @@ import {
   type BackgroundGradientStyle,
 } from './equirectTexture';
 import { assertSceneEnvironmentReady, sceneEnvironmentLoadFailed } from './sceneEnvironment';
-import { MOLECULAR_RECIPE_ID } from '@atlas/core/bonds';
+import { DISTANCE_RECIPE_ID, MOLECULAR_RECIPE_ID } from '@atlas/core/bonds';
 import { distanceCoverage, distanceWarning } from './bonds/distanceCoverage';
 import { getPerceivedBonds, resolveFrameRecipe } from './bonds/perceivedBonds';
 import { captureLookFromSpec, resolveCaptureLook } from './export/captureLook';
@@ -281,8 +281,15 @@ function assertCurrentDistanceLayer() {
       layer: 'bonds', reason: coverage.reason, status: coverage.status, limit: coverage.limit,
     });
   }
+  if (recipe !== DISTANCE_RECIPE_ID) return;
   const pairs = state.lastBondDetail?.distance?.pairs;
-  if (recipe === 'lupi-bonds.distance.v1' && pairs && pairs.length === 2 * state.lastBondCount) return pairs;
+  if (!pairs || pairs.length !== 2 * state.lastBondCount) {
+    throw new ModelExportLayerIncompleteError(
+      'The current distance links are unavailable. Wait for them to finish or hide links to export.',
+      { layer: 'bonds', reason: 'missing-drawn-pairs' },
+    );
+  }
+  return pairs;
 }
 
 function captureFailure(error: unknown) {
@@ -814,10 +821,8 @@ export function ExportManager() {
         return resolveTypeColor(atomType);
       };
 
-      // Mirror the live viewer's element-aware bond test:
-      //   d ≤ r_cov(A) + r_cov(B) + tolerance
-      // using the same tolerance the slider controls, so the export matches
-      // the on-screen bond set.
+      // Interactive distance models must use the committed visible indices.
+      // Re-running inference on the CPU can change GPU cutoff decisions.
       const hasSourceBonds = (currentFrame.bonds?.length ?? 0) > 0;
       const mayInferBonds = state.showBonds
         && !hasSourceBonds
@@ -834,9 +839,10 @@ export function ExportManager() {
         );
       }
 
+      const drawnDistancePairs = req.artifactSpec ? undefined : assertCurrentDistanceLayer();
       let covalentRadii: Float32Array | undefined;
       let bondTypes: Int32Array | undefined;
-      if (mayInferBonds) {
+      if (mayInferBonds && !drawnDistancePairs) {
         covalentRadii = new Float32Array(119);
         bondTypes = new Int32Array(currentFrame.natoms);
         for (let i = 0; i < currentFrame.natoms; i++) {
@@ -861,7 +867,6 @@ export function ExportManager() {
         ? computeUsdzFraming(currentFrame, state.hiddenAtomTypes)
         : { center: [0, 0, 0] as [number, number, number], arScale: 1 };
 
-      const drawnDistancePairs = req.artifactSpec ? undefined : assertCurrentDistanceLayer();
       const builtExport = await buildExportScene(currentFrame, {
         format: isUsdZ ? 'usdz' : 'glb',
         delivery: req.artifactDelivery?.inline
