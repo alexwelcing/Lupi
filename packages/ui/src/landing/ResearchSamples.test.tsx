@@ -14,6 +14,7 @@ it('keeps a late preview for one sample out of the next sample’s download and 
   vi.stubGlobal('fetch', fetch);
   render(<ResearchSamples />);
   expect(fetch).not.toHaveBeenCalled();
+  expect(screen.getByRole('img', { name: /GPAW energies/ })).toBeTruthy();
   const open = screen.getByRole('link', { name: 'Open in viewer' });
   const download = screen.getByRole('link', { name: 'Download' });
   expect(open.getAttribute('href')).toBe('/?sim=z1_science_path_27');
@@ -24,6 +25,8 @@ it('keeps a late preview for one sample out of the next sample’s download and 
   fireEvent.click(screen.getByRole('button', { name: 'OMol25' }));
   await act(async () => respond(new Response('87\nLithium path')));
   expect(screen.queryByText(/Lithium path/)).toBeNull();
+  expect(screen.queryByRole('img', { name: /GPAW energies/ })).toBeNull();
+  expect(screen.getByText('26 atoms · Å')).toBeTruthy();
   expect(download.getAttribute('href')).toBe('/datasets/omol25/featured/omol25_nv_1008.xyz');
   expect(open.getAttribute('href')).toBe('/?load=' + download.getAttribute('href'));
   expect(fetch).toHaveBeenCalledTimes(1);

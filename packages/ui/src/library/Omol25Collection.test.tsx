@@ -104,7 +104,7 @@ describe('OMol25 remote browser', () => {
     fireEvent.change(input, { target: { value: '841736' } });
     expect(screen.getByRole('button', { name: 'Go to row' }).hasAttribute('disabled')).toBe(true);
     expect(requests).toHaveLength(2);
-    fireEvent.change(input, { target: { value: '841735' } });
+    fireEvent.change(input, { target: { value: '#841,735' } });
     fireEvent.click(screen.getByRole('button', { name: 'Go to row' }));
     const download = await screen.findByRole('link', { name: /Download XYZ for C6H6, All train row 841735/ });
     expect(download.getAttribute('href')).toBe('/v1/datasets/omol25/all-train-preview/structures/841735.xyz');

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   OMOL25_ATTRIBUTION_URL,
   OMOL25_MASTHEAD_BOND_SENTENCE,
@@ -6,6 +6,7 @@ import {
   OMOL25_SHELF_LABELS,
   OMOL25_SHELVES,
   omol25Collection,
+  omolRecordId,
   omolStructurePath,
   type OmolShelfId,
 } from '@atlas/core/omol25';
@@ -28,9 +29,18 @@ import { ElementChips } from '../switcher/ElementChips';
 import { OmolOpenerStatus, OmolPickTiles, useOmolOpener } from '../landing/OmolShelf';
 import { OMOL_PICKS } from '../landing/omolShelf.data';
 import { trackLibrarySearch } from './trackLibrarySearch';
+import { exactOmolTerm, searchTerms } from './omolLookup';
 import './omol-catalog.css';
 import { useLibraryQuery } from './useLibraryQuery';
 
+const OmolSearch = lazy(() => import('./OmolSearch').then((module) => ({ default: module.OmolSearch })));
+
+// ColabFit landing pages with the complete source files. Never prefetch a shard.
+const FULL_SOURCES: Partial<Record<RemoteOmolCollectionId, { dataset: string; size: string }>> = {
+  'all-train-preview': { dataset: 'DS_bzcf331ql8ji_0', size: '305.6 GB' },
+  'train-4m-preview': { dataset: 'DS_k8m3sm6ves4u_0', size: '12.3 GB' },
+  'validation-preview': { dataset: 'DS_lcjsp7ctc1hy_0', size: '14.2 GB' },
+};
 const PAGE_SIZE = 24;
 const FACET_PAGE = 36;
 const DEBOUNCE_MS = 260;
@@ -61,10 +71,6 @@ export function compactCount(value: number): string {
   return value.toLocaleString();
 }
 
-function looksLikeFormula(text: string): boolean {
-  return text.length > 0 && /^[A-Z][A-Za-z0-9()[\]+.\-]*$/.test(text);
-}
-
 function isRemoteCollection(value: string | null): value is RemoteOmolCollectionId {
   return value !== null && FALLBACK_OMOL_COLLECTIONS.some((collection) => collection.id === value);
 }
@@ -72,6 +78,7 @@ function isRemoteCollection(value: string | null): value is RemoteOmolCollection
 export function Omol25Collection() {
   const [query, update] = useLibraryQuery();
   const facets = query.view === 'facets';
+  const across = query.view === 'search';
   return (
     <div>
       <details className="omol-picks">
@@ -79,15 +86,22 @@ export function Omol25Collection() {
         <OmolMasthead />
         <FeaturedShelves />
       </details>
-      <div className="student-filters library-chips" role="group" aria-label="OMol25 view">
-        <button type="button" aria-pressed={!facets} onClick={() => update({ view: null, offset: 0 })}>
-          Browse all five
+      <div className="student-filters library-chips omol-views" role="group" aria-label="OMol25 view">
+        <button type="button" aria-pressed={!facets && !across} onClick={() => update({ view: null, q: across ? '' : query.q, offset: 0 })}>
+          Browse
         </button>
-        <button type="button" aria-pressed={facets} onClick={() => update({ view: 'facets', offset: 0 })}>
+        <button type="button" aria-pressed={across} onClick={() => update({ view: 'search', q: across ? query.q : '', offset: 0 })}>
+          Search all five
+        </button>
+        <button type="button" aria-pressed={facets} onClick={() => update({ view: 'facets', q: omolRecordId(query.q) ? '' : query.q, offset: 0 })}>
           Neutral validation filters <small>{compactCount(VALIDATION_ROWS)}</small>
         </button>
       </div>
-      {facets ? <FacetedValidation /> : <RemoteBrowser />}
+      {across ? (
+        <Suspense fallback={<p role="status">Loading search…</p>}>
+          <OmolSearch describeError={omolErrorCopy} />
+        </Suspense>
+      ) : facets ? <FacetedValidation /> : <RemoteBrowser />}
     </div>
   );
 }
@@ -146,11 +160,6 @@ export function FeaturedShelves() {
 const PAGE_TTL_MS = 5 * 60_000;
 const MAX_PAGES = 4;
 
-function searchTerms(text: string) {
-  if (!text) return {};
-  return looksLikeFormula(text) ? { formula: text } : { query: text };
-}
-
 export function RemoteBrowser() {
   const [query, update] = useLibraryQuery();
   const handoff = useLibraryHandoff();
@@ -167,6 +176,7 @@ export function RemoteBrowser() {
   const key = JSON.stringify([collectionId, query.q, query.offset]);
   const collection = collections.find((item) => item.id === collectionId)!;
   const source = omol25Collection(collectionId);
+  const full = FULL_SOURCES[collectionId];
   const maxRow = collection.indexedRows - 1;
 
   useEffect(() => {
@@ -220,11 +230,13 @@ export function RemoteBrowser() {
   const page = loading ? undefined : result?.page;
   const error = loading ? undefined : result?.error;
   const term = text.trim();
-  const rowNumber = /^\d+$/.test(term);
+  const rowNumber = /^(?:#|row[ =]+)?(\d+|\d{1,3}(?:,\d{3})+)$/i.exec(term);
+  const rowIndex = rowNumber ? Number(rowNumber[1].replace(/,/g, '')) : null;
+  const exact = exactOmolTerm(term);
   const pending = term !== query.q;
   const filter = pending ? term.toLowerCase() : '';
   const rows = (page?.rows ?? []).filter((row) => !filter || (rowNumber
-    ? row.rowIndex === Number(filter)
+    ? row.rowIndex === rowIndex
     : [row.formula, row.name, row.configurationId, row.propertyId, ...row.elements]
       .some((value) => value?.toLowerCase().includes(filter))));
   const matches = page?.matchedRows;
@@ -242,7 +254,7 @@ export function RemoteBrowser() {
     top.current?.focus({ preventScroll: true });
     top.current?.scrollIntoView({ block: 'start' });
   };
-  const validation = () => update({ view: 'facets', collection: 'neutral-validation', elements: [], groups: [], q: term, offset: 0 });
+  const validation = () => update({ view: 'facets', collection: 'neutral-validation', elements: [], groups: [], q: exact ?? term, offset: 0 });
 
   const open = async (hit?: MoleculeHit) => {
     if (opening) return;
@@ -275,7 +287,7 @@ export function RemoteBrowser() {
 
   return (
     <div className="library-browser omol-browser">
-      <div className="student-filters library-chips" role="group" aria-label="OMol25 collection">
+      <div className="student-filters library-chips omol-splits" role="group" aria-label="OMol25 collection">
         {collections.map((option) => (
           <button
             key={option.id}
@@ -295,35 +307,46 @@ export function RemoteBrowser() {
         {page?.sourceRevision && (
           <> · <a href={`https://huggingface.co/datasets/${source.repo}/tree/${page.sourceRevision}`} target="_blank" rel="noreferrer">Page revision {page.sourceRevision.slice(0, 8)} ↗</a></>
         )}
+        {full && (
+          <> · <a href={`https://materials.colabfit.org/id/${full.dataset}`} target="_blank" rel="noreferrer">
+            Full source at ColabFit · {full.size} Parquet
+          </a></>
+        )}
       </p>
+      {query.q && page?.partial && <p className="library-coverage">
+        Search covers a partial provider index. More matches may exist outside it.
+      </p>}
       <form className="omol-find" onSubmit={(event) => {
         event.preventDefault();
-        if (rowNumber) show(Number(term), '');
-        else if (collectionId === 'neutral-validation' && term) validation();
+        if (rowIndex !== null) show(rowIndex, '');
+        else if (collectionId === 'neutral-validation' && term && !omolRecordId(term)) validation();
         else if (term === query.q && error) setRetry((n) => n + 1);
-        else show(0, term);
+        else show(0, exact ?? term);
       }}>
         <label className="student-search">
           <span>Formula, text or row 0–{maxRow.toLocaleString()}</span>
           <input type="search" value={text} maxLength={80} autoComplete="off" spellCheck={false}
             autoCapitalize="none" placeholder="C6H6 or a row number" onChange={(event) => setText(event.target.value)} />
         </label>
-        <button type="submit" className="student-secondary" disabled={rowNumber && Number(term) > maxRow}>
+        <button type="submit" className="student-secondary" disabled={rowIndex !== null && rowIndex > maxRow}>
           {rowNumber ? 'Go to row' : 'Search'}
         </button>
       </form>
-      {rowNumber && Number(term) > maxRow && <p className="finder-error" role="alert">Last indexed row is {maxRow.toLocaleString()}.</p>}
+      {rowIndex !== null && rowIndex > maxRow && <p className="finder-error" role="alert">Last indexed row is {maxRow.toLocaleString()}.</p>}
       {filter && !rowNumber && (
         <p className="library-coverage">
           Filtering this page by formula, text or record ID. Search {collectionId === 'neutral-validation'
             ? 'the full neutral validation index by formula, element or group'
-            : 'the collection by exact formula or text'}.
+            : 'the collection by exact formula, record ID or text'}.
         </p>
       )}
       <div className="omol-row-actions">
         <button type="button" className="library-clear" onClick={() => void open()} disabled={!page || opening !== null || randomPool <= 0}>
           {opening === 'random' ? 'Opening…' : fromScreen ? 'Random on page' : 'Random row'}
         </button>
+        {exact && <button type="button" className="library-clear" onClick={() => update({ view: 'search', q: exact, offset: 0 })}>
+          Check all five for {exact}
+        </button>}
         {(query.q || filter || query.offset > 0) && <button type="button" className="library-clear" onClick={() => show(0, '')}>Browse from start</button>}
         {!query.q && !filter && <button type="button" className="library-clear" onClick={() => show(maxRow, '')}>Last row</button>}
       </div>
@@ -331,7 +354,7 @@ export function RemoteBrowser() {
         <div>
           <p className="finder-error" role="alert">{error}</p>
           <button type="button" className="library-clear" onClick={() => setRetry((n) => n + 1)}>Retry</button>
-          {query.q && <button type="button" className="library-clear" onClick={validation}>Search neutral validation locally</button>}
+          {query.q && !omolRecordId(term) && <button type="button" className="library-clear" onClick={validation}>Search neutral validation locally</button>}
         </div>
       )}
       {openError && <p className="finder-error" role="alert">{openError}</p>}
