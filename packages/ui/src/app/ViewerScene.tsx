@@ -64,6 +64,7 @@ import { LupiContactShadow } from '../LupiContactShadow';
 import {
   SPECIMEN_SHADOW,
   specimenShadowEnabled,
+  specimenFloorShadowVisible,
   specimenShadowOpacity,
   specimenShadowPlacement,
   specimenShadowResolution,
@@ -300,6 +301,8 @@ export function ViewerScene({
   const elementColorOverrides = useStore(s => s.elementColorOverrides);
   const atomColorSource = useStore(s => s.atomColorSource);
   const postprocessPreset = useStore(s => s.postprocessPreset);
+  const effectOverrides = useStore(s => s.effectOverrides);
+  const floorShadowOn = specimenFloorShadowVisible(postprocessPreset, effectOverrides);
   const propertyEmissionStrength = useStore(s => s.propertyEmissionStrength);
   const annotations = useStore(s => s.annotations);
   const labelStyle = useStore(s => s.labelStyle);
@@ -551,7 +554,7 @@ export function ViewerScene({
   const shadowCell = showCell ? currentFrame?.boxBounds : undefined;
   const shadowRadius = currentFrame ? displayRadiusRangeForFrame(currentFrame).max * atomScale : 0;
   const specimenShadow = useMemo(() => {
-    if (!currentFrame || !shadowFrameBounds || filterShellOn || postprocessPreset === 'diagram') return null;
+    if (!currentFrame || !shadowFrameBounds || filterShellOn || !floorShadowOn) return null;
     const cellFloor = shadowCell
       ? {
         x: (shadowCell[0] + shadowCell[1]) / 2,
@@ -564,7 +567,7 @@ export function ViewerScene({
     return specimenShadowPlacement(shadowFrameBounds, shadowRadius, cellFloor);
     // currentFrame only gates presence; placement follows the global bounds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(currentFrame), shadowFrameBounds, filterShellOn, postprocessPreset, shadowCell, shadowRadius]);
+  }, [Boolean(currentFrame), shadowFrameBounds, filterShellOn, floorShadowOn, shadowCell, shadowRadius]);
   const atomQualityTier: AtomQualityTier = deviceQualityTier === 0 ? 0 : deviceQualityTier === 1 ? 1 : 2;
   const atomCullPixelRadius = !isLargeScene
     ? 0
@@ -776,6 +779,7 @@ export function ViewerScene({
             recipe={bondRecipe}
             perceivedBonds={perceivedBonds}
             showBondContacts={showBondContacts}
+            artifactSpecId={artifactSpecId}
             onBondsUpdate={(info) => useStore.getState().reportBondsUpdate(info.source, info.count, info.detail)}
             onGpuStatusChange={(status) => useStore.getState().setGpuBondsStatus(status)}
             onDrawnBonds={!playing && atomPickingEnabled ? setPickBonds : undefined}

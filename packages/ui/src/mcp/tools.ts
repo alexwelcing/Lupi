@@ -469,7 +469,7 @@ async function handleResetViewer(): Promise<LupiMcpResponseResult> {
  * a boosted scale holds only while the export runs and is put back after it
  * (unless something else changed it meanwhile).
  */
-async function handleExportAsset(request: LupiMcpRequest): Promise<LupiMcpResponseResult> {
+export async function handleExportAsset(request: LupiMcpRequest): Promise<LupiMcpResponseResult> {
   let boost = null as { from: number; to: number } | null;
   try {
     return await exportAsset(request, (from, to) => {

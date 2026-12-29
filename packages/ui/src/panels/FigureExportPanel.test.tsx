@@ -57,7 +57,7 @@ describe('FigureExportPanel chemistry summary', () => {
     const panel = render(<FigureExportPanel />);
     const warning = panel.getByRole('alert');
     if (status === 'partial') expect(warning.textContent).toContain('336 pairs');
-    for (const id of ['png', 'jpg', 'glb', 'usdz']) {
+    for (const id of ['png', 'jpg', 'transparent-png', 'glb', 'usdz']) {
       const button = panel.getByTestId('export-' + id) as HTMLButtonElement;
       expect(button.disabled).toBe(true);
       fireEvent.click(button);
@@ -79,6 +79,25 @@ describe('FigureExportPanel chemistry summary', () => {
     expect(note.id).not.toBe('');
     expect(note.textContent).toContain('GLB');
     expect(note.textContent).toContain('inferred');
+  });
+
+  it('provides exact custom pixel sizes and rejects invalid dimensions', () => {
+    loadFrame(true);
+    const panel = render(<FigureExportPanel />);
+    fireEvent.click(panel.getByText('Transparent PNG · custom size'));
+    const w = panel.getByLabelText('Transparent PNG width');
+    const h = panel.getByLabelText('Transparent PNG height');
+    const button = panel.getByTestId('export-transparent-png') as HTMLButtonElement;
+    fireEvent.change(w, { target: { value: '2800' } });
+    fireEvent.change(h, { target: { value: '1116' } });
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain('2800 × 1116');
+    fireEvent.change(w, { target: { value: '4097' } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(w, { target: { value: '2800.5' } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(w, { target: { value: '2800' } });
+    expect(button.disabled).toBe(false);
   });
 
   it('shows a formula only for completely mapped element types', () => {

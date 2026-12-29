@@ -43,7 +43,7 @@ export { AtomClusters } from './AtomClusters';
 export { buildClusters, MAX_GRID_DIM, clusterCellRadius } from './ClusterBuilder';
 export type { Clusters } from './ClusterBuilder';
 export { SimulationCell } from './SimulationCell';
-export { Bonds, DEFAULT_CUTOFFS, buildTypeCutoffs } from './Bonds';
+export { Bonds, DEFAULT_CUTOFFS, buildTypeCutoffs, LUPI_ARTIFACT_BONDS_LAYER } from './Bonds';
 export { bondsUpdateDetail, resolveBondTopologyMode, validateSourceBondTopology } from './bondTopology';
 export type { BondTopologyMode, BondsUpdateDetail, SourceBondTopologyValidation } from './bondTopology';
 export { useBondGpuPipeline } from './useBondGpuPipeline';

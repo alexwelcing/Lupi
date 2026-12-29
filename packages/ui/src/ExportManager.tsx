@@ -79,6 +79,7 @@ import { getPerceivedBonds, resolveFrameRecipe } from './bonds/perceivedBonds';
 import { captureLookFromSpec, resolveCaptureLook } from './export/captureLook';
 import {
   inspectArtifactAtomSceneReadiness,
+  inspectArtifactBondSceneReadiness,
   inspectArtifactVectorGlyphSceneReadiness,
 } from './export/artifactSceneReadiness';
 
@@ -510,6 +511,16 @@ function ImageCaptureFrameLifecycle({
           // demand loop alive until every tagged atom mesh carries the exact
           // artifact revision; the export timeout remains the fail-closed
           // bound if the scene can never apply it.
+          invalidate();
+          return;
+        }
+      }
+      if (request.artifactSpec?.layers.bonds) {
+        const appliedCount = (request.artifactSpec.view.bonds as { appliedCount?: unknown } | undefined)?.appliedCount;
+        if (!request.specId || typeof appliedCount !== 'number') {
+          throw new Error('Artifact bond capture is missing its source-pair receipt.');
+        }
+        if (!inspectArtifactBondSceneReadiness(scene, request.specId, appliedCount)) {
           invalidate();
           return;
         }
