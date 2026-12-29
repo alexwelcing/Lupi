@@ -518,7 +518,7 @@ function ImageCaptureFrameLifecycle({
       if (request.artifactSpec?.layers.bonds) {
         const appliedCount = (request.artifactSpec.view.bonds as { appliedCount?: unknown } | undefined)?.appliedCount;
         if (!request.specId || typeof appliedCount !== 'number') {
-          throw new Error('Artifact bond capture is missing its source-pair receipt.');
+          throw new Error('Artifact bond capture is missing its applied-pair receipt.');
         }
         if (!inspectArtifactBondSceneReadiness(scene, request.specId, appliedCount)) {
           invalidate();

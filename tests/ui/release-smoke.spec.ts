@@ -31,6 +31,27 @@ test('release: Worker health', async ({ request }) => {
   expect(await response.json()).toMatchObject({ ready: true, bindings: { webAssets: true } });
 });
 
+test('release: built-in caffeine with inferred links downloads a transparent PNG', async ({ page }, testInfo) => {
+  await page.goto('/?sim=caffeine&renderer=webgl2', { waitUntil: 'commit' });
+  await ready(page, 24);
+  await expect.poll(() => page.evaluate(() => window.__lupiViewerMcp!.state().bondCount)).toBe(25);
+  expect(await page.evaluate(() => window.__lupiViewerMcp!.state().bondTopology)).toBe('inferred');
+  await page.getByRole('button', { name: 'Export command' }).click();
+  await page.getByText('Transparent PNG · custom size', { exact: true }).click();
+  await page.getByLabel('Transparent PNG width').fill('320');
+  await page.getByLabel('Transparent PNG height').fill('240');
+  const download = page.waitForEvent('download');
+  await page.getByTestId('export-transparent-png').click();
+  const png = await download;
+  const path = testInfo.outputPath('release-caffeine-inferred.png');
+  await png.saveAs(path);
+  const { readFile } = await import('node:fs/promises');
+  const bytes = await readFile(path);
+  expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20), bytes[25]]).toEqual([320, 240, 6]);
+  await testInfo.attach('release-caffeine-inferred.png', { path, contentType: 'image/png' });
+});
+
 test('release: desktop discovery, learning, menus and PNG', async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

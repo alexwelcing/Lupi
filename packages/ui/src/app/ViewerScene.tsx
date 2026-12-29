@@ -22,7 +22,7 @@ import { MOLECULAR_RECIPE_ID } from '@atlas/core/bonds';
 import { getPerceivedBonds, molecularBondStubReach, resolveFrameRecipe } from '../bonds/perceivedBonds';
 import { AtomClusters } from '@atlas/scene/AtomClusters';
 import { Bonds } from '@atlas/scene/Bonds';
-import { emitIntent, validateSourceBondTopology } from '@atlas/scene';
+import { emitIntent, validateSourceBondTopology, distanceBondCutoff } from '@atlas/scene';
 import { SimulationCell } from '@atlas/scene/SimulationCell';
 import { VectorGlyphs, type VectorGlyphStats } from '@atlas/scene';
 import {
@@ -450,7 +450,7 @@ export function ViewerScene({
     return {
       available: true,
       inferenceAllowed: true,
-      cutoff: Math.min(6, 2 * (maxR || 1.4) + bondTolerance + 0.5),
+      cutoff: distanceBondCutoff(maxR, bondTolerance),
     };
   }, [bondTolerance, renderedFrame, showBonds]);
 

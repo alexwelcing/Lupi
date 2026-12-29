@@ -583,7 +583,7 @@ export function FigureExportPanel({
             </div>
             <p style={{ fontSize: 12, lineHeight: 1.45 }}>
               Exact pixels (64–4096 per side), not print DPI. Turn off Contact shadows in Style for clean artwork.
-              Visible links require a supported single-frame source topology.
+              Visible links require a supported small single-frame graph. Inferred links remain visual guides, not verified bond orders.
             </p>
             <ExportAction testId="export-transparent-png" icon={<IconDownload />}
               label="Export transparent PNG" meta={validPrintSize ? `${printWidth} × ${printHeight}` : 'Enter a valid size'}
