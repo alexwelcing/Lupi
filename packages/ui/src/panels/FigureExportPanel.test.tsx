@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockFrame } from '@atlas/core/test-utils';
 import { useStore } from '../store';
@@ -43,6 +43,30 @@ describe('FigureExportPanel chemistry summary', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it.each(['partial', 'unavailable', 'retrying', 'updating'] as const)('blocks unlabeled %s downloads until the user hides links', (status) => {
+    loadFrame(true);
+    useStore.setState({ showBonds: true });
+    useStore.getState().reportBondsUpdate('cpu', 336, {
+      recipe: 'lupi-bonds.distance.v1', tolerance: 0.45,
+      coverage: { status, reason: 'cpu-limit', limit: 336 },
+      kinds: { covalent: 336, coordination: 0, ionicContact: 0 },
+      evidence: { long: 0, removed: 0, nearMiss: 0, clashes: 0 },
+    });
+    const panel = render(<FigureExportPanel />);
+    const warning = panel.getByRole('alert');
+    if (status === 'partial') expect(warning.textContent).toContain('336 pairs');
+    for (const id of ['png', 'jpg', 'glb', 'usdz']) {
+      const button = panel.getByTestId('export-' + id) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(useStore.getState().exportRequest.type).toBeNull();
+    fireEvent.click(panel.getByRole('button', { name: 'Hide links to export' }));
+    expect(useStore.getState().showBonds).toBe(false);
+    expect(panel.queryByRole('alert')).toBeNull();
+    expect((panel.getByTestId('export-glb') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows a formula only for completely mapped element types', () => {

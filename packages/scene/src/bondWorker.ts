@@ -15,6 +15,7 @@
 
 import {
   detectBondsCpu,
+  BondWorkLimitError,
   computeBondStats,
   computeMEAMScreening,
   type BondDetectInput,
@@ -39,7 +40,15 @@ interface BondWorkerOutput extends BondDetectOutput {
 }
 
 self.onmessage = (e: MessageEvent<BondWorkerInput>) => {
-  const input = e.data;
+  try {
+    runDetection(e.data);
+  } catch (error) {
+    // A request-local failure leaves the worker alive and must only settle its own id.
+    self.postMessage({ requestId: e.data.requestId, error: error instanceof BondWorkLimitError ? 'work-limit' : 'worker' });
+  }
+};
+
+function runDetection(input: BondWorkerInput) {
   const { requestId, positions, types, natoms, bonds: precomputedBonds, computeStats = false, meamScreening = false } = input;
 
   let output: BondWorkerOutput;
@@ -84,4 +93,4 @@ self.onmessage = (e: MessageEvent<BondWorkerInput>) => {
   }
 
   (self as any).postMessage(output, transferList);
-};
+}

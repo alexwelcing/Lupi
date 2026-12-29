@@ -13,11 +13,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { DEFAULT_BOND_TOLERANCE, MOLECULAR_RECIPE_ID } from '@atlas/core/bonds';
 import { omolSignedCharge } from '@atlas/core/omol25';
 import type { Frame } from '@atlas/core/types';
+import type { BondsUpdateDetail } from '@atlas/scene';
 import { useStore } from '../store';
 import { useComfort } from '../motion/comfort';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { setViewOccluder } from '../camera/viewInset';
 import { resolveFrameRecipe } from './perceivedBonds';
+import { distanceWarning } from './distanceCoverage';
 import { requestBondMethodFocus } from './BondMethodSection';
 
 const OCCLUDER_ID = 'bond-legend';
@@ -35,8 +37,24 @@ export type BondLegendMode = 'molecular' | 'distance';
 export function bondLegendCopy(opts: {
   frame: Pick<Frame, 'chemistry' | 'sourceRecord'>;
   mode: BondLegendMode;
+  coverage?: BondsUpdateDetail['coverage'];
   tolerance: number;
 }): { title: string; collapsed: string; adjusted: string | null; supplies: string | null } {
+  if (opts.mode === 'distance' && opts.coverage) {
+    const { status, reason } = opts.coverage;
+    const title = {
+      updating: 'Updating distance links…',
+      retrying: 'Checking distance links on CPU…',
+      recovered: 'Distance links recalculated on CPU',
+      partial: 'Partial distance links',
+      unavailable: 'Distance links unavailable',
+    }[status];
+    const supplies = status === 'recovered'
+      ? reason === 'grid' ? 'The GPU grid could not hold all atoms.'
+        : reason === 'output' ? 'The GPU pair buffer filled up.' : 'GPU detection failed.'
+      : distanceWarning(opts.coverage);
+    return { title, collapsed: title, adjusted: null, supplies };
+  }
   if (opts.mode === 'distance') {
     return { title: 'Distance-only guides', collapsed: 'Distance-only guides', adjusted: null, supplies: null };
   }
@@ -119,6 +137,7 @@ export function BondLegendHUD({
   const bondProfile = useStore((s) => s.bondProfile);
   const tolerance = useStore((s) => s.bondTolerance);
   const frameCount = useStore((s) => s.file?.trajectory.totalFrames ?? 1);
+  const coverage = useStore((s) => s.lastBondDetail?.coverage);
   const comfort = useComfort();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
 
@@ -126,6 +145,7 @@ export function BondLegendHUD({
   if (frame && showBonds) {
     const recipe = resolveFrameRecipe(frame, { profile: bondProfile, frameCount });
     if (recipe === MOLECULAR_RECIPE_ID) mode = 'molecular';
+    else if (coverage && recipe && recipe !== 'source') mode = 'distance';
     else if (bondProfile === 'distance' && resolveFrameRecipe(frame, { profile: 'auto', frameCount }) === MOLECULAR_RECIPE_ID) {
       mode = 'distance';
     }
@@ -176,7 +196,7 @@ export function BondLegendHUD({
   }, []);
 
   if (!frame || !mode) return null;
-  const copy = bondLegendCopy({ frame, mode, tolerance });
+  const copy = bondLegendCopy({ frame, mode, tolerance, coverage });
   const bottom = 12 + bottomOffset + (stackHeight > 0 ? stackHeight + STACK_GAP_PX : 0);
   const button = {
     color: INK,
@@ -194,6 +214,7 @@ export function BondLegendHUD({
       data-testid="bond-legend"
       role="note"
       aria-label="Bond legend"
+      aria-live={coverage ? 'polite' : undefined}
       style={{
         position: 'absolute',
         left: 12,

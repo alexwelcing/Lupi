@@ -1,13 +1,15 @@
 import React from 'react';
 import ReactThreeTestRenderer from '@react-three/test-renderer/webgpu';
+import type { BondReadback } from '@atlas/renderer';
 import type { Frame } from '@atlas/core/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fallbackMocks = vi.hoisted(() => ({
   gpuReady: false,
   gpuUnsupported: false,
-  gpuCompute: vi.fn(async () => null),
+  gpuCompute: vi.fn(async (): Promise<BondReadback | null> => null),
   workerPostMessage: vi.fn(),
+  failWorker: null as ((kind?: string) => void) | null,
   workerTerminate: vi.fn(),
   deliverWorkerMessage: null as ((data: unknown) => void) | null,
 }));
@@ -21,10 +23,12 @@ vi.mock('./useBondGpuPipeline', () => ({
 }));
 
 vi.mock('./bondWorker.ts?worker', () => ({
-  default: class MockBondWorker {
+  default: class MockBondWorker extends EventTarget {
     onmessage: ((event: MessageEvent) => void) | null = null;
 
     constructor() {
+      super();
+      fallbackMocks.failWorker = (kind = 'error') => this.dispatchEvent(new Event(kind));
       fallbackMocks.deliverWorkerMessage = (data) =>
         this.onmessage?.({ data } as MessageEvent);
     }
@@ -42,6 +46,7 @@ vi.mock('./bondWorker.ts?worker', () => ({
 import * as THREE from 'three';
 import type { MeshBasicNodeMaterial } from 'three/webgpu';
 import { Bonds } from './Bonds';
+import { detectBondsCpu } from './bondDetectCpu';
 import { BOND_ATTR, BOND_COLOR_STRIDE } from './tsl/bondImpostorMaterial';
 import { getLupiUniforms } from './tsl/lupiUniforms';
 
@@ -71,10 +76,274 @@ describe('bond inference backend fallback', () => {
   beforeEach(() => {
     fallbackMocks.gpuReady = false;
     fallbackMocks.gpuUnsupported = false;
-    fallbackMocks.gpuCompute.mockClear();
+    fallbackMocks.gpuCompute.mockReset();
     fallbackMocks.workerPostMessage.mockClear();
     fallbackMocks.workerTerminate.mockClear();
     fallbackMocks.deliverWorkerMessage = null;
+  });
+
+  it.each([[2000, 1], [2001, 1], [1120, 5000], [1122, 5001]])(
+    'retains the complete drawn pairs for export at %i atoms and %i links without copying',
+    async (natoms, count) => {
+      const onBondsUpdate = vi.fn();
+      const pairs = new Int32Array(count * 2);
+      for (let i = 0, k = 0; k < count; i++) {
+        for (let j = i + 1; j < natoms && k < count; j++, k++) {
+          pairs[2 * k] = i;
+          pairs[2 * k + 1] = j;
+        }
+      }
+      const distances = new Float32Array(count).fill(1.25);
+      fallbackMocks.gpuCompute.mockResolvedValueOnce({ pairs, count, distances });
+      const renderer = await ReactThreeTestRenderer.create(React.createElement(Bonds, {
+        frame: { ...inferableFrame(), natoms, positions: new Float32Array(natoms * 3), types: new Int32Array(natoms).fill(6) },
+        useGpu: true, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+      }));
+      try {
+        await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0].count).toBe(count));
+        const { distance } = onBondsUpdate.mock.calls.at(-1)?.[0].detail;
+        expect(distance.pairs).toBe(pairs);
+        if (natoms > 2000) expect(distance.distances).toBeUndefined();
+        else expect(distance.distances).toHaveLength(Math.min(count, 5000));
+      } finally { await renderer.unmount(); }
+    },
+  );
+
+  it.each([false, true])('commits a complete empty distance layer for one atom (GPU %s)', async (useGpu) => {
+    const onBondsUpdate = vi.fn();
+    const renderer = await ReactThreeTestRenderer.create(React.createElement(Bonds, {
+      frame: { ...inferableFrame(), natoms: 1, types: new Int32Array([6]), positions: new Float32Array(3) },
+      frameIndex: 4, useGpu, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+    }));
+    try {
+      const report = onBondsUpdate.mock.calls.at(-1)?.[0];
+      expect(report).toMatchObject({ count: 0, source: 'none', detail: {
+        recipe: 'lupi-bonds.distance.v1', distance: { frame: 4, hidden: '', pairs: new Int32Array(), distances: new Float32Array() },
+      } });
+      expect(report.detail.coverage).toBeUndefined();
+      expect(fallbackMocks.workerPostMessage).not.toHaveBeenCalled();
+      expect(fallbackMocks.gpuCompute).not.toHaveBeenCalled();
+    } finally { await renderer.unmount(); }
+  });
+
+  it('retires a broken worker on messageerror without looping or accepting its late reply', async () => {
+    const frame = inferableFrame();
+    const onBondsUpdate = vi.fn();
+    const render = () => React.createElement(Bonds, {
+      frame, useGpu: false, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+    });
+    const renderer = await ReactThreeTestRenderer.create(render());
+    try {
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce());
+      const { requestId } = fallbackMocks.workerPostMessage.mock.calls[0][0];
+      fallbackMocks.failWorker?.('messageerror');
+      await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail?.coverage).toMatchObject({
+        status: 'unavailable', reason: 'worker',
+      }));
+      fallbackMocks.failWorker?.('messageerror');
+      fallbackMocks.deliverWorkerMessage?.({ requestId, count: 0, bondPairs: new Int32Array(), distances: new Float32Array() });
+      await renderer.update(render());
+      expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail.coverage.status).toBe('unavailable');
+      expect(fallbackMocks.workerTerminate).toHaveBeenCalledOnce();
+      expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce();
+    } finally { await renderer.unmount(); }
+  });
+
+  it('rechecks a 0.03 Å crossing, including a change from complete to partial and back', async () => {
+    const sourceKey = {};
+    const onBondsUpdate = vi.fn();
+    const render = (end: number) => {
+      const positions = new Float32Array(27 * 3);
+      for (let i = 0; i < 25; i++) positions[i * 3 + 1] = i / 2000;
+      positions[75] = end;
+      positions[78] = 10;
+      const frame = { ...inferableFrame(), natoms: 27, types: new Int32Array(27).fill(6), positions };
+      return React.createElement(Bonds, { frame, sourceKey, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+        maxBondLength: 2.47, inferenceAllowed: true });
+    };
+    const renderer = await ReactThreeTestRenderer.create(render(1.985));
+    const check = async (index: number, count: number, partial: boolean) => {
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(index + 1));
+      const request = fallbackMocks.workerPostMessage.mock.calls[index][0];
+      const result = detectBondsCpu(request);
+      expect(result.count).toBe(count);
+      fallbackMocks.deliverWorkerMessage?.({ ...result, requestId: request.requestId });
+      await vi.waitFor(() => {
+        const report = onBondsUpdate.mock.calls.at(-1)?.[0];
+        expect(report?.count).toBe(count);
+        expect(report?.detail.coverage?.status).toBe(partial ? 'partial' : undefined);
+      });
+    };
+    try {
+      await check(0, 300, false);
+      await renderer.update(render(1.955));
+      await check(1, 324, true);
+      await renderer.update(render(1.955));
+      await renderer.update(render(1.985));
+      await check(2, 300, false);
+    } finally { await renderer.unmount(); }
+  });
+
+  it('recomputes a dense 65-atom cell when a previous frame has just 2016 eligible links', async () => {
+    const sourceKey = {};
+    const onBondsUpdate = vi.fn();
+    const render = (x: number, frameIndex: number) => {
+      const positions = new Float32Array(65 * 3);
+      for (let i = 0; i < 64; i++) positions[i * 3 + 1] = i * 0.001;
+      positions[192] = x;
+      return React.createElement(Bonds, {
+        frame: { ...inferableFrame(), positions, types: new Int32Array(65).fill(6), natoms: 65 },
+        frameIndex, sourceKey, useGpu: true, inferenceAllowed: true, maxBondLength: 2.47,
+        recipe: 'lupi-bonds.distance.v1', onBondsUpdate,
+      });
+    };
+    for (let i = 0; i < 3; i++) {
+      fallbackMocks.gpuCompute.mockResolvedValueOnce({
+        pairs: new Int32Array(), distances: new Float32Array(), count: 0,
+        overflow: { reason: 'grid', maxBonds: 32640 },
+      });
+    }
+    const renderer = await ReactThreeTestRenderer.create(render(1.985, 0));
+    try {
+      for (const [i, x, count] of [[0, 1.985, 2016], [1, 1.955, 2080], [2, 1.985, 2016]]) {
+        if (i) await renderer.update(render(x, i));
+        await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(i + 1));
+        const req = fallbackMocks.workerPostMessage.mock.calls[i][0];
+        const reply = detectBondsCpu(req);
+        expect(reply.count).toBe(count);
+        fallbackMocks.deliverWorkerMessage?.({ requestId: req.requestId, ...reply });
+        await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0]).toMatchObject({
+          count, detail: { coverage: { status: 'recovered' }, distance: { frame: i } },
+        }));
+        const published = onBondsUpdate.mock.calls.filter(([r]) =>
+          r.detail?.distance?.frame === i && r.detail?.coverage?.status === 'recovered');
+        expect(published.map(([r]) => r.count)).toEqual([count]);
+      }
+    } finally { await renderer.unmount(); }
+  });
+
+  it('rechecks GPU overflow after sub-threshold motion, even outside sampled atoms', async () => {
+    const sourceKey = {};
+    const positions = new Float32Array(2002 * 3);
+    const render = () => React.createElement(Bonds, {
+      frame: { ...inferableFrame(), positions: positions.slice(), types: new Int32Array(2002).fill(6), natoms: 2002 },
+      sourceKey, useGpu: true, inferenceAllowed: true, recipe: 'lupi-bonds.distance.v1',
+    });
+    const empty = { pairs: new Int32Array(), distances: new Float32Array(), count: 0 };
+    fallbackMocks.gpuCompute.mockResolvedValueOnce(empty).mockResolvedValueOnce({
+      ...empty, overflow: { reason: 'grid', maxBonds: 1_200_000 },
+    });
+    const renderer = await ReactThreeTestRenderer.create(render());
+    try {
+      await vi.waitFor(() => expect(fallbackMocks.gpuCompute).toHaveBeenCalledTimes(1));
+      positions[3] = 0.03;
+      await renderer.update(render());
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce());
+      await renderer.update(render());
+      expect(fallbackMocks.gpuCompute).toHaveBeenCalledTimes(2);
+    } finally { await renderer.unmount(); }
+  });
+
+  it.each(['request', 'fatal', 'messageerror'])('advances queued B once after a stale %s failure in A', async (failure) => {
+    const onBondsUpdate = vi.fn();
+    const frame = inferableFrame();
+    const render = () => React.createElement(Bonds, {
+      frame, sourceKey: {}, useGpu: true, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+    });
+    const overflow: BondReadback = { pairs: new Int32Array(), distances: new Float32Array(), count: 0,
+      overflow: { reason: 'grid', maxBonds: 32640 } };
+    fallbackMocks.gpuCompute.mockResolvedValueOnce(overflow).mockResolvedValueOnce(overflow);
+    const renderer = await ReactThreeTestRenderer.create(render());
+    try {
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce());
+      const first = fallbackMocks.workerPostMessage.mock.calls[0][0].requestId;
+      const late = fallbackMocks.deliverWorkerMessage!;
+      await renderer.update(render());
+      await vi.waitFor(() => expect(fallbackMocks.gpuCompute).toHaveBeenCalledTimes(2));
+      if (failure !== 'request') fallbackMocks.failWorker?.(failure === 'fatal' ? 'error' : failure);
+      else late({ requestId: first, error: 'worker' });
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(2));
+      expect(fallbackMocks.workerTerminate).toHaveBeenCalledTimes(failure === 'request' ? 0 : 1);
+      const result = { count: 1, bondPairs: new Int32Array([0, 1]), distances: new Float32Array([1.2]) };
+      late({ ...result, requestId: first });
+      expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail.coverage.status).toBe('retrying');
+      const second = fallbackMocks.workerPostMessage.mock.calls[1][0].requestId;
+      fallbackMocks.deliverWorkerMessage?.({ ...result, requestId: second });
+      await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail.coverage.status).toBe('recovered'));
+      expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(2);
+    } finally { await renderer.unmount(); }
+  });
+
+  it('clears a rejected GPU read and stops after one failed CPU retry', async () => {
+    const frame = inferableFrame();
+    const onBondsUpdate = vi.fn();
+    const sourceKey = {};
+    const render = () => React.createElement(Bonds, {
+      frame: { ...frame }, sourceKey, useGpu: true, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+    });
+    fallbackMocks.gpuCompute.mockRejectedValueOnce(new Error('readback failed'));
+    const renderer = await ReactThreeTestRenderer.create(render());
+    try {
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce());
+      const requestId = fallbackMocks.workerPostMessage.mock.calls[0][0].requestId;
+      fallbackMocks.deliverWorkerMessage?.({ requestId, error: 'worker' });
+      await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail.coverage.status).toBe('unavailable'));
+      fallbackMocks.deliverWorkerMessage?.({ requestId, count: 0, bondPairs: new Int32Array(), distances: new Float32Array() });
+      await renderer.update(render());
+      expect(fallbackMocks.gpuCompute).toHaveBeenCalledOnce();
+      expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce();
+      expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail.coverage.status).toBe('unavailable');
+    } finally { await renderer.unmount(); }
+  });
+
+  it('reports unavailable above the CPU guard when GPU compute cannot start', async () => {
+    const onBondsUpdate = vi.fn();
+    fallbackMocks.gpuUnsupported = true;
+    const renderer = await ReactThreeTestRenderer.create(React.createElement(Bonds, {
+      frame: { ...inferableFrame(), natoms: 200_001, positions: new Float32Array(600_003), types: new Int32Array(200_001).fill(6) },
+      onBondsUpdate, inferenceAllowed: true, recipe: 'lupi-bonds.distance.v1',
+    }));
+    try {
+      await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0].detail?.coverage).toMatchObject({
+        status: 'unavailable', reason: 'gpu-unavailable',
+      }));
+      expect(fallbackMocks.workerPostMessage).not.toHaveBeenCalled();
+    } finally { await renderer.unmount(); }
+  });
+
+
+  it('discards overflowing GPU pairs and rejects recovery from an older source of the same size', async () => {
+    const frame = inferableFrame();
+    const onBondsUpdate = vi.fn();
+    const render = (sourceKey: object) => React.createElement(Bonds, {
+      frame, sourceKey, useGpu: true, inferenceAllowed: true, onBondsUpdate, recipe: 'lupi-bonds.distance.v1',
+    });
+    const overflow: BondReadback = {
+      pairs: new Int32Array([0, 1]), distances: new Float32Array([1.2]), count: 1,
+      overflow: { reason: 'grid', maxBonds: 32640 },
+    };
+    fallbackMocks.gpuCompute.mockResolvedValueOnce(overflow).mockResolvedValueOnce(overflow);
+    const renderer = await ReactThreeTestRenderer.create(render({}));
+    try {
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledOnce());
+      const [first] = fallbackMocks.workerPostMessage.mock.calls[0];
+      expect(first.recoveryLimit).toBe(32640);
+      expect(onBondsUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+        count: 0, detail: expect.objectContaining({ coverage: { status: 'retrying', reason: 'grid', limit: 32640 } }),
+      }));
+      await renderer.update(render({}));
+      await vi.waitFor(() => expect(fallbackMocks.gpuCompute).toHaveBeenCalledTimes(2));
+      const reply = (requestId: number) => fallbackMocks.deliverWorkerMessage?.({
+        requestId, count: 1, bondPairs: new Int32Array([0, 1]), distances: new Float32Array([1.2]),
+      });
+      reply(first.requestId);
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(2));
+      expect(onBondsUpdate.mock.calls.every(([r]) => r.count === 0)).toBe(true);
+      reply(fallbackMocks.workerPostMessage.mock.calls[1][0].requestId);
+      await vi.waitFor(() => expect(onBondsUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+        count: 1, source: 'cpu', detail: expect.objectContaining({ coverage: { status: 'recovered', reason: 'grid', limit: 32640 } }),
+      })));
+    } finally { await renderer.unmount(); }
   });
 
   it('dispatches the unchanged frame to the CPU worker when GPU initialization becomes unsupported', async () => {

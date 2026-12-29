@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { ELEMENT_DATA, hasCompleteElementMapping, resolveAtomicNumber } from '@atlas/core';
 import { IconClose } from '../icons';
 import { createKeyframe, type FlythroughSequence } from '../flythrough';
+import { distanceWarning } from '../bonds/distanceCoverage';
 import { useStore } from '../store';
 import { getCameraRig } from '../camera/rigApi';
 import { buildMoleculeStudyFacts, renderStudySheetHtml, studySheetFileName } from '../studyFacts';
@@ -226,6 +227,7 @@ export function FigureExportPanel({
   const lastBondCount = useStore(s => s.lastBondCount);
   const lastBondDetail = useStore(s => s.lastBondDetail);
   const showBonds = useStore(s => s.showBonds);
+  const warning = showBonds ? distanceWarning(lastBondDetail?.coverage) : null;
   const [status, setStatus] = useState<ExportStatus>({
     kind: 'idle',
     label: 'Ready',
@@ -277,11 +279,11 @@ export function FigureExportPanel({
         format: preset.format,
         transparent: false,
         baseName: `${preset.baseName}-${safeName(file.name)}`,
-        onComplete: (success, blob, filename) => {
+        onComplete: (success, blob, filename, failure) => {
           if (success && blob && filename) {
             handoffDownload(blob, filename, preset.label, setStatus);
           } else {
-            setStatus({ kind: 'error', label: `${preset.label} failed` });
+            setStatus({ kind: 'error', label: failure?.message ?? `${preset.label} failed` });
           }
         },
       });
@@ -347,12 +349,12 @@ export function FigureExportPanel({
       format: 'usdz',
       baseName: `Lupi-usdz-${safeName(file.name)}`,
       onProgress: (phase, done, total) => setProgress3d({ target: 'usdz', phase, done, total }),
-      onComplete: (success, blob, filename) => {
+      onComplete: (success, blob, filename, failure) => {
         setProgress3d(null);
         if (success && blob && filename) {
           handoffDownload(blob, filename, 'USDZ', setStatus);
         } else {
-          setStatus({ kind: 'error', label: 'USDZ failed' });
+          setStatus({ kind: 'error', label: failure?.message ?? 'USDZ failed' });
         }
       },
     });
@@ -367,14 +369,14 @@ export function FigureExportPanel({
       format: 'glb',
       baseName: `Lupi-glb-${safeName(file.name)}`,
       onProgress: (phase, done, total) => setProgress3d({ target: 'glb', phase, done, total }),
-      onComplete: (success, blob, filename) => {
+      onComplete: (success, blob, filename, failure) => {
         setProgress3d(null);
         if (success && blob && filename) {
           handoffDownload(blob, filename, 'GLB', setStatus);
         } else if (success) {
           setStatus({ kind: 'success', label: 'Exported GLB' });
         } else {
-          setStatus({ kind: 'error', label: 'GLB failed' });
+          setStatus({ kind: 'error', label: failure?.message ?? 'GLB failed' });
         }
       },
     });
@@ -398,13 +400,13 @@ export function FigureExportPanel({
           motion === 'flythrough' ? createAutoFlythrough(file, cameraPosition, cameraTarget) : undefined,
         durationSeconds: VIDEO_EXPORT.durationSeconds,
         baseName: `Lupi-${motion === 'rotate' ? 'mp4-rotate' : 'mp4-auto-flythrough'}-${safeName(file.name)}`,
-        onComplete: (success, blob, filename) => {
+        onComplete: (success, blob, filename, failure) => {
           if (success && blob && filename) {
             handoffDownload(blob, filename, label, setStatus);
           } else {
             setStatus({
               kind: success ? 'success' : 'error',
-              label: success ? `Recorded ${label}` : `${label} failed`,
+              label: success ? `Recorded ${label}` : failure?.message ?? `${label} failed`,
             });
           }
         },
@@ -497,6 +499,22 @@ export function FigureExportPanel({
         )}
       </div>
 
+      {warning && (
+        <div
+          role="alert"
+          data-testid="export-bond-warning"
+          style={{ position: 'sticky', top: 0, zIndex: 1, padding: '10px 12px', background: '#302718',
+            color: '#ffe6bc', fontSize: 13, lineHeight: 1.45, flexShrink: 0 }}
+        >
+          {warning} Images, models and video require complete links.
+          <button type="button" disabled={busy} onClick={() => useStore.getState().toggleBonds()}
+            style={{ display: 'block', marginTop: 6, minHeight: 44, padding: '0 12px', background: '#fff0d5',
+              color: '#231c10', fontWeight: 650, borderRadius: 8, border: 0, cursor: 'pointer' }}>
+            Hide links to export
+          </button>
+        </div>
+      )}
+
       <div
         style={{
           display: 'grid',
@@ -512,7 +530,7 @@ export function FigureExportPanel({
               icon={<IconDownload />}
               label={preset.label}
               meta={preset.meta}
-              disabled={!file || busy}
+              disabled={!file || busy || !!warning}
               onClick={() => runImageExport(preset)}
               compact={compact}
             />
@@ -542,7 +560,7 @@ export function FigureExportPanel({
                     ? `${systemInfo.natoms.toLocaleString()} atoms`
                     : 'glTF 3D model'
               }
-              disabled={!file || busy}
+              disabled={!file || busy || !!warning}
               onClick={runGlbExport}
               compact={compact}
             />
@@ -557,7 +575,7 @@ export function FigureExportPanel({
                     ? `${systemInfo.natoms.toLocaleString()} atoms`
                     : 'AR model'
               }
-              disabled={!file || busy}
+              disabled={!file || busy || !!warning}
               onClick={runUsdExport}
               compact={compact}
             />
@@ -569,7 +587,7 @@ export function FigureExportPanel({
               icon={<IconVideo />}
               label="MP4 rotate"
               meta={hasVideoExport ? '360° orbit · 5s' : videoMeta}
-              disabled={!file || busy || !hasVideoExport}
+              disabled={!file || busy || !!warning || !hasVideoExport}
               onClick={() => runVideoExport('rotate')}
               compact={compact}
             />
@@ -578,7 +596,7 @@ export function FigureExportPanel({
               icon={<IconVideo />}
               label="Auto flythrough"
               meta={hasVideoExport ? 'auto camera path · 5s' : videoMeta}
-              disabled={!file || busy || !hasVideoExport}
+              disabled={!file || busy || !!warning || !hasVideoExport}
               onClick={() => runVideoExport('flythrough')}
               compact={compact}
             />
@@ -591,13 +609,16 @@ export function FigureExportPanel({
 
       <div
         data-testid="export-status"
+        hidden={!!warning && status.kind === 'idle'}
+        role={status.kind === 'error' ? 'alert' : 'status'}
         style={{
+          position: status.kind === 'error' ? 'sticky' : 'static', bottom: 0, zIndex: 1, flexShrink: 0,
           margin: compact ? '0 8px 8px' : '0 12px 12px',
           padding: compact ? '7px 8px' : '9px 10px',
           border: `1px solid ${statusColor(status.kind, 0.36)}`,
           borderRadius: 8,
           color: statusColor(status.kind, 1),
-          background: status.kind === 'idle' ? 'rgba(15, 23, 42, 0.42)' : statusColor(status.kind, 0.08),
+          background: status.kind === 'error' ? '#301c22' : '#101622',
           fontSize: compact ? 10 : 11,
           fontWeight: 650,
           letterSpacing: 0,

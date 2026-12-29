@@ -87,3 +87,13 @@ describe('OMol25 source card', () => {
     expect(uniformRandomInt(OMOL25_RANDOM_ROWS, () => limit - 1)).toBe(34_335_827);
   });
 });
+
+it('keeps incomplete distance inference visible when the legend collapses', () => {
+  const legend = (status: 'partial' | 'recovered' | 'unavailable') => bondLegendCopy({
+    frame: {}, mode: 'distance', tolerance: 0.45, coverage: { reason: 'grid', status, limit: 780 },
+  });
+  expect(legend('partial').collapsed).toMatch(/Partial/);
+  expect(legend('partial').supplies).toMatch(/780.*before filtering/);
+  expect(legend('recovered').collapsed).toMatch(/CPU/);
+  expect(legend('unavailable').collapsed).toMatch(/unavailable/);
+});

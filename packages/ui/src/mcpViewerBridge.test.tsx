@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { bondsUpdateDetail } from '@atlas/scene';
 import { assessAsset, canonicalAssessmentJson, trajectorySource, type AssessmentReport } from '@atlas/assessment';
 import { renderWithStore, resetStore, getStoreState } from './test-utils';
 import { McpViewerBridge, type LupiMcpDriver } from './mcpViewerBridge';
@@ -139,7 +140,12 @@ describe('MCP viewer bridge', () => {
       showBondsEffective: false,
     });
 
+    // A count alone cannot certify the current frame. Simulate the actual scene commit.
     useStore.setState({ bondSource: 'cpu', lastBondCount: 12 });
+    expect(driver.status()).toMatchObject({ bondCount: 0, bondCoverage: { status: 'updating' } });
+    const detail = bondsUpdateDetail('lupi-bonds.distance.v1', 12, getStoreState().bondTolerance);
+    detail.distance = { frame: 0, hidden: '' };
+    getStoreState().reportBondsUpdate('cpu', 12, detail);
     expect(driver.status()).toMatchObject({
       bondCount: 12,
       bondSource: 'cpu',

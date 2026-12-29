@@ -173,6 +173,24 @@ describe('detectExportBonds', () => {
     }, 123)).not.toThrow();
   });
 
+  it.each(['glb', 'usdz'] as const)('refuses incomplete %s before encoding and preserves a complete recovered layer', async (format) => {
+    const frame = makeRandomFrame(66, 0.1);
+    frame.positions.set([20, 0, 0], 65 * 3);
+    const opts = { format, showBonds: true, covalentRadii: COVALENT_RADII,
+      resolveAtomColor: (): [number, number, number] => [1, 1, 1], displayRadiusForType: () => 0.5 };
+    await expect(buildExportScene(frame, opts)).rejects.toMatchObject({
+      code: 'ARTIFACT_LAYER_INCOMPLETE', details: { limit: 792, reason: 'inference-truncated' },
+    });
+    const complete = detectBondsCpu({ ...frame, maxBondLength: 2, covalentRadii: COVALENT_RADII, recoveryLimit: 32640 });
+    expect(complete.count).toBe(2080);
+    const result = await buildExportScene(frame, { ...opts, drawnDistancePairs: complete.bondPairs });
+    try {
+      expect(result.bondCount).toBe(2080);
+      expect(result.bondTopology).toBe('inferred');
+      expect(result.bondsCapped).toBe(false);
+    } finally { disposeExportScene(result.scene); }
+  });
+
   it('chunked detection matches a whole-frame detectBondsCpu run exactly', async () => {
     const frame = makeRandomFrame(3_000, 28);
     const tolerance = 0.45;
@@ -207,6 +225,15 @@ describe('detectExportBonds', () => {
       expect(a).toBeLessThan(b);
       expect(referenceKeys.has(a * frame.natoms + b)).toBe(true);
     }
+  });
+
+  it.each([10, 50])('flags an inner inference limit below the export cap with chunk size %i', async (chunkAtoms) => {
+    const result = await detectExportBonds(makeRandomFrame(32, 0.1), {
+      chunkAtoms, covalentRadii: COVALENT_RADII, tolerance: 0.45, cap: 5000,
+    });
+    expect(result.count).toBeLessThan(5000);
+    expect(result.capped).toBe(true);
+    expect(() => assertCompleteExportBondLayer(result)).toThrow(/inference budget/);
   });
 
   it('truncates at the cap, flags it, and warns', async () => {

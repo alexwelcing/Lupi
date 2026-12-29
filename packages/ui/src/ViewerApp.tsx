@@ -16,6 +16,7 @@ import {
   getDefaultQualityTier,
 } from './deviceCapabilities';
 import { detectFrameVectorFields } from '@atlas/core';
+import { DISTANCE_RECIPE_ID } from '@atlas/core/bonds';
 import type { VectorGlyphStats } from '@atlas/scene';
 
 import { SceneLandingPage } from './landing/SceneLandingPage';
@@ -204,7 +205,8 @@ export function ViewerApp() {
     backgroundBackdropRadius,
   } = useViewerBackgroundState();
 
-  const useGpuBonds = useStore(s => s.useGpuBonds);
+  const usingCpuFallback = useStore(s => s.useGpuBonds && s.bondSource === 'cpu'
+    && s.lastBondDetail?.recipe === DISTANCE_RECIPE_ID);
   const gpuBondsStatus = useStore(s => s.gpuBondsStatus);
   const showBonds = useStore(s => s.showBonds);
   const showScaleBar = useStore(s => s.showScaleBar);
@@ -229,20 +231,17 @@ export function ViewerApp() {
   const deviceQualityTier = useMemo(() => getDefaultQualityTier(), []);
   const renderCapability = useMemo(() => detectRenderCapability(), []);
 
-  // Renderer warning is derived from gpu bond state.
+  // An unsupported GPU does not imply a CPU result. Above the worker limit
+  // the distance layer reports unavailable and must not announce a fallback.
   useEffect(() => {
-    // A working CPU fallback for a small molecule is routine, not a learner
-    // warning. Keep diagnostics in debug mode and notices for costly scenes.
-    if (useGpuBonds && gpuBondsStatus === 'unsupported' && (showDebugHud || loadedAtomCount >= 25_000)) {
-      useStore
-        .getState()
-        .setRendererWarning(
-          'GPU bond acceleration unavailable on this device — using the slower CPU path.',
-        );
-    } else if (gpuBondsStatus === 'ready') {
-      useStore.getState().setRendererWarning(null);
+    const notice = 'GPU bond acceleration unavailable on this device — using the slower CPU path.';
+    const state = useStore.getState();
+    if (usingCpuFallback && gpuBondsStatus === 'unsupported' && (showDebugHud || loadedAtomCount >= 25_000)) {
+      state.setRendererWarning(notice);
+    } else if (gpuBondsStatus === 'ready' || state.rendererWarning === notice) {
+      state.setRendererWarning(null);
     }
-  }, [useGpuBonds, gpuBondsStatus, showDebugHud, loadedAtomCount]);
+  }, [usingCpuFallback, gpuBondsStatus, showDebugHud, loadedAtomCount]);
 
   const playbackFrameRate = file?.playbackFrameRate ?? 30;
   const highFidelityPlayback = Boolean(

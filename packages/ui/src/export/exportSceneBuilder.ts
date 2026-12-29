@@ -20,7 +20,7 @@
  */
 
 import * as THREE from 'three';
-import { detectBondsCpu } from '@atlas/scene/bondDetectCpu';
+import { BondWorkLimitError, detectBondsCpu } from '@atlas/scene/bondDetectCpu';
 import {
   BOND_KIND_DASH,
   BOND_KIND_NAMES,
@@ -323,6 +323,8 @@ export interface ExportBondResult {
   pairs: Int32Array;
   count: number;
   capped: boolean;
+  /** Pair budget of the incomplete inner scan, before filtering or slab ownership. */
+  inferenceLimit?: number;
   topology: 'none' | 'source' | 'inferred';
   /** Molecular recipe only: the kind of each pair and the recipe that drew it. */
   kinds?: Uint8Array;
@@ -416,14 +418,20 @@ export class ModelExportLayerIncompleteError extends Error {
   }
 }
 
-/** The immutable artifact profile never treats bond truncation as success. */
+/** Neither interactive nor immutable downloads may silently drop requested links. */
 export function assertCompleteExportBondLayer(
-  result: Pick<ExportBondResult, 'capped' | 'topology'>,
+  result: Pick<ExportBondResult, 'capped' | 'topology' | 'inferenceLimit'>,
   limit = MAX_EXPORT_BONDS,
 ): void {
   if (!result.capped) return;
+  if (result.inferenceLimit !== undefined) {
+    throw new ModelExportLayerIncompleteError(
+      `Distance links exceeded the inference budget of ${result.inferenceLimit.toLocaleString()} pairs before filtering. Hide links to export atoms only.`,
+      { layer: 'bonds', topology: result.topology, limit: result.inferenceLimit, reason: 'inference-truncated' },
+    );
+  }
   throw new ModelExportLayerIncompleteError(
-    `The requested bonds layer exceeds the complete-export limit of ${limit.toLocaleString()} bonds.`,
+    `The requested bonds layer reached its inference budget or the complete-export limit of ${limit.toLocaleString()} bonds.`,
     {
       layer: 'bonds',
       topology: result.topology,
@@ -549,31 +557,30 @@ export async function detectExportBonds(
   const covalentRadii = opts.covalentRadii;
   const maxBondLength = Math.max(2 * maxCovalentRadius(frame, covalentRadii) + tolerance, 0.1);
 
+  let inferenceLimit: number | undefined;
   const finish = (pairs: Int32Array, count: number, capped: boolean): ExportBondResult => {
     if (capped) {
-      console.warn(
-        `[3D Export] Bond count hit the export cap (${cap.toLocaleString()}); ` +
-        'remaining bonds were dropped.',
-      );
-      opts.onProgress?.(`bonds (capped at ${cap.toLocaleString()})`, cap, cap);
+      console.warn('[3D Export] Bond inference or export reached its pair budget. The layer is incomplete.');
+      opts.onProgress?.('bonds (capped)', count, inferenceLimit ?? cap);
     } else {
       opts.onProgress?.('bonds', natoms, natoms);
     }
-    return { pairs, count, capped, topology: 'inferred' };
+    return { pairs, count, capped, topology: 'inferred', ...(inferenceLimit === undefined ? {} : { inferenceLimit }) };
   };
 
   if (natoms < 2) return finish(new Int32Array(0), 0, false);
 
   if (natoms <= chunkAtoms) {
     const out = detectBondsCpu({ positions, types, natoms, maxBondLength, covalentRadii, tolerance });
+    if (out.truncated) inferenceLimit = out.count;
     if (!opts.atomVisibility) {
-      const capped = out.count > cap;
+      const capped = !!out.truncated || out.count > cap;
       const count = Math.min(out.count, cap);
       return finish(out.bondPairs.subarray(0, count * 2).slice(), count, capped);
     }
     const kept = new Int32Array(Math.min(out.count, cap) * 2);
     let count = 0;
-    let capped = false;
+    let capped = !!out.truncated;
     for (let pairIndex = 0; pairIndex < out.count; pairIndex += 1) {
       const atomA = out.bondPairs[pairIndex * 2];
       const atomB = out.bondPairs[pairIndex * 2 + 1];
@@ -629,6 +636,10 @@ export async function detectExportBonds(
       tolerance,
     });
 
+    if (out.truncated) {
+      capped = true;
+      inferenceLimit = out.count;
+    }
     // Local indices follow the x-sorted subset order, and detectBondsCpu
     // emits canonical a < b, so `a` is always the lower-x endpoint —
     // ownership is simply "a inside the core".
@@ -778,6 +789,8 @@ export interface ExportSceneOptions {
    * set it replaces inference, and bonds export as three named meshes.
    */
   perceivedBonds?: PerceivedBonds | null;
+  /** Complete, already filtered distance pairs for this interactive frame. */
+  drawnDistancePairs?: Int32Array;
   /** With `perceivedBonds`: export the ionic contacts (the view's toggle). */
   showBondContacts?: boolean;
   /** Covalent radius (Å) indexed by the inference type buffer. */
@@ -882,6 +895,9 @@ export async function buildExportScene(
         cap: bondCap,
       });
       onProgress?.('bonds', frame.natoms, frame.natoms);
+    } else if (opts.drawnDistancePairs) {
+      const pairs = opts.drawnDistancePairs;
+      bonds = { pairs, count: pairs.length / 2, capped: pairs.length / 2 > bondCap, topology: 'inferred' };
     } else if (opts.covalentRadii) {
       if (opts.bondTypes && opts.bondTypes.length < frame.natoms) {
         throw new ModelExportSourceTopologyError(
@@ -899,6 +915,9 @@ export async function buildExportScene(
         cap: bondCap,
         chunkAtoms: opts.bondChunkAtoms,
         onProgress,
+      }).catch((error: unknown) => {
+        if (!(error instanceof BondWorkLimitError)) throw error;
+        throw new ModelExportLayerIncompleteError(error.message, { layer: 'bonds', reason: 'work-limit' });
       });
     } else {
       throw new ModelExportSourceTopologyError(
@@ -907,6 +926,8 @@ export async function buildExportScene(
       );
     }
   }
+
+  assertCompleteExportBondLayer(bonds, opts.bondCap);
 
   // Dashes and dots are separate cylinders, so the budget counts segments.
   const bondInstances = exportBondInstanceCount(frame, bonds);
@@ -1050,6 +1071,12 @@ export async function buildExportScene(
     ownedMaterials.add(bondMat);
     const bondMesh = new THREE.InstancedMesh(cylGeo, bondMat, bonds.count);
     bondMesh.name = 'bonds';
+    if (opts.drawnDistancePairs && bonds.topology === 'inferred') {
+      bondMesh.userData = {
+        lupiProvenance: 'inferred', lupiBondRecipe: 'lupi-bonds.distance.v1',
+        lupiBondCoverage: 'complete', lupiVisiblePairCount: bonds.count,
+      };
+    }
 
     const dir = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);

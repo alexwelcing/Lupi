@@ -1,3 +1,4 @@
+import { distanceWarning } from './bonds/distanceCoverage';
 import {
   ELEMENT_DATA,
   canInferCovalentBonds,
@@ -775,6 +776,16 @@ function summarizeBonds(
       detail: `Lupi inferred ${covalent.toLocaleString()} covalent bonds, ${coordination.toLocaleString()} metal–ligand coordination lines and ${ionicContact.toLocaleString()} ionic contacts from the geometry with its molecular rule (${MOLECULAR_RECIPE_ID}). ${supplier} no bonds; these do not show bond orders.`,
       source: 'inferred',
       count: covalent + coordination,
+      isScientific: false,
+    };
+  }
+  if (detail?.coverage && detail.coverage.status !== 'recovered') {
+    const partial = detail.coverage.status === 'partial';
+    return {
+      summary: partial ? 'Partial distance links' : detail.coverage.status === 'unavailable' ? 'Links unavailable' : 'Checking links',
+      detail: distanceWarning(detail.coverage)!,
+      source: 'visual-guide',
+      count: partial ? lastBondCount : null,
       isScientific: false,
     };
   }

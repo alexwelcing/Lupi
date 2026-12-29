@@ -8,7 +8,7 @@
 //
 // Coordinates are translated by `origin` before binning so negative LAMMPS
 // coords land in cell index >= 0. Atoms whose translated coord falls
-// outside [0, gridDim*cellSize) are dropped from the grid.
+// outside [0, gridDim*cellSize) invalidate the result, as does either overflow.
 
 struct IndirectArgs {
   indexCount: atomic<u32>,
@@ -16,6 +16,9 @@ struct IndirectArgs {
   firstIndex: u32,
   baseVertex: u32,
   firstInstance: u32,
+  // Extra word after the five indirect arguments. The host discards the entire
+  // result on any flag, since atomic insertion order is unspecified.
+  overflow: atomic<u32>,
 }
 
 struct Bond {
@@ -93,7 +96,10 @@ fn main_grid_build(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
   let pos = atoms[atom_idx].xyz;
   let cc = get_cell_coords(pos);
-  if (!cell_in_bounds(cc)) { return; }
+  if (!cell_in_bounds(cc)) {
+    atomicOr(&indirect.overflow, 1u);
+    return;
+  }
 
   let cell_idx = flat_cell_index(cc);
   let count = atomicAdd(&cell_counts[cell_idx], 1u);
@@ -101,6 +107,7 @@ fn main_grid_build(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let flat_idx = cell_idx * config.maxAtomsPerCell + count;
     cell_atoms[flat_idx] = atom_idx;
   } else {
+    atomicOr(&indirect.overflow, 1u);
     // Cell overflow — undo the increment so the count stays a valid bound
     // for main_bond_detect's scan loop.
     atomicSub(&cell_counts[cell_idx], 1u);
@@ -110,7 +117,8 @@ fn main_grid_build(@builtin(global_invocation_id) global_id: vec3<u32>) {
 @compute @workgroup_size(64)
 fn main_bond_detect(@builtin(global_invocation_id) global_id: vec3<u32>) {
   let a_idx = global_id.x;
-  if (a_idx >= config.numAtoms) { return; }
+  // Grid construction is a preceding dispatch. Never enumerate an incomplete grid.
+  if (a_idx >= config.numAtoms || (atomicLoad(&indirect.overflow) & 1u) != 0u) { return; }
 
   let atom_a_raw = atoms[a_idx];
   let pos_a = atom_a_raw.xyz;
@@ -118,8 +126,6 @@ fn main_bond_detect(@builtin(global_invocation_id) global_id: vec3<u32>) {
   let r_cov_a = covalent_radii[elem_a];
 
   let cc = get_cell_coords(pos_a);
-  // No early-return for atoms outside the grid: a bond may still tie an
-  // out-of-grid atom to an in-grid one. Cell bounds are checked per neighbor.
 
   for (var dz = -1; dz <= 1; dz++) {
     for (var dy = -1; dy <= 1; dy++) {
@@ -150,6 +156,7 @@ fn main_bond_detect(@builtin(global_invocation_id) global_id: vec3<u32>) {
               bonds[bond_idx].distance = dist;
               bonds[bond_idx].padding = 0.0;
             } else {
+              atomicOr(&indirect.overflow, 2u);
               // Roll back overflow so instanceCount remains a true count.
               atomicSub(&indirect.instanceCount, 1u);
             }
