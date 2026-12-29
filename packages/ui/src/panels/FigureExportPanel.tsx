@@ -2,7 +2,7 @@
  * FigureExportPanel - focused export actions.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ELEMENT_DATA, hasCompleteElementMapping, resolveAtomicNumber } from '@atlas/core';
 import { IconClose } from '../icons';
@@ -237,6 +237,7 @@ export function FigureExportPanel({
   // Safari), so it no longer requires WebCodecs/desktop Chrome.
   const hasVideoExport = typeof globalThis.MediaRecorder !== 'undefined';
   const compact = useCompactExportPanel();
+  const usdzNote = useId();
 
   useEffect(() => {
     if (status.kind !== 'success') return;
@@ -548,6 +549,9 @@ export function FigureExportPanel({
 
         <details>
           <summary style={{ minHeight: 44, padding: 12, cursor: 'pointer' }}>3D models and video</summary>
+          <p id={usdzNote} style={{ fontSize: 13, lineHeight: 1.45, color: '#c6d8cc', margin: '0 0 10px' }}>
+            USDZ omits the metadata that identifies inferred links. Choose GLB to keep those labels.
+          </p>
           <ExportSection label="3D model" compact={compact}>
             <ExportAction
               testId="export-glb"
@@ -566,6 +570,7 @@ export function FigureExportPanel({
             />
             <ExportAction
               testId="export-usdz"
+              describedBy={usdzNote}
               icon={<IconCube />}
               label="USDZ"
               meta={
@@ -672,6 +677,7 @@ function ExportAction({
   disabled,
   onClick,
   testId,
+  describedBy,
   compact,
 }: {
   icon: ReactNode;
@@ -680,12 +686,14 @@ function ExportAction({
   disabled?: boolean;
   onClick: () => void;
   testId: string;
+  describedBy?: string;
   compact?: boolean;
 }) {
   return (
     <button
       type="button"
       data-testid={testId}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={onClick}
       style={{
