@@ -60,6 +60,8 @@ describe('initWebGPU lifetime', () => {
     const initialization = initWebGPU(10);
     await vi.advanceTimersByTimeAsync(10);
     await expect(initialization).resolves.toBeNull();
+    // Only the scene knows whether this structure can use the CPU worker.
+    expect(console.warn).toHaveBeenCalledWith('[WebGPU] Bond compute initialization timed out after 10 ms.');
 
     pending.resolve(device);
     await vi.runAllTicks();
@@ -91,6 +93,7 @@ describe('initWebGPU lifetime', () => {
     const { initWebGPU } = await import('./initWebGPU');
 
     await expect(initWebGPU(100)).resolves.toBeNull();
+    expect(console.warn).toHaveBeenCalledWith('[WebGPU] Bond compute initialization failed.', 'adapter failed');
   });
 });
 

@@ -2,16 +2,15 @@
  * initWebGPU — the optional WebGPU compute device behind BondPipeline.
  *
  * WebGPU here is an accelerator for bond detection only; every failure
- * (no adapter, no device, a stalled handshake) returns null and the caller
- * falls back to the CPU worker.
+ * (no adapter, no device, a stalled handshake) returns null. The scene
+ * decides whether the CPU worker can handle the structure.
  */
 
 /** Default ceiling (ms) for the whole WebGPU init handshake. On weak networks
  *  or wedged drivers, requestAdapter/requestDevice can hang indefinitely; that
  *  froze the bond pipeline's eager init and, on some devices, the page itself.
  *  Audit finding: no-offline-fallback-webgpu-init. WebGPU here is an OPTIONAL
- *  accelerator, so timing out and returning null (→ CPU fallback) is always
- *  safe and far better than a frozen init. */
+ *  accelerator, so return null on timeout and let the scene report coverage. */
 export const WEBGPU_INIT_TIMEOUT_MS = 5000;
 
 /**
@@ -38,8 +37,7 @@ export function isWebGPUComputeUnavailable(): boolean {
 /**
  * Initialize the optional WebGPU compute device. Returns `null` (never throws)
  * when WebGPU is unavailable, no adapter/device can be acquired, OR the whole
- * handshake exceeds `timeoutMs` — all of which are treated by callers as a
- * graceful fall back to the CPU spatial-hash path. A page without an adapter
+ * handshake exceeds `timeoutMs`. A page without an adapter
  * returns at once (no timeout wait) and is remembered as such.
  */
 export async function initWebGPU(
@@ -67,7 +65,7 @@ export async function initWebGPU(
       }
       if (!adapter) {
         // Early exit: no adapter is a fact about this page, not a slow
-        // driver. The caller falls back to the CPU at once.
+        // driver. No further handshake is needed.
         webGPUAdapterUnavailable = true;
         return null;
       }
@@ -103,7 +101,7 @@ export async function initWebGPU(
       const format = (navigator as any).gpu.getPreferredCanvasFormat();
       return { device, format };
     } catch (err: any) {
-      console.warn('[WebGPU] init threw — falling back:', err?.message ?? err);
+      console.warn('[WebGPU] Bond compute initialization failed.', err?.message ?? err);
       return null;
     }
   })();
@@ -111,7 +109,7 @@ export async function initWebGPU(
   const result = await Promise.race([handshake, timeout]);
   if (!timedOut && timeoutId !== undefined) clearTimeout(timeoutId);
   if (timedOut) {
-    console.warn(`WebGPU init exceeded ${timeoutMs}ms — falling back to CPU bonds`);
+    console.warn(`[WebGPU] Bond compute initialization timed out after ${timeoutMs} ms.`);
   }
   return result;
 }
