@@ -19,6 +19,7 @@ import { useComfort } from '../motion/comfort';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { setViewOccluder } from '../camera/viewInset';
 import { resolveFrameRecipe } from './perceivedBonds';
+import { distanceWarning } from './distanceCoverage';
 import { requestBondMethodFocus } from './BondMethodSection';
 
 const OCCLUDER_ID = 'bond-legend';
@@ -40,18 +41,18 @@ export function bondLegendCopy(opts: {
   tolerance: number;
 }): { title: string; collapsed: string; adjusted: string | null; supplies: string | null } {
   if (opts.mode === 'distance' && opts.coverage) {
-    const { status, reason, limit } = opts.coverage;
+    const { status, reason } = opts.coverage;
     const title = {
+      updating: 'Updating distance links…',
       retrying: 'Checking distance links on CPU…',
       recovered: 'Distance links recalculated on CPU',
       partial: 'Partial distance links',
       unavailable: 'Distance links unavailable',
     }[status];
-    const supplies = status === 'partial'
-      ? `Only the first ${limit.toLocaleString()} pairs are included before filtering. Some neighbors are missing.`
-      : status === 'unavailable'
-        ? 'The GPU budget was exceeded and CPU recovery is unavailable.'
-        : reason === 'grid' ? 'The GPU grid could not hold all atoms.' : 'The GPU pair buffer filled up.';
+    const supplies = status === 'recovered'
+      ? reason === 'grid' ? 'The GPU grid could not hold all atoms.'
+        : reason === 'output' ? 'The GPU pair buffer filled up.' : 'GPU detection failed.'
+      : distanceWarning(opts.coverage);
     return { title, collapsed: title, adjusted: null, supplies };
   }
   if (opts.mode === 'distance') {

@@ -1,3 +1,4 @@
+import { distanceWarning } from './bonds/distanceCoverage';
 import {
   ELEMENT_DATA,
   canInferCovalentBonds,
@@ -781,10 +782,8 @@ function summarizeBonds(
   if (detail?.coverage && detail.coverage.status !== 'recovered') {
     const partial = detail.coverage.status === 'partial';
     return {
-      summary: partial ? 'Partial distance links' : detail.coverage.status === 'retrying' ? 'Checking links' : 'Links unavailable',
-      detail: partial
-        ? `Distance inference reached its ${detail.coverage.limit.toLocaleString()}-pair budget before filtering. Some neighbors are missing.`
-        : 'The GPU could not supply a complete distance graph. No complete count is available.',
+      summary: partial ? 'Partial distance links' : detail.coverage.status === 'unavailable' ? 'Links unavailable' : 'Checking links',
+      detail: distanceWarning(detail.coverage)!,
       source: 'visual-guide',
       count: partial ? lastBondCount : null,
       isScientific: false,

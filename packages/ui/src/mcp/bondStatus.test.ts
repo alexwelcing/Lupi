@@ -68,12 +68,31 @@ describe('MCP bond status', () => {
     expect(readBondStatus(useStore.getState()).bondCoverage).toBeUndefined();
   });
 
+  it('lists the actual distance sample and withholds it after a frame or filter change', () => {
+    loadSalt();
+    useStore.getState().setBondProfile('distance');
+    useStore.getState().reportBondsUpdate('cpu', 1, {
+      recipe: 'lupi-bonds.distance.v1', tolerance: 0.45,
+      distance: { frame: 0, hidden: '', pairs: new Int32Array([0, 1]), distances: new Float32Array([1.125]) },
+      kinds: { covalent: 1, coordination: 0, ionicContact: 0 },
+      evidence: { long: 0, removed: 0, nearMiss: 0, clashes: 0 },
+    });
+    const state = useStore.getState();
+    expect(listViewerBonds(state).bonds).toEqual([[0, 1, 'covalent', 1.125, expect.any(Number)]]);
+    for (const changed of [{ hiddenAtomTypes: new Set([6]) }, { bondTolerance: 0.46 },
+      { lastBondDetail: { ...state.lastBondDetail!, distance: { frame: 1, hidden: '' } } }]) {
+      expect(readBondStatus({ ...state, ...changed })).toMatchObject({ bondCount: 0, bondCoverage: { status: 'updating' } });
+      expect(listViewerBonds({ ...state, ...changed }).bonds).toEqual([]);
+    }
+  });
+
   it('keeps distance frames on the distance recipe with every bond covalent', () => {
     loadSalt();
     useStore.getState().setBondProfile('distance');
     const status = readBondStatus(useStore.getState());
     expect(status.bondRecipe).toBe('lupi-bonds.distance.v1');
-    const list = listViewerBonds(useStore.getState());
+    const list = listViewerBonds({ ...useStore.getState(), showBonds: false });
+    expect(list.bonds.length).toBeGreaterThan(0);
     expect(list.bonds.every((bond) => bond[2] === 'covalent')).toBe(true);
   });
 });

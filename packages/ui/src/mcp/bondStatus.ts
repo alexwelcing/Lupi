@@ -3,17 +3,18 @@
  * and `lupi.viewer_state` (strategy §2.12), and the per-pair list behind
  * `lupi.viewer_state { includeBonds: true }`.
  *
- * Molecular and distance frames of at most 2,000 atoms read the shared cache
+ * Molecular frames of at most 2,000 atoms read the shared cache
  * (`getPerceivedBonds`) through the view's own filter, so an agent sees the
- * graph that is drawn, synchronously after a `lupi.set_viewer`. Larger frames
+ * graph that is drawn. Visible distance layers expose their actual pair sample and
  * report what the bond layer last drew.
  */
-import { covalentRadius, filterPerceivedBonds, BOND_KIND_NAMES, DEFAULT_BOND_TOLERANCE, MOLECULAR_RECIPE_ID } from '@atlas/core/bonds';
+import { DISTANCE_RECIPE_ID, covalentRadius, filterPerceivedBonds, BOND_KIND_NAMES, DEFAULT_BOND_TOLERANCE, MOLECULAR_RECIPE_ID } from '@atlas/core/bonds';
 import type { BondKindName, BondRecipeId, DrawnBonds, PerceivedBonds } from '@atlas/core/bonds';
 import { resolveAtomicNumber } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
 import { validateSourceBondTopology, type BondsUpdateDetail } from '@atlas/scene';
 import type { AppState } from '../store';
+import { distanceCoverage } from '../bonds/distanceCoverage';
 import { getPerceivedBonds, resolveFrameRecipe } from '../bonds/perceivedBonds';
 
 export const MAX_LISTED_BONDS = 5000;
@@ -115,14 +116,16 @@ export function readBondStatus(state: BondState): McpBondStatus {
       chemistry,
     };
   }
-  const reported = state.lastBondDetail?.kinds;
+  const coverage = distanceCoverage(state, recipe);
+  const pending = coverage && coverage.status !== 'partial' && coverage.status !== 'recovered';
+  const count = pending ? 0 : state.lastBondCount;
+  const reported = pending ? null : state.lastBondDetail?.kinds;
   return {
-    bondCount: state.lastBondCount,
-    ...(state.lastBondDetail?.recipe === recipe && state.lastBondDetail?.coverage
-      ? { bondCoverage: state.lastBondDetail.coverage } : {}),
+    bondCount: count,
+    ...(coverage ? { bondCoverage: coverage } : {}),
     bondRecipe: recipe,
     bondToleranceAdjusted,
-    bondKinds: reported ?? { covalent: state.lastBondCount, coordination: 0, ionicContact: 0 },
+    bondKinds: reported ?? { covalent: count, coordination: 0, ionicContact: 0 },
     bondEvidence,
     chemistry,
   };
@@ -152,7 +155,7 @@ export function listViewerBonds(state: BondState, limit = MAX_LISTED_BONDS): Mcp
   const frame = currentFrame(state);
   if (!frame) return { bonds: [], bondsTruncated: false, bondsFilter, bondsUnavailable: 'No molecule is loaded.' };
   const recipe = frameRecipe(state, frame);
-  const coverage = state.showBonds && state.lastBondDetail?.recipe === recipe ? state.lastBondDetail?.coverage : null;
+  const coverage = distanceCoverage(state, recipe);
   if (coverage && coverage.status !== 'recovered') {
     // A separately recomputed full graph could disagree with the layer on screen.
     return { bonds: [], bondsTruncated: coverage.status === 'partial', bondsFilter,
@@ -160,6 +163,25 @@ export function listViewerBonds(state: BondState, limit = MAX_LISTED_BONDS): Mcp
   }
   if (recipe === null) {
     return { bonds: [], bondsTruncated: false, bondsFilter, bondsUnavailable: 'This frame has no source bonds and does not prove element identity and Ångström distances.' };
+  }
+
+  if (recipe === DISTANCE_RECIPE_ID && state.showBonds) {
+    const { pairs, distances } = state.lastBondDetail?.distance ?? {};
+    if (!pairs || !distances) {
+      return { bonds: [], bondsTruncated: false, bondsFilter,
+        bondsUnavailable: 'No current distance sample is available. Per-pair lists require at most 2,000 atoms.' };
+    }
+    const bonds: McpBondTuple[] = [];
+    for (let k = 0; k < Math.min(distances.length, limit); k++) {
+      const i = pairs[2 * k];
+      const j = pairs[2 * k + 1];
+      const a = resolveAtomicNumber(frame, frame.types[i]);
+      const b = resolveAtomicNumber(frame, frame.types[j]);
+      const excess = a === undefined || b === undefined ? null
+        : round4(distances[k] - covalentRadius(a) - covalentRadius(b));
+      bonds.push([i, j, 'covalent', round4(distances[k]), excess]);
+    }
+    return { bonds, bondsTruncated: state.lastBondCount > bonds.length, bondsFilter };
   }
 
   if (recipe === 'source') {

@@ -46,11 +46,9 @@ import {
   buildExportScene,
   computeUsdzFraming,
   disposeExportScene,
-  MAX_EXPORT_BONDS,
   ModelExportBudgetError,
   ModelExportLayerIncompleteError,
   ModelExportSourceTopologyError,
-  assertCompleteExportBondLayer,
 } from './export/exportSceneBuilder';
 import {
   assertBrowserImageExportIntent,
@@ -76,6 +74,7 @@ import {
 } from './equirectTexture';
 import { assertSceneEnvironmentReady, sceneEnvironmentLoadFailed } from './sceneEnvironment';
 import { MOLECULAR_RECIPE_ID } from '@atlas/core/bonds';
+import { distanceCoverage, distanceWarning } from './bonds/distanceCoverage';
 import { getPerceivedBonds, resolveFrameRecipe } from './bonds/perceivedBonds';
 import { captureLookFromSpec, resolveCaptureLook } from './export/captureLook';
 import {
@@ -267,6 +266,31 @@ function ClipCompositeJob({
 
   return null;
 }
+function assertCurrentDistanceLayer() {
+  const state = useStore.getState();
+  const frame = state.file?.trajectory.frames[state.frame];
+  if (!state.showBonds || !frame || frame.natoms < 2) return;
+  const recipe = resolveFrameRecipe(frame, {
+    profile: state.bondProfile,
+    frameCount: state.file!.trajectory.totalFrames ?? state.file!.trajectory.frames.length,
+  });
+  const coverage = distanceCoverage(state, recipe);
+  const warning = distanceWarning(coverage);
+  if (coverage && warning) {
+    throw new ModelExportLayerIncompleteError(warning, {
+      layer: 'bonds', reason: coverage.reason, status: coverage.status, limit: coverage.limit,
+    });
+  }
+  const pairs = state.lastBondDetail?.distance?.pairs;
+  if (recipe === 'lupi-bonds.distance.v1' && pairs && pairs.length === 2 * state.lastBondCount) return pairs;
+}
+
+function captureFailure(error: unknown) {
+  if (!(error instanceof ModelExportLayerIncompleteError)) return undefined;
+  useStore.getState().setRendererWarning(error.message);
+  return { code: error.code, message: error.message, details: error.details };
+}
+
 // ─── ExportManager component ─────────────────────────────────────
 let nextImageCaptureRevision = 1;
 
@@ -343,7 +367,7 @@ function ImageCaptureFrameLifecycle({
     console.error('[ExportManager] Image export failed:', error);
     restoreCaptureState();
     completeImageCaptureCallback(
-      () => request.onComplete?.(false),
+      () => request.onComplete?.(false, undefined, undefined, captureFailure(error)),
       clearActiveRequest,
       (deliveryError) => console.error('[ExportManager] Image export failure callback failed:', deliveryError),
     );
@@ -514,6 +538,8 @@ function ImageCaptureFrameLifecycle({
         return;
       }
 
+      // Check immediately before the actual draw. UI state may have changed since click.
+      assertCurrentDistanceLayer();
       const transparent = Boolean(request.transparent);
       const captureCamera = transaction.camera;
       // The viewer's look: an artifact applies exactly the look its spec
@@ -835,6 +861,7 @@ export function ExportManager() {
         ? computeUsdzFraming(currentFrame, state.hiddenAtomTypes)
         : { center: [0, 0, 0] as [number, number, number], arScale: 1 };
 
+      const drawnDistancePairs = req.artifactSpec ? undefined : assertCurrentDistanceLayer();
       const builtExport = await buildExportScene(currentFrame, {
         format: isUsdZ ? 'usdz' : 'glb',
         delivery: req.artifactDelivery?.inline
@@ -855,6 +882,7 @@ export function ExportManager() {
         showBonds: state.showBonds && (hasSourceBonds || mayInferBonds),
         bondTolerance: state.bondTolerance ?? 0.45,
         perceivedBonds,
+        drawnDistancePairs,
         showBondContacts: state.showBondContacts,
         covalentRadii,
         bondTypes,
@@ -863,20 +891,10 @@ export function ExportManager() {
         onProgress: req.onProgress,
       });
       exportScene = builtExport.scene;
-      const { bondsCapped } = builtExport;
       // Source filenames/URLs are delivery provenance, not semantic render
       // identity. Embedding them in GLB/USDZ bytes would let two identical
       // decoded molecules produce different bytes behind one artifactKey.
       exportScene.name = 'LUPI-render-artifact-v1';
-
-      if (bondsCapped) {
-        if (req.artifactSpec) {
-          assertCompleteExportBondLayer({ capped: true, topology: builtExport.bondTopology });
-        }
-        state.setRendererWarning(
-          `3D export bond count exceeded ${MAX_EXPORT_BONDS.toLocaleString()} — extra bonds were dropped.`,
-        );
-      }
 
       // ── Export via chosen format ──
       let blob: Blob;
@@ -970,10 +988,11 @@ export function ExportManager() {
     if (!req || isRecording.current) return;
     try {
       req.onStart?.();
+      if (!req.illustrative) assertCurrentDistanceLayer();
     } catch (error) {
       console.error('[ExportManager] Video export could not claim its request:', error);
       try {
-        req.onComplete?.(false);
+        req.onComplete?.(false, undefined, undefined, captureFailure(error));
       } finally {
         if (useStore.getState().exportRequest === req) clearExportRequest();
       }

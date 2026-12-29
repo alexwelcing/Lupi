@@ -34,13 +34,23 @@ export interface BondDetectOutput {
   truncated?: true;
 }
 
+// A pair cap alone cannot bound dense, rejected or coincident neighborhoods.
+// Stop the whole operation on exhaustion, never publish a traversal-dependent subset.
+const MAX_CELL_VISITS = 32_000_000;
+
+export class BondWorkLimitError extends Error {
+  constructor() {
+    super('Distance inference exceeded its safe neighbor search budget.');
+  }
+}
+
 class SpatialHash {
-  private cellSize: number;
+  private remaining = MAX_CELL_VISITS;
+  coincident = true;
   private invCellSize: number;
   private cells: Map<string, number[]>;
 
   constructor(cellSize: number) {
-    this.cellSize = cellSize;
     this.invCellSize = 1.0 / cellSize;
     this.cells = new Map();
   }
@@ -51,6 +61,13 @@ class SpatialHash {
       const cx = Math.floor(positions[i * 3] * this.invCellSize);
       const cy = Math.floor(positions[i * 3 + 1] * this.invCellSize);
       const cz = Math.floor(positions[i * 3 + 2] * this.invCellSize);
+      // Coordinates beyond integer precision can make the neighbor loops non-terminating.
+      if (!Number.isSafeInteger(cx) || !Number.isSafeInteger(cy) || !Number.isSafeInteger(cz)
+        || Math.max(Math.abs(cx), Math.abs(cy), Math.abs(cz)) >= Number.MAX_SAFE_INTEGER - 2) {
+        throw new BondWorkLimitError();
+      }
+      if (positions[3 * i] !== positions[0] || positions[3 * i + 1] !== positions[1]
+        || positions[3 * i + 2] !== positions[2]) this.coincident = false;
       const key = `${cx},${cy},${cz}`;
       let cell = this.cells.get(key);
       if (!cell) {
@@ -64,10 +81,10 @@ class SpatialHash {
   queryRaw(
     x: number, y: number, z: number,
     radius: number,
-    positions: Float32Array,
-  ): Array<{ index: number; d2: number }> {
-    const results: Array<{ index: number; d2: number }> = [];
-    const r2 = radius * radius;
+    after: number,
+    candidates: Int32Array,
+  ): number {
+    let count = 0;
     const minCx = Math.floor((x - radius) * this.invCellSize);
     const maxCx = Math.floor((x + radius) * this.invCellSize);
     const minCy = Math.floor((y - radius) * this.invCellSize);
@@ -80,19 +97,13 @@ class SpatialHash {
         for (let cz = minCz; cz <= maxCz; cz++) {
           const cell = this.cells.get(`${cx},${cy},${cz}`);
           if (!cell) continue;
-          for (const j of cell) {
-            const dx = positions[j * 3] - x;
-            const dy = positions[j * 3 + 1] - y;
-            const dz = positions[j * 3 + 2] - z;
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 <= r2 && d2 > 0) {
-              results.push({ index: j, d2 });
-            }
-          }
+          this.remaining -= cell.length;
+          if (this.remaining < 0) throw new BondWorkLimitError();
+          for (const j of cell) if (j > after) candidates[count++] = j;
         }
       }
     }
-    return results;
+    return count;
   }
 }
 
@@ -111,7 +122,9 @@ export function detectBondsCpu(input: BondDetectInput): BondDetectOutput {
   const hash = new SpatialHash(maxBondLength);
   hash.build(positions, natoms);
 
-  // Keep the existing CPU prefix. A retry can use the GPU's pair budget,
+  if (hash.coincident) return { bondPairs: new Int32Array(), distances: new Float32Array(), count: 0 };
+  const candidates = new Int32Array(natoms);
+  // An overflow retry can use the GPU's pair budget,
   // bounded by the largest normal viewer worker (200k atoms × 12).
   const maxPairs = input.recoveryLimit === undefined
     ? Math.min(natoms * 12, 50_000_000)
@@ -126,31 +139,31 @@ export function detectBondsCpu(input: BondDetectInput): BondDetectOutput {
     const iy = positions[i * 3 + 1];
     const iz = positions[i * 3 + 2];
 
-    const neighbors = hash.queryRaw(ix, iy, iz, maxBondLength, positions);
-
-    for (const { index: j, d2 } of neighbors) {
-      if (j <= i) continue; // canonical i < j
-
-      let accepted: boolean;
+    const size = hash.queryRaw(ix, iy, iz, maxBondLength, i, candidates);
+    // Rows are visited in i order. Only a row that could cross the budget
+    // needs j ordering. Thus membership is the lowest eligible (i,j) pairs,
+    // regardless of grid alignment. Complete rows retain their fast spatial order.
+    if (size > maxPairs - count) candidates.subarray(0, size).sort();
+    for (let k = 0; k < size; k++) {
+      const j = candidates[k];
+      const dx = positions[j * 3] - ix;
+      const dy = positions[j * 3 + 1] - iy;
+      const dz = positions[j * 3 + 2] - iz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 <= 0 || d2 > maxBondLength * maxBondLength) continue;
       if (useElementAware) {
         const ri = covalentRadii![types[i]] ?? 1.5;
         const rj = covalentRadii![types[j]] ?? 1.5;
         const cutoff = ri + rj + tolerance;
-        accepted = d2 <= cutoff * cutoff;
-      } else {
-        accepted = d2 <= maxBondLength * maxBondLength;
+        if (d2 > cutoff * cutoff) continue;
       }
-
-      if (accepted) {
-        if (count === maxPairs) {
-          truncated = true;
-          break scan;
-        }
-        pairBuf[count * 2] = i;
-        pairBuf[count * 2 + 1] = j;
-        distBuf[count] = Math.sqrt(d2);
-        count++;
+      if (count === maxPairs) {
+        truncated = true;
+        break scan;
       }
+      pairBuf[count * 2] = i;
+      pairBuf[count * 2 + 1] = j;
+      distBuf[count++] = Math.sqrt(d2);
     }
   }
 
