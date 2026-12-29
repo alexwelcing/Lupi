@@ -123,7 +123,7 @@ export function MeasurementWorkbench({ frame, frameIndex }: { frame: Frame | und
     </p>}
     {resolved?.status === 'ready' && !tool && (shareable
       ? <MeasurementShare source={shareable} measurement={measurement} />
-      : <p style={hint}>Measurement links require a single-frame XYZ from the curated gallery.</p>)}
+      : <p style={hint}>Measurement links are available for curated gallery XYZ files, Co–Ni controls and featured OMol25 samples.</p>)}
     <div style={{ ...row, flexWrap: 'wrap' }}>
       <button style={button} onClick={() => useStore.getState().fitCameraView()}>Fit molecule</button>
       <button style={button} onClick={() => start(measurement.kind === 'distance' ? 'angle' : 'distance')}>{measurement.kind === 'distance' ? 'Angle…' : 'Distance…'}</button>
@@ -182,7 +182,7 @@ function RecordActions({ source, record }: { source: MeasurementSource; record: 
   }
   return (
     <div style={{ margin: '10px 0 12px', borderTop: '1px solid #39524d' }}>
-      <p style={hint}><strong>{source.title}</strong> · Gallery XYZ · Frame 1<br />
+      <p style={hint}><strong>{source.title}</strong> · {source.featuredOmolXyz ? 'Featured XYZ' : 'Gallery XYZ'} · Frame 1<br />
         Reopen these atoms without an account. The record includes coordinates, units, source and link.</p>
       <div style={{ ...row, flexWrap: 'wrap' }}>
         <button style={{ ...button, background: '#ace8de', color: '#10201f', fontWeight: 650 }}

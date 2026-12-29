@@ -1,6 +1,6 @@
 import type { Frame, Trajectory } from '@atlas/core/types';
 import { atomicTypeMapForExternalResearchLoadUrl } from '@atlas/core';
-import { isOmol25Url } from '@atlas/core/omol25';
+import { isOmol25Url, OMOL25_FEATURED_PATH_RE } from '@atlas/core/omol25';
 import { useStore } from './store';
 import { track, ANALYTICS_EVENTS } from './analytics';
 import { takeOpenEntry } from './analytics/openEntry';
@@ -230,7 +230,10 @@ export async function loadMoleculeSource(loadUrl: string, options: LoadMoleculeS
     await assertLooksLikeMoleculeData(blob, loadUrl);
     assertViewerLoadCurrent(options.isCurrent);
     const name = loadUrl.split('/').pop() ?? 'file.dump';
-    await loadParsedFile(new File([blob], name), loadUrl, options.isCurrent);
+    // A local or inline XYZ can carry exactly the same name and comment.
+    // Only the fetched same-origin response can later qualify for a verified link.
+    const featured = !resp.redirected && OMOL25_FEATURED_PATH_RE.test(loadUrl) && blob.size <= 16 * 1024;
+    await loadParsedFile(new File([blob], name), loadUrl, options.isCurrent, featured ? blob : undefined);
   } catch (err) {
     if (err instanceof ViewerLoadSupersededError || !viewerLoadIsCurrent(options.isCurrent)) throw err;
     // This open's entry mark must not credit the next load.
@@ -263,6 +266,7 @@ async function loadParsedFile(
   fileObj: File,
   sourceUrl: string,
   isCurrent?: ViewerLoadGuard,
+  featuredOmolXyz?: Blob,
 ): Promise<void> {
   const { parseFile } = await import('@atlas/parsers');
   const result = await parseFile(fileObj);
@@ -279,6 +283,7 @@ async function loadParsedFile(
     trajectory,
     thermo: result.thermo ?? null,
     sourceUrl,
+    ...(featuredOmolXyz && { featuredOmolXyz }),
   });
 
   // Activation: viewable molecule loaded (parsed/inline/remote path).
