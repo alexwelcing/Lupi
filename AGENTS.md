@@ -702,9 +702,16 @@ straight alpha. The canvas keeps its size, and the live view does not flicker.
   render and ordinary recording, kept only in that illustrative clip. A
   Remix look itself (lights, materials, backdrop) is ordinary viewer state
   and exports as configured.
-- Deterministic raster bonds fail closed until the asynchronous bond result is
-  snapshot-addressable; hide bonds before raster export. Model export may use
-  its synchronous CPU bond path, but fails if inferred bonds hit the cap.
+- Transparent raster exports can draw validated source bond pairs for a
+  fully decoded, paused single-frame source (at most 2,000 atoms and 10,000
+  pairs). The source graph is already part of the decoded-frame digest;
+  the bonded mesh must acknowledge the exact artifact spec and filtered pair
+  count before capture. Inferred, multi-frame, opaque bonded, and larger
+  raster captures remain fail-closed. Model export may use its synchronous
+  CPU bond path, but fails if inferred bonds hit the cap.
+  Use Export → Transparent PNG · custom size (64–4096 pixels on each side),
+  or `lupi.export_asset` with `transparent: true`. Turn off Contact shadows
+  in Style to omit the specimen floor; output dimensions do not imply DPI.
   The spec's `view.bonds` names the graph: `topology` (`source-frame-v1`,
   `covalent-inference-v1` or `molecular-inference-v1`), `recipe` and, for the
   molecular recipe, `contacts`; all three are optional to the validator, and
@@ -761,7 +768,7 @@ an exported GLB without a browser.
 | `window.__lupiViewerMcp` is `undefined`   | Viewer not on a route that mounts the bridge.                                                    | Navigate to `/#/mcp` or wait for the route guard.                                                        |
 | `ready` is `false`                        | Store not hydrated or route guard is `false`.                                                    | Check `window.__lupiViewerMcpVersion` exists; wait a tick.                                               |
 | `No molecule is loaded`                   | Tool needs a file but none is loaded.                                                            | Run `lupi.generate_molecule` via `parseCommand` first, or load via URL.                                  |
-| Deterministic raster export rejects bonds | The live asynchronous bond result is not snapshot-addressable yet.                               | Hide bonds, or use a model export only when its synchronous CPU bond path is intended.                   |
+| Deterministic raster export rejects bonds | Only bounded, single-frame source pairs can be captured as transparent raster artifacts. | Use a source-connected single frame with transparency, hide links, or use the model export where supported. |
 | Background is rejected                    | Image/video/procedural/backdrop-mesh or adjusted-gradient state is not applicable from the spec. | Use the default dome/image projection with an unadjusted gradient preset, or request transparent output. |
 | `The viewer renderer has not started`     | Export issued before the canvas created its WebGPURenderer.                                      | Poll `status().rendererBackend` until it is non-null.                                                    |
 | `rendererBackend` is not the one expected | The lane lacks the WebGPU flags, or the URL has `?renderer=webgl2`.                              | Launch with `LANE_ARGS` from `tools/lib/browser-lanes.mjs`.                                              |

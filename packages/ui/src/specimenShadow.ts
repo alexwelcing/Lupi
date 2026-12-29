@@ -19,6 +19,16 @@ export const SPECIMEN_SHADOW = {
   highQualityAtoms: 5_000,
 } as const;
 
+/** Floor/contact shadow is independent of screen-space AO by default. An
+ * explicit Contact shadows toggle, however, also controls the floor so
+ * the viewer and transparent captures agree. Recipe-local overrides only. */
+export function specimenFloorShadowVisible(
+  preset: string,
+  overrides: { preset: string; shadows?: boolean } | null,
+): boolean {
+  return preset !== 'diagram' && !(overrides?.preset === preset && overrides.shadows === false);
+}
+
 export function specimenShadowEnabled(atomCount: number): boolean {
   return atomCount <= SPECIMEN_SHADOW.maxAtoms;
 }

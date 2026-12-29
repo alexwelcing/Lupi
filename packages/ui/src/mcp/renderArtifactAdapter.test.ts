@@ -241,6 +241,42 @@ describe('browser render artifact adapter', () => {
     })).rejects.toThrow(/Pause trajectory playback/);
   });
 
+  it('addresses exact source pairs in a transparent, single-frame PNG', async () => {
+    await plan({ showBonds: false, postprocessPreset: 'paper', effectOverrides: { preset: 'paper', shadows: false } });
+    useStore.setState({ showBonds: true });
+    const options = { format: 'png' as const, width: 2800, height: 1116, transparent: true,
+      delivery: createInlineBrowserDeliveryV1(1_000_000), buildSha: TEST_BUILD_SHA };
+    const bonded = await createBrowserRenderArtifactPlanV1(useStore.getState(), options);
+    expect(bonded.spec).toMatchObject({
+      alpha: 'transparent', width: 2800, height: 1116,
+      layers: { background: false, bonds: true, contactShadows: false },
+      view: { bonds: { topology: 'source-frame-v1', execution: 'cpu-snapshot-v1', appliedCount: 1 } },
+    });
+    expect(bonded.spec.view).not.toHaveProperty('contactShadows');
+    useStore.setState({ hiddenAtomTypes: new Set([8]) });
+    const hidden = await createBrowserRenderArtifactPlanV1(useStore.getState(), options);
+    expect(hidden.spec.view.bonds).toMatchObject({ appliedCount: 0 });
+    expect(hidden.specId).not.toBe(bonded.specId);
+    await expect(createBrowserRenderArtifactPlanV1(useStore.getState(), { ...options, transparent: false }))
+      .rejects.toThrow(/Hide bonds before deterministic raster export/);
+    useStore.getState().file!.trajectory.frames[0].bonds = new Int32Array([0, 9]);
+    await expect(createBrowserRenderArtifactPlanV1(useStore.getState(), options))
+      .rejects.toThrow(/invalid atom indices/);
+  });
+
+  it('honors the explicit contact-shadow toggle while retaining recipe-local default shadow', async () => {
+    const enabled = await plan({ postprocessPreset: 'paper', inkStyle: 'flat', effectOverrides: null });
+    expect(enabled.spec.layers.contactShadows).toBe(true);
+    const disabled = await plan({ postprocessPreset: 'paper', inkStyle: 'flat',
+      effectOverrides: { preset: 'paper', shadows: false } });
+    expect(disabled.spec.layers.contactShadows).toBe(false);
+    expect(disabled.spec.view).not.toHaveProperty('contactShadows');
+    expect(disabled.specId).not.toBe(enabled.specId);
+    const differentRecipe = await plan({ postprocessPreset: 'paper', inkStyle: 'flat',
+      effectOverrides: { preset: 'studio', shadows: false } });
+    expect(differentRecipe.spec.layers.contactShadows).toBe(true);
+  });
+
   it('rejects model transparency and fails closed for nondeterministic USDZ artifact bytes', async () => {
     await plan();
     await expect(createBrowserRenderArtifactPlanV1(useStore.getState(), {

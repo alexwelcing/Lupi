@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY,
   LUPI_ARTIFACT_ATOMS_LAYER,
+  LUPI_ARTIFACT_BONDS_LAYER,
   LUPI_ARTIFACT_LAYER_KEY,
   LUPI_ARTIFACT_VECTOR_GLYPHS_LAYER,
 } from '@atlas/scene';
@@ -43,6 +44,27 @@ export function inspectArtifactVectorGlyphSceneReadiness(
     expectedSpecId,
     LUPI_ARTIFACT_VECTOR_GLYPHS_LAYER,
   );
+}
+
+/** Source bonds are an independent instanced layer. Require the exact
+ * committed revision and number of source pairs surviving hidden types. */
+export function inspectArtifactBondSceneReadiness(
+  scene: THREE.Scene,
+  expectedSpecId: string,
+  expectedCount: number,
+): boolean {
+  const receipt = inspectArtifactLayerSceneReadiness(scene, expectedSpecId, LUPI_ARTIFACT_BONDS_LAYER);
+  if (!receipt.ready || receipt.taggedMeshCount !== 1) return false;
+  let pairCount = -1;
+  scene.traverse((object) => {
+    if (object.userData?.[LUPI_ARTIFACT_LAYER_KEY] !== LUPI_ARTIFACT_BONDS_LAYER) return;
+    const geometry = (object as THREE.Mesh).geometry;
+    if (geometry instanceof THREE.InstancedBufferGeometry) {
+      pairCount = geometry.instanceCount;
+      if (pairCount > 0 && !object.visible) pairCount = -1;
+    }
+  });
+  return pairCount === expectedCount;
 }
 
 function inspectArtifactLayerSceneReadiness(

@@ -4,11 +4,13 @@ import * as THREE from 'three';
 import {
   LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY,
   LUPI_ARTIFACT_ATOMS_LAYER,
+  LUPI_ARTIFACT_BONDS_LAYER,
   LUPI_ARTIFACT_LAYER_KEY,
   LUPI_ARTIFACT_VECTOR_GLYPHS_LAYER,
 } from '@atlas/scene';
 import {
   inspectArtifactAtomSceneReadiness,
+  inspectArtifactBondSceneReadiness,
   inspectArtifactVectorGlyphSceneReadiness,
 } from './artifactSceneReadiness';
 
@@ -118,5 +120,23 @@ describe('artifact vector-glyph scene readiness', () => {
       populatedMeshCount: 1,
       matchingRevisionCount: 1,
     });
+  });
+});
+
+
+describe('artifact source-bond readiness', () => {
+  it('requires exact applied revision and source pair count; accepts zero filtered pairs', () => {
+    const scene = new THREE.Scene();
+    addAtomMesh(scene, 24, 'spec-new');
+    expect(inspectArtifactBondSceneReadiness(scene, 'spec-new', 25)).toBe(false);
+    const mesh = addArtifactMesh(scene, LUPI_ARTIFACT_BONDS_LAYER, 25, 'spec-old');
+    expect(inspectArtifactBondSceneReadiness(scene, 'spec-new', 25)).toBe(false);
+    mesh.material.userData[LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY] = 'spec-new';
+    expect(inspectArtifactBondSceneReadiness(scene, 'spec-new', 25)).toBe(true);
+    expect(inspectArtifactBondSceneReadiness(scene, 'spec-new', 24)).toBe(false);
+    mesh.visible = false;
+    expect(inspectArtifactBondSceneReadiness(scene, 'spec-new', 25)).toBe(false);
+    mesh.geometry.instanceCount = 0;
+    expect(inspectArtifactBondSceneReadiness(scene, 'spec-new', 0)).toBe(true);
   });
 });

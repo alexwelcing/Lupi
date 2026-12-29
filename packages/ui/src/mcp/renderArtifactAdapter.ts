@@ -25,7 +25,7 @@ import {
   type RenderSpecIdV1,
   type Sha256DigestV1,
 } from '@atlas/core';
-import { INK_LOOK_COLORS, INK_LOOK_TUNING, inkLookInkHex } from '@atlas/scene';
+import { INK_LOOK_COLORS, INK_LOOK_TUNING, inkLookInkHex, validateSourceBondTopology } from '@atlas/scene';
 import { inkPlateColor } from '../ink/illustrate';
 import { getBgMedia, BG_PRESETS } from '../backgroundPresets';
 import { getDefaultQualityTier } from '../deviceCapabilities';
@@ -34,6 +34,7 @@ import { captureInkContourToSpec, captureLookToSpec, resolveCaptureLook } from '
 import {
   SPECIMEN_SHADOW,
   specimenShadowEnabled,
+  specimenFloorShadowVisible,
   specimenShadowOpacity,
   specimenShadowResolution,
 } from '../specimenShadow';
@@ -339,8 +340,21 @@ export async function createBrowserRenderArtifactPlanV1(
   }
 
   if (state.showBonds) {
+    // Only the explicitly bounded source-pair lane has a synchronously
+    // applied mesh receipt. Inferred/trajectory pairs remain fail-closed.
+    if (raster && (!options.transparent || frame.bonds.length === 0
+      || (file.trajectory.totalFrames ?? file.trajectory.frames.length) !== 1
+      || frame.natoms > 2000 || frame.bonds.length > 20000)) {
+      throw new Error('Hide bonds before deterministic raster export; only transparent, single-frame source topology (up to 2000 atoms and 10000 pairs) is snapshot-addressable.');
+    }
+    let appliedCount = 0;
     if (raster) {
-      throw new Error('Hide bonds before deterministic raster export; the live asynchronous bond result is not snapshot-addressable yet.');
+      const validation = validateSourceBondTopology(frame);
+      if (!validation.valid) throw new Error(validation.reason);
+      const hidden = new Set(state.hiddenAtomTypes);
+      for (let i = 0; i < frame.bonds.length; i += 2) {
+        if (!hidden.has(frame.types[frame.bonds[i]]) && !hidden.has(frame.types[frame.bonds[i + 1]])) appliedCount++;
+      }
     }
     layers.bonds = true;
     // Which graph the export draws: source pairs, or the recipe Lupi infers with.
@@ -365,7 +379,13 @@ export async function createBrowserRenderArtifactPlanV1(
       materialPreset: state.materialPreset,
       roughness: state.surfaceRoughness,
       polish: state.surfacePolish,
-      execution: 'cpu-export-v1',
+      execution: raster ? 'cpu-snapshot-v1' : 'cpu-export-v1',
+      ...(raster ? {
+        colorMode: state.bondColorMode,
+        materialIntensity: state.materialIntensity,
+        clearcoat: state.surfaceClearcoat,
+        appliedCount,
+      } : {}),
     };
   }
 
@@ -386,7 +406,7 @@ export async function createBrowserRenderArtifactPlanV1(
       keyAzimuth: state.keyLightAzimuth,
       keyElevation: state.keyLightElevation,
     };
-  } else if (raster && state.postprocessPreset !== 'diagram' && specimenShadowEnabled(frame.natoms)) {
+  } else if (raster && specimenFloorShadowVisible(state.postprocessPreset, state.effectOverrides) && specimenShadowEnabled(frame.natoms)) {
     // The Specimen floor shadow, exactly as the viewer draws it
     // (specimenShadow.ts); its lean follows `view.lighting`.
     layers.contactShadows = true;

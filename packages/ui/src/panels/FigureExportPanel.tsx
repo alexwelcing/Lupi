@@ -233,6 +233,9 @@ export function FigureExportPanel({
     label: 'Ready',
   });
   const [progress3d, setProgress3d] = useState<Export3DProgress | null>(null);
+  const [printWidth, setPrintWidth] = useState('2160');
+  const [printHeight, setPrintHeight] = useState('2160');
+  const validPrintSize = [printWidth, printHeight].every(value => /^\d+$/.test(value) && Number(value) >= 64 && Number(value) <= 4096);
   // Video export now uses native MediaRecorder (works on every browser incl. iOS
   // Safari), so it no longer requires WebCodecs/desktop Chrome.
   const hasVideoExport = typeof globalThis.MediaRecorder !== 'undefined';
@@ -291,6 +294,34 @@ export function FigureExportPanel({
     },
     [file, setShowScaleBar, triggerExport],
   );
+
+  // Use the same byte-validated, source-addressed capture as the agent
+  // export, without auto-fitting or boosting the artist's chosen scale.
+  const runTransparentExport = useCallback(async () => {
+    if (!file || !validPrintSize) return;
+    setStatus({ kind: 'working', label: 'Rendering transparent PNG' });
+    try {
+      const { handleExportAsset } = await import('../mcp/tools');
+      const result = await handleExportAsset({
+        id: 'transparent-png-ui',
+        tool: 'lupi.export_asset',
+        arguments: {
+          format: 'png', transparent: true,
+          width: Number(printWidth), height: Number(printHeight),
+          fitCamera: false, atomScale: useStore.getState().atomScale,
+          baseName: `Lupi-transparent-${safeName(file.name)}`,
+          timeoutMs: 120_000,
+        },
+      });
+      const asset = result.asset as { dataBase64?: string; filename?: string } | undefined;
+      if (!asset?.dataBase64 || !asset.filename) throw new Error('Transparent export produced no PNG.');
+      const binary = atob(asset.dataBase64);
+      const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+      handoffDownload(new Blob([bytes], { type: 'image/png' }), asset.filename, 'transparent PNG', setStatus);
+    } catch (error) {
+      setStatus({ kind: 'error', label: error instanceof Error ? error.message : 'Transparent PNG failed' });
+    }
+  }, [file, printWidth, printHeight, validPrintSize]);
 
   const runStudySheetExport = useCallback(() => {
     if (!file || !currentFrame) return;
@@ -536,6 +567,29 @@ export function FigureExportPanel({
               compact={compact}
             />
           ))}
+          <details>
+            <summary style={{ minHeight: 44, padding: '10px 0', cursor: 'pointer' }}>Transparent PNG · custom size</summary>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <label style={{ minWidth: 0, fontSize: 12 }}>Width (px)
+                <input aria-label="Transparent PNG width" type="number" min={64} max={4096} step={1}
+                  value={printWidth} onChange={event => setPrintWidth(event.target.value)}
+                  style={{ width: '100%', boxSizing: 'border-box', minHeight: 44 }} />
+              </label>
+              <label style={{ minWidth: 0, fontSize: 12 }}>Height (px)
+                <input aria-label="Transparent PNG height" type="number" min={64} max={4096} step={1}
+                  value={printHeight} onChange={event => setPrintHeight(event.target.value)}
+                  style={{ width: '100%', boxSizing: 'border-box', minHeight: 44 }} />
+              </label>
+            </div>
+            <p style={{ fontSize: 12, lineHeight: 1.45 }}>
+              Exact pixels (64–4096 per side), not print DPI. Turn off Contact shadows in Style for clean artwork.
+              Visible links require a supported single-frame source topology.
+            </p>
+            <ExportAction testId="export-transparent-png" icon={<IconDownload />}
+              label="Export transparent PNG" meta={validPrintSize ? `${printWidth} × ${printHeight}` : 'Enter a valid size'}
+              disabled={!file || busy || !validPrintSize || !!warning}
+              onClick={() => { void runTransparentExport(); }} compact={compact} />
+          </details>
           <ExportAction
             testId="export-study-sheet"
             icon={<IconStudySheet />}
