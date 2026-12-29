@@ -1,0 +1,78 @@
+.library--omol25 .library-nav {
+  margin-block: 14px 2px;
+  padding-bottom: 12px;
+}
+.library--omol25 .library-chips {
+  margin-top: 6px;
+}
+.library--omol25 .library-chips button {
+  padding-inline: 12px;
+}
+.library--omol25 .library-pager {
+  margin: 0;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.library--omol25 .library-pager button {
+  padding-inline: 12px;
+}
+.omol-browser .library-coverage {
+  overflow-wrap: anywhere;
+}
+.omol-browser .library-coverage a {
+  color: var(--home-accent);
+}
+.omol-find {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.omol-find .student-search {
+  flex: 1;
+  min-width: 0;
+  max-width: 520px;
+}
+.omol-find input {
+  font-size: 1rem;
+  min-height: 46px;
+}
+.omol-row-actions, .omol-page {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.omol-row-actions button {
+  padding-inline: 6px;
+}
+.omol-page {
+  gap: 4px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  scroll-margin-top: 80px;
+}
+@media (max-width: 800px) {
+  .library--omol25 {
+    padding-top: 12px;
+  }
+  .library--omol25 .library-hero {
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .library--omol25 .student-deck {
+    margin-top: 0 !important;
+    font-size: .9375rem;
+  }
+  .library--omol25 .library-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 4px;
+  }
+  .library--omol25 .library-nav a {
+    white-space: nowrap;
+    padding-inline: 10px;
+  }
+  .library--omol25 .library-nav small {
+    display: none;
+  }
+}

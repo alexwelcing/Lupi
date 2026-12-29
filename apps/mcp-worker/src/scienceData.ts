@@ -399,6 +399,7 @@ async function browseOmolRows(url: URL, dataset: OmolDatasetDefinition, options:
     return compact ? [compact] : [];
   });
   const upstreamTotal = numberOrNull(payload.num_rows_total);
+  const sourceRevision = omolRevision(upstreamResponse);
 
   return jsonResponse({
     dataset: dataset.id,
@@ -411,6 +412,7 @@ async function browseOmolRows(url: URL, dataset: OmolDatasetDefinition, options:
     limit,
     returnedRows: rows.length,
     matchedRows: upstreamTotal,
+    ...(sourceRevision ? { sourceRevision } : {}),
     partial: payload.partial === true || dataset.coverage === 'indexed-preview',
     query: query ?? null,
     formula: formula ?? null,
@@ -503,6 +505,8 @@ async function omolXyzResponse(
   headers.set('content-type', 'chemical/x-xyz; charset=utf-8');
   headers.set('content-length', String(new TextEncoder().encode(xyz).byteLength));
   headers.set('content-disposition', `inline; filename="omol25-${dataset.id}-${rowIndex}.xyz"`);
+  const revision = omolRevision(upstreamResponse);
+  if (revision) headers.set('x-lupi-source-revision', revision);
   headers.set('x-lupi-coordinate-provenance', 'source');
   headers.set('x-lupi-bond-topology', 'not-provided');
   headers.set('x-lupi-charge-provenance', chemistry.chargeSource);
@@ -510,6 +514,12 @@ async function omolXyzResponse(
   const response = new Response(xyz, { headers });
   if (cache) await cache.put(cacheKey, response.clone()).catch(() => undefined);
   return response;
+}
+
+/** A revision describes only the upstream response that actually supplied it. */
+function omolRevision(response: Response): string | null {
+  const revision = response.headers.get('x-revision');
+  return revision && /^[0-9a-f]{40}$/i.test(revision) ? revision : null;
 }
 
 /**

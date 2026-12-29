@@ -1,4 +1,4 @@
-import { omolCardTruth } from '@atlas/core/omol25';
+import { omolCardTruth, omol25Collection, omolFeaturedPath, omolStructurePath, parseOmolStructurePath } from '@atlas/core/omol25';
 import type { MoleculeHit, MoleculeSourceId } from '../molecules/types';
 
 export const SOURCE_LABEL: Record<MoleculeSourceId, string> = {
@@ -68,6 +68,8 @@ export function LibraryCard({
   activeElements?: string[];
 }) {
   const provenance = provenanceLine(hit);
+  const record = hit.source === 'omol' && hit.load.kind === 'url' ? parseOmolStructurePath(hit.load.url) : null;
+  const ids = record ? hit.tags?.filter((tag) => /^(CO|PO)_/.test(tag)) : undefined;
   return (
     <article className={`library-card library-card--${hit.source}`}>
       <button type="button" onClick={() => onOpen(hit)} disabled={busy} aria-busy={busy} aria-label={`Open ${hit.title}`}>
@@ -75,6 +77,9 @@ export function LibraryCard({
           <h3>{hit.title}</h3>
           <span className="library-badge">{SOURCE_LABEL[hit.source]}</span>
         </span>
+        {record && (
+          <span className="library-card-subtitle">{omol25Collection(record.collection).label} · Row {record.row}</span>
+        )}
         {hit.subtitle && <span className="library-card-subtitle">{hit.subtitle}</span>}
         {hit.elements && hit.elements.length > 0 && (
           <span className="library-elements" aria-label="Elements">
@@ -93,8 +98,24 @@ export function LibraryCard({
         )}
         {hit.notice && <span className="library-notice">{hit.notice}</span>}
         <span className="library-truth">{describeHitTruth(hit)}</span>
+        {record && !busy && <span className="omol-open">Open in viewer →</span>}
         {busy && <span className="library-card-busy">Opening…</span>}
       </button>
+      {record && (
+        <div className="omol-record">
+          <a
+            href={record.featured ? omolFeaturedPath(record.row) : omolStructurePath(record.collection, record.row)}
+            download={`omol25-${record.collection}-${record.row}.xyz`}
+            aria-label={`Download XYZ for ${hit.title}, ${omol25Collection(record.collection).label} row ${record.row}`}
+          >Download XYZ</a>
+          {ids && ids.length > 0 && (
+            <details>
+              <summary>Record IDs</summary>
+              {ids.map((id) => <code key={id}>{id}</code>)}
+            </details>
+          )}
+        </div>
+      )}
     </article>
   );
 }

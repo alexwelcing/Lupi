@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OMOL_SLOW_COPY, OmolMasthead, RemoteBrowser, compactCount } from './Omol25Collection';
+import { FacetedValidation, OMOL_SLOW_COPY, OmolMasthead, RemoteBrowser, compactCount } from './Omol25Collection';
 
 function jsonResponse(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
@@ -74,6 +74,80 @@ describe('OMol25 remote browser', () => {
     render(<RemoteBrowser />);
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/warming.*15 seconds/));
     expect(screen.queryByText('No exact match in this collection')).toBeNull();
+  });
+
+  it('browses each indexed window, filters locally and jumps straight to the last accessible row', async () => {
+    const requests: string[] = [];
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path.endsWith('/v1/datasets/omol25')) return jsonResponse(200, { collections: [] });
+      requests.push(path);
+      const url = new URL(path, window.location.href);
+      const dataset = url.pathname.split('/')[4];
+      const offset = Number(url.searchParams.get('offset'));
+      const loadUrl = `/v1/datasets/omol25/${dataset}/structures/${offset}.xyz`;
+      return jsonResponse(200, { dataset, offset, rows: [{ ...row, loadUrl, rowIndex: offset }], returnedRows: 1 });
+    });
+    render(<RemoteBrowser />);
+    const controls = screen.getByRole('group', { name: 'OMol25 collection' });
+    expect(within(controls).getAllByRole('button')).toHaveLength(5);
+    expect(within(controls).getByRole('button', { name: /Neutral validation/ })).toBeTruthy();
+    await screen.findByText('Neutral train · Row 0');
+    fireEvent.click(within(controls).getByRole('button', { name: /All train 842K preview/ }));
+    await screen.findByText('All train · Row 0');
+    expect(screen.getByText(/841,736 of 101,666,280 rows/)).toBeTruthy();
+
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'CO_1' } });
+    expect(screen.getByText('All train · Row 0')).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'CO_other' } });
+    expect(screen.queryByText('All train · Row 0')).toBeNull();
+    fireEvent.change(input, { target: { value: '841736' } });
+    expect(screen.getByRole('button', { name: 'Go to row' }).hasAttribute('disabled')).toBe(true);
+    expect(requests).toHaveLength(2);
+    fireEvent.change(input, { target: { value: '841735' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Go to row' }));
+    const download = await screen.findByRole('link', { name: /Download XYZ for C6H6, All train row 841735/ });
+    expect(download.getAttribute('href')).toBe('/v1/datasets/omol25/all-train-preview/structures/841735.xyz');
+    expect(location.search).toContain('offset=841735');
+    expect(requests[2]).toBe('/v1/datasets/omol25/all-train-preview/rows?offset=841735&limit=24');
+    fireEvent.click(screen.getByRole('button', { name: 'Browse from start' }));
+    await screen.findByText('All train · Row 0');
+    expect(requests).toHaveLength(3);
+  });
+
+  it('discards late results from another collection and never presents a timeout as a miss', async () => {
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>((resolve) => { finish = resolve; });
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path.endsWith('/v1/datasets/omol25')) return jsonResponse(200, { collections: [] });
+      if (path.includes('neutral-train')) return delayed;
+      return jsonResponse(504, { status: 'slow' });
+    });
+    render(<RemoteBrowser />);
+    fireEvent.click(screen.getByRole('button', { name: /Neutral validation/ }));
+    await screen.findByText(OMOL_SLOW_COPY);
+    await act(async () => {
+      finish(jsonResponse(200, { dataset: 'neutral-train', offset: 0, rows: [row], returnedRows: 1 }));
+      await delayed;
+    });
+    expect(screen.getByRole('alert').textContent).toBe(OMOL_SLOW_COPY);
+    expect(screen.queryByText('No matching rows here')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Download XYZ/ })).toBeNull();
+  });
+
+  it('retries an unavailable validation index without caching a false zero', async () => {
+    let available = false;
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path.endsWith('.facets.json') || !available) return jsonResponse(503, {});
+      return jsonResponse(200, { records: [['C4H14N4OS3', 26, 0]] });
+    });
+    render(<FacetedValidation />);
+    await screen.findByRole('alert');
+    expect(screen.queryByText('No structures match')).toBeNull();
+    available = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByRole('button', { name: 'Open C4H14N4OS3' });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('formats counts compactly', () => {

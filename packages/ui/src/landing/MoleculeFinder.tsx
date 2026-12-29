@@ -11,6 +11,7 @@ import { hasFirstFrame } from '../relay/firstFrame';
 import { hasMoleculePage, moleculePagePath } from '../moleculePage/pages';
 import { inkTileFor, inkTileSrc, inkTileViewDir, prefetchInkModel, preloadInkTiles } from './inkTiles';
 import {
+  OMOL_INDEXED_ROWS,
   findOmolPicks,
   isFormulaShapedForOmol,
   omolFormulaHandoffHref,
@@ -440,6 +441,10 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
           </button>
         ))}
       </div>
+      <nav className="finder-research" aria-label="Research shortcuts">
+        <a href="#omol25">OMol25 · {Math.floor(OMOL_INDEXED_ROWS / 1e6)}M rows <FinderArrow /></a>
+        <a href="#samples-title">Research samples <FinderArrow /></a>
+      </nav>
       {showList && (
         <div className="finder-panel" ref={panelRef}>
           {error && !loading && (

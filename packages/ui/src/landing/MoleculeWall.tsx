@@ -52,7 +52,7 @@ export function MoleculeWall() {
   return (
     <section id="molecules" className="wall student-width" aria-labelledby="wall-title">
       <div className="wall-head">
-        <h2 id="wall-title">Browse structures</h2>
+        <h2 id="wall-title">Curated structures</h2>
         <a className="wall-gallery" href="/library/gallery">Full gallery <span aria-hidden="true">→</span></a>
       </div>
       <ul className="wall-grid">
@@ -95,7 +95,7 @@ export function MoleculeWall() {
       </ul>
       {!expanded && LOCAL_MOLECULES.length > FIRST_PAGE && (
         <button type="button" className="student-secondary wall-more" onClick={() => setExpanded(true)}>
-          Show all {LOCAL_MOLECULES.length}
+          Show all {LOCAL_MOLECULES.length} gallery examples
         </button>
       )}
     </section>

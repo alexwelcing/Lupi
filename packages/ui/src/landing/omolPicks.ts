@@ -8,7 +8,7 @@
  * date helpers and the one-shot entry mark: no three, no analytics session,
  * no network. The viewer loader is imported only when a pick is opened.
  */
-import { OMOL25_COORDINATE_TRUTH, OMOL25_NEUTRAL_ELEMENTS, omolBondTruth, omolGeometryState, omolTitle } from '@atlas/core/omol25';
+import { OMOL25_COLLECTIONS, OMOL25_COORDINATE_TRUTH, OMOL25_NEUTRAL_ELEMENTS, omolBondTruth, omolGeometryState, omolTitle } from '@atlas/core/omol25';
 import { markOpenEntry, type OpenEntry } from '../analytics/openEntry';
 import { dayNumber, localDateKey } from '../daily/schedule';
 import type { ViewerOpenResult } from '../viewer/openTypes';
@@ -16,6 +16,7 @@ import { OMOL_PICKS, type OmolPick } from './omolShelf.data';
 
 export type { OmolPick } from './omolShelf.data';
 
+export const OMOL_INDEXED_ROWS = OMOL25_COLLECTIONS.reduce((sum, collection) => sum + collection.indexedRows, 0);
 export const OMOL_SHELF_SIZE = 6;
 export const OMOL_FINDER_LIMIT = 3;
 export const OMOL_PICK_FAILURE = 'That pick didn’t open. Try again, or browse OMol25.';

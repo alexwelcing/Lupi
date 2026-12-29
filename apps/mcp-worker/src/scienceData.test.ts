@@ -90,7 +90,7 @@ describe('external science-data routes', () => {
       }],
       num_rows_total: 34_335_828,
       partial: false,
-    }));
+    }, { headers: { 'x-revision': 'ab'.repeat(20) } }));
     vi.stubGlobal('fetch', fetchMock);
 
     const response = await routeScienceData(req('/v1/datasets/omol25/neutral-train/rows?offset=12&limit=2'));
@@ -107,6 +107,7 @@ describe('external science-data routes', () => {
     expect(response!.headers.get('x-lupi-data-source')).toBe('huggingface-dataset-viewer');
     expect(body).toMatchObject({
       dataset: 'neutral-train',
+      sourceRevision: 'ab'.repeat(20),
       offset: 12,
       limit: 2,
       returnedRows: 1,
@@ -251,12 +252,13 @@ describe('external science-data routes', () => {
           property_metadata: JSON.stringify({ charge: 0, spin: 1, data_id: 'orbnet_denali', homo_lumo_gap: [6.386757202393212] }),
         },
       }],
-    })));
+    }, { headers: { 'x-revision': 'cd'.repeat(20) } })));
 
     const response = await routeScienceData(req('/v1/datasets/omol25/neutral-validation/structures/273.xyz'), { cache: null });
     const comment = (await response!.text()).split('\n')[1];
 
     expect(response!.status).toBe(200);
+    expect(response!.headers.get('x-lupi-source-revision')).toBe('cd'.repeat(20));
     expect(comment).toBe([
       'OMol25 neutral-validation row=273',
       'collection=neutral-validation',

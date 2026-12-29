@@ -85,7 +85,11 @@ function index(): Promise<OmolRecord[]> {
     cache = fetch(OMOL_INDEX_URL)
       .then((r) => (r.ok ? r.json() : { records: [] }))
       .then(parseOmolIndex)
-      .catch(() => [] as OmolRecord[]);
+      .catch(() => [] as OmolRecord[])
+      .then((records) => {
+        if (!records.length) cache = null;
+        return records;
+      });
   }
   return cache;
 }
@@ -212,7 +216,11 @@ export function omolFacets(): Promise<OmolFacets> {
       .then((r) => (r.ok ? r.json() : null))
       .then((payload) => facetsFromPrecomputed(payload))
       .catch(() => null)
-      .then((precomputed) => precomputed ?? index().then(deriveFacets));
+      .then((precomputed) => precomputed ?? index().then(deriveFacets))
+      .then((facets) => {
+        if (!facets.total) facetCache = null;
+        return facets;
+      });
   }
   return facetCache;
 }
@@ -259,9 +267,9 @@ export async function searchOmolValidation(query: MoleculeQuery): Promise<Molecu
 export async function searchOmolValidationPage(
   query: MoleculeQuery,
   offset = 0,
-): Promise<{ hits: MoleculeHit[]; total: number }> {
+): Promise<{ hits: MoleculeHit[]; total: number; unavailable?: boolean }> {
   const records = await index();
-  if (records.length === 0) return { hits: [], total: 0 };
+  if (records.length === 0) return { hits: [], total: 0, unavailable: true };
   const q = query.text.toLowerCase().trim();
   const matched = filterOmolRecords(records, query);
   const start = Math.max(0, Math.trunc(offset));

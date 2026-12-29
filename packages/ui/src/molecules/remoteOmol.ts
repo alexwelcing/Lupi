@@ -72,6 +72,8 @@ export interface RemoteOmolRow {
 }
 
 export interface RemoteOmolPage {
+  /** Commit supplied by the Dataset Viewer for this metadata page, when present. */
+  sourceRevision?: string;
   dataset: RemoteOmolCollectionId;
   repository: string;
   coverage: 'complete' | 'indexed-preview';
