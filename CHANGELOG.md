@@ -3,6 +3,24 @@
 Since 2026-09-20 every merge to `main` deploys to lupi.live, so entries from
 then on are dated by the day they merged, with their pull requests.
 
+## 2026-12-29 - Research samples and the OMol25 library
+
+- **Try a file before uploading your own.** Choose **Research samples** on
+  the [homepage](https://lupi.live/). Follow five images of lithium migration,
+  inspect an off-equilibrium DFT snapshot, compare 58 illustrative copper
+  frames or find the hydrogens on a graphene ribbon. Preview the first lines,
+  check the source and open or download the file without signing in. (#187)
+- **[Browse OMol25](https://lupi.live/library/omol25).** Five overlapping
+  collections expose 37,005,261 indexed rows. The two neutral splits are
+  complete. Three larger splits expose indexed previews. One molecule may
+  occur in several geometries. Choose a collection, enter a row number or
+  try [neutral validation row 1008](https://lupi.live/library/omol25?collection=neutral-validation&offset=1008).
+  Download its XYZ with source IDs. Bond lines are inferred. (#188)
+
+Typing filters the visible page. Remote collection searches can time out.
+The [neutral validation filters](https://lupi.live/library/omol25?view=facets)
+search 27,697 structures locally after a small index download.
+
 ## 2026-12-28 - Share a measurement and revisit a trajectory frame
 
 - **Reopen an exact measurement.** [See the H–O–H angle in Water](https://lupi.live/?sim=water&measure=v1.2-1-3.4ca06463903e2d5c4c79814d11890a26e84102f31aa72b3393dff7f4db385d00).

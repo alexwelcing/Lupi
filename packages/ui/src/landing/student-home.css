@@ -1255,3 +1255,45 @@ img.ink-tile[data-lit] {
   .student-header { gap: 9px; }
   .student-header > nav + .site-tool svg { display: none; }
 }
+
+/* Keep the entire bounded page available to find-in-page and assistive tech.
+   The browser can skip layout and paint for rows outside the viewport. */
+.library-card--omol {
+  display: flex;
+  flex-direction: column;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 310px;
+}
+.library-card--omol > button {
+  height: auto;
+  flex: 1;
+}
+.omol-open, .omol-record a {
+  color: var(--home-accent);
+  font-size: .875rem;
+}
+.omol-record {
+  border-top: 1px solid #ffffff1a;
+  display: flex;
+  gap: 0 10px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-inline: 16px;
+}
+.omol-record summary, .omol-record a {
+  cursor: pointer;
+  font-size: .8125rem;
+  display: list-item;
+  min-height: 44px;
+  padding-block: 12px;
+}
+.omol-record a {
+  display: block;
+}
+.omol-record code {
+  display: block;
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
+}

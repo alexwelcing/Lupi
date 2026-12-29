@@ -1,10 +1,11 @@
 import { useCallback, useContext, useMemo, useState } from 'react';
-import { OMOL25_ATTRIBUTION_URL, OMOL25_NEUTRAL_TRAIN_ROWS, OMOL25_PAPER_URL, omolChargeSpin } from '@atlas/core/omol25';
+import { OMOL25_ATTRIBUTION_URL, OMOL25_COLLECTIONS, OMOL25_NEUTRAL_TRAIN_ROWS, OMOL25_PAPER_URL, omolChargeSpin } from '@atlas/core/omol25';
 import type { OpenEntry } from '../analytics/openEntry';
 import { useStore } from '../store';
 import { LandingIntentContext } from './landingIntent';
 import { lightInkTile } from './MoleculeFinder';
 import {
+  OMOL_INDEXED_ROWS,
   OMOL_PICK_FAILURE,
   OMOL_SURPRISE_FAILURE,
   omolPickDetail,
@@ -20,7 +21,6 @@ import {
 } from './omolPicks';
 import './omol-shelf.css';
 
-const MILLIONS = (OMOL25_NEUTRAL_TRAIN_ROWS / 1_000_000).toFixed(1);
 
 function saveData(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -153,18 +153,14 @@ export function OmolPickTiles({
   );
 }
 
-/**
- * The home page's OMol25 shelf, directly after the hero: six featured picks
- * a day from bundled same-origin data, drawn as ink tiles. Rendered at once
- * (no fetch, so nothing shifts), still at idle, zero canvases.
- */
+/** A closed disclosure keeps the six lazy ink drawings out of the initial viewport. */
 export function OmolShelf() {
   const intent = useContext(LandingIntentContext);
   const picks = useMemo(() => todaysOmolPicks(), []);
   const opener = useOmolOpener();
 
   return (
-    <section className="omol-shelf student-width" aria-labelledby="omol-shelf-title">
+    <section id="omol25" className="omol-shelf student-width" aria-labelledby="omol-shelf-title">
       <p className="omol-shelf__eyebrow">
         OMol25 · Meta FAIR Chemistry · CC BY 4.0
         <span className="omol-shelf__credits">
@@ -177,8 +173,18 @@ export function OmolShelf() {
         </span>
       </p>
       <h2 id="omol-shelf-title">From Open Molecules 2025</h2>
-      <p className="omol-shelf__deck">{MILLIONS} million DFT structures to explore. Today’s six picks.</p>
-      <OmolPickTiles picks={picks} entry="home-shelf" opener={opener} prefetchViewer={intent.prefetchViewer} />
+      <p className="omol-shelf__deck">
+        {OMOL_INDEXED_ROWS.toLocaleString('en-US')} indexed rows across five overlapping collections.
+        A molecule can appear in many geometries.
+      </p>
+      <div className="omol-collections">
+        {OMOL25_COLLECTIONS.map(({ id, label, indexedRows, coverage }) => (
+          <a key={id} href={`/library/omol25?collection=${id}`}>
+            <strong>{label}</strong>
+            <span>{indexedRows.toLocaleString('en-US')} · {coverage === 'complete' ? 'full' : 'preview'}</span>
+          </a>
+        ))}
+      </div>
       <p className="omol-shelf__actions">
         <a className="student-secondary" href="/library/omol25">
           Browse OMol25 <span aria-hidden="true">→</span>
@@ -199,6 +205,10 @@ export function OmolShelf() {
           Filter by element <span aria-hidden="true">→</span>
         </a>
       </p>
+      <details className="omol-picks">
+        <summary>Today’s six structures</summary>
+        <OmolPickTiles picks={picks} entry="home-shelf" opener={opener} prefetchViewer={intent.prefetchViewer} />
+      </details>
       <OmolOpenerStatus opener={opener} />
       <p className="omol-shelf__caption">{omolShelfTruth()}</p>
     </section>

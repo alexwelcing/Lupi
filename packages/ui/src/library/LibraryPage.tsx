@@ -3,7 +3,7 @@ import { EXTERNAL_RESEARCH_DATASETS } from '@atlas/core';
 import type { MoleculeProvider } from '../molecules/types';
 import { EXAMPLES } from '../gallery/catalog';
 import { OmolOpenerStatus, OmolPickTiles, useOmolOpener } from '../landing/OmolShelf';
-import { omolShelfTruth, todaysOmolPicks } from '../landing/omolPicks';
+import { OMOL_INDEXED_ROWS, omolShelfTruth, todaysOmolPicks } from '../landing/omolPicks';
 import { OMOL_PICKS } from '../landing/omolShelf.data';
 import { libraryPath, type LibraryCollectionId } from '../viewer/viewerRoutes';
 import { LibraryBrowser } from './LibraryBrowser';
@@ -24,7 +24,7 @@ interface CollectionNav {
 
 const NAV: CollectionNav[] = [
   { id: 'all', label: 'All sources', note: 'one search' },
-  { id: 'omol25', label: 'OMol25', note: '34.3M structures' },
+  { id: 'omol25', label: 'OMol25', note: `${(OMOL_INDEXED_ROWS / 1e6).toFixed(1)}M rows` },
   { id: 'gallery', label: 'Lupi gallery', note: `${EXAMPLES.length} entries` },
   { id: 'research', label: 'Zenodo research', note: `${EXTERNAL_RESEARCH_DATASETS.length} records` },
   { id: 'potentials', label: 'NIST potentials', note: 'catalog' },
@@ -41,7 +41,7 @@ const TITLES: Record<LibraryCollectionId, { heading: string; lede: string }> = {
   },
   omol25: {
     heading: 'Open Molecules 2025.',
-    lede: '34.3 million DFT structures, paged from the public ColabFit conversions on demand, or filtered by element.',
+    lede: `${OMOL_INDEXED_ROWS.toLocaleString('en-US')} indexed rows across five overlapping collections. Two full splits and three previews include repeated molecules.`,
   },
   research: {
     heading: 'Cited research files.',
@@ -64,7 +64,7 @@ export type LibraryPageProps =
 export function LibraryPage({ collection, providers }: LibraryPageProps) {
   const copy = TITLES[collection];
   return (
-    <main id="main" className="library student-width">
+    <main id="main" className={`library student-width library--${collection}`}>
       <section className="library-hero" aria-labelledby="library-title">
         <p className="student-eyebrow">Library</p>
         <h1 id="library-title">{copy.heading}</h1>
@@ -101,7 +101,7 @@ function OmolPicksRow() {
       <div className="library-section-head">
         <h2 id="library-omol-picks">OMol25 picks</h2>
         <p>
-          <a href="/library/omol25">All {OMOL_PICKS.length} picks and 34.3M more →</a>
+          <a href="/library/omol25">Explore all five collections and {OMOL_PICKS.length} picks →</a>
         </p>
       </div>
       <OmolPickTiles picks={picks} entry="library" opener={opener} />

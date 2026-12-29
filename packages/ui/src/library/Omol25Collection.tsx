@@ -6,6 +6,7 @@ import {
   OMOL25_SHELF_LABELS,
   OMOL25_SHELVES,
   omol25Collection,
+  omolStructurePath,
   type OmolShelfId,
 } from '@atlas/core/omol25';
 import { FUNCTIONAL_GROUP_BY_ID, type FunctionalGroupId } from '../organicFunctionalGroups';
@@ -17,7 +18,6 @@ import {
   remoteOmolHit,
   remoteOmolManifest,
   remoteOmolPage,
-  type RemoteOmolCollection,
   type RemoteOmolCollectionId,
   type RemoteOmolPage,
 } from '../molecules/remoteOmol';
@@ -28,13 +28,12 @@ import { ElementChips } from '../switcher/ElementChips';
 import { OmolOpenerStatus, OmolPickTiles, useOmolOpener } from '../landing/OmolShelf';
 import { OMOL_PICKS } from '../landing/omolShelf.data';
 import { trackLibrarySearch } from './trackLibrarySearch';
+import './omol-catalog.css';
 import { useLibraryQuery } from './useLibraryQuery';
 
 const PAGE_SIZE = 24;
 const FACET_PAGE = 36;
 const DEBOUNCE_MS = 260;
-const REMOTE_COLLECTIONS: RemoteOmolCollectionId[] = ['neutral-train', 'all-train-preview', 'train-4m-preview', 'validation-preview'];
-const NEUTRAL_TRAIN_ROWS = omol25Collection('neutral-train').sourceRows;
 const VALIDATION_ROWS = omol25Collection('neutral-validation').sourceRows;
 
 export const OMOL_SLOW_COPY = 'OMol25’s host is slow to answer. Try again in a moment.';
@@ -48,7 +47,7 @@ const OMOL_OPEN_FAILED_COPY = 'That structure didn’t open. Try again in a mome
  */
 export function omolErrorCopy(reason: unknown): string {
   if (reason instanceof RemoteOmolWarmingError) {
-    return `The upstream search index is warming. Browsing still works; retry this query in about ${reason.retryAfterSeconds} seconds.`;
+    return `The upstream search index is warming. Browsing still works. Retry this query in about ${reason.retryAfterSeconds} seconds.`;
   }
   if (reason instanceof OmolSlowError) return OMOL_SLOW_COPY;
   const name = (reason as { name?: unknown } | null)?.name;
@@ -70,26 +69,22 @@ function isRemoteCollection(value: string | null): value is RemoteOmolCollection
   return value !== null && FALLBACK_OMOL_COLLECTIONS.some((collection) => collection.id === value);
 }
 
-/**
- * Meta FAIR's Open Molecules 2025 through the public ColabFit conversions.
- * The featured picks sit on top, by shelf. Default view pages the remote
- * collections through the same-origin edge; the facets view navigates the
- * complete 27,697-row neutral validation slice by element and Lupi's
- * functional-group geometry screen.
- */
 export function Omol25Collection() {
   const [query, update] = useLibraryQuery();
   const facets = query.view === 'facets';
   return (
     <div>
-      <OmolMasthead />
-      <FeaturedShelves />
+      <details className="omol-picks">
+        <summary>Featured structures, methods and sources</summary>
+        <OmolMasthead />
+        <FeaturedShelves />
+      </details>
       <div className="student-filters library-chips" role="group" aria-label="OMol25 view">
         <button type="button" aria-pressed={!facets} onClick={() => update({ view: null, offset: 0 })}>
-          Remote collections <small>{compactCount(NEUTRAL_TRAIN_ROWS)}+</small>
+          Browse all five
         </button>
         <button type="button" aria-pressed={facets} onClick={() => update({ view: 'facets', offset: 0 })}>
-          Filter by element <small>{compactCount(VALIDATION_ROWS)}</small>
+          Neutral validation filters <small>{compactCount(VALIDATION_ROWS)}</small>
         </button>
       </div>
       {facets ? <FacetedValidation /> : <RemoteBrowser />}
@@ -147,28 +142,41 @@ export function FeaturedShelves() {
   );
 }
 
+/** Keep at most four metadata pages in this browser. Never cache an error or coordinates. */
+const PAGE_TTL_MS = 5 * 60_000;
+const MAX_PAGES = 4;
+
+function searchTerms(text: string) {
+  if (!text) return {};
+  return looksLikeFormula(text) ? { formula: text } : { query: text };
+}
+
 export function RemoteBrowser() {
   const [query, update] = useLibraryQuery();
   const handoff = useLibraryHandoff();
-  const collectionId: RemoteOmolCollectionId = isRemoteCollection(query.collection) ? query.collection : 'neutral-train';
-  const [collections, setCollections] = useState<RemoteOmolCollection[]>([...FALLBACK_OMOL_COLLECTIONS]);
+  const collectionId = isRemoteCollection(query.collection) ? query.collection : 'neutral-train';
+  const [collections, setCollections] = useState(FALLBACK_OMOL_COLLECTIONS);
   const [text, setText] = useState(query.q);
-  const [debounced, setDebounced] = useState(query.q);
-  const [page, setPage] = useState<RemoteOmolPage | null>(null);
-  const [hits, setHits] = useState<MoleculeHit[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ key: string; page?: RemoteOmolPage; error?: string }>();
+  const [retry, setRetry] = useState(0);
   const [opening, setOpening] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string>();
+  const cache = useRef(new Map<string, { expires: number; page: RemoteOmolPage }>());
   const requestId = useRef(0);
+  const top = useRef<HTMLDivElement>(null);
+  const key = JSON.stringify([collectionId, query.q, query.offset]);
+  const collection = collections.find((item) => item.id === collectionId)!;
+  const source = omol25Collection(collectionId);
+  const maxRow = collection.indexedRows - 1;
 
   useEffect(() => {
     let alive = true;
     remoteOmolManifest().then((manifest) => {
-      if (alive && manifest.collections.length) setCollections(manifest.collections);
+      if (alive) setCollections(FALLBACK_OMOL_COLLECTIONS.map((item) => ({
+        ...item, ...manifest.collections.find((live) => live.id === item.id), label: item.label,
+      })));
     });
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
@@ -176,177 +184,188 @@ export function RemoteBrowser() {
   }, [query.q]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const next = text.trim();
-      setDebounced(next);
-      if (next !== query.q) update({ q: next, offset: 0 });
-    }, DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text]);
-
-  useEffect(() => {
     const id = ++requestId.current;
-    setLoading(true);
-    setError(null);
-    remoteOmolPage({
-      collection: collectionId,
-      offset: query.offset,
-      limit: PAGE_SIZE,
-      ...(debounced ? (looksLikeFormula(debounced) ? { formula: debounced } : { query: debounced }) : {}),
-    })
-      .then((result) => {
-        if (id !== requestId.current) return;
-        setPage(result);
-        setHits(result.rows.map(remoteOmolHit));
-        trackLibrarySearch({ collection: 'omol25', source: collectionId, hasQuery: debounced.length > 0, elementCount: 0, resultCount: result.returnedRows });
-      })
-      .catch((reason: unknown) => {
-        if (id !== requestId.current) return;
-        setError(omolErrorCopy(reason));
-      })
-      .finally(() => {
-        if (id === requestId.current) setLoading(false);
-      });
-  }, [collectionId, debounced, query.offset]);
-
-  const collection = useMemo(
-    () => collections.find((item) => item.id === collectionId) ?? FALLBACK_OMOL_COLLECTIONS.find((item) => item.id === collectionId)!,
-    [collectionId, collections],
-  );
-  const visible = useMemo(
-    () => REMOTE_COLLECTIONS.map((id) => collections.find((item) => item.id === id)).filter((item): item is RemoteOmolCollection => Boolean(item)),
-    [collections],
-  );
-  const total = page?.matchedRows ?? collection.indexedRows;
-  const pageEnd = Math.min(query.offset + hits.length, total);
-  const canPrevious = query.offset > 0;
-  const canNext = query.offset + PAGE_SIZE < total;
-
-  // A filtered search whose total is unknown can only draw from the rows on screen.
-  const fromScreen = debounced.length > 0 && page?.matchedRows == null;
-  const randomPool = fromScreen ? hits.length : total;
-
-  /** Open one uniformly chosen row of this collection and filter. */
-  const randomRow = async () => {
-    if (opening || randomPool <= 0) return;
-    setOpening('random');
-    setError(null);
-    try {
-      const { uniformRandomInt } = await import('../molecules/randomOmol');
-      const index = uniformRandomInt(randomPool);
-      let hit: MoleculeHit | undefined;
-      if (fromScreen) {
-        hit = hits[index];
-      } else {
-        const result = await remoteOmolPage({
-          collection: collectionId,
-          offset: index,
-          limit: 1,
-          ...(debounced ? (looksLikeFormula(debounced) ? { formula: debounced } : { query: debounced }) : {}),
+    setOpenError(undefined);
+    setOpening(null);
+    const cached = cache.current.get(key);
+    if (query.offset > maxRow) {
+      setResult({ key, error: 'That position is outside this collection’s public index.' });
+    } else if (cached && cached.expires > Date.now()) {
+      setResult({ key, page: cached.page });
+    } else {
+      setResult(undefined);
+      remoteOmolPage({ collection: collectionId, offset: query.offset, limit: PAGE_SIZE, ...searchTerms(query.q) })
+        .then((page) => {
+          if (id !== requestId.current) return;
+          if (page.dataset !== collectionId || page.offset !== query.offset || page.rows.length > PAGE_SIZE ||
+              page.rows.some((row) => !Number.isSafeInteger(row.rowIndex) || row.rowIndex < 0 || row.rowIndex > maxRow ||
+                row.loadUrl !== omolStructurePath(collectionId, row.rowIndex))) {
+            throw new Error('Unexpected OMol25 page');
+          }
+          const pages = cache.current;
+          pages.delete(key);
+          if (pages.size >= MAX_PAGES) pages.delete(pages.keys().next().value!);
+          pages.set(key, { page, expires: Date.now() + PAGE_TTL_MS });
+          setResult({ key, page });
+          trackLibrarySearch({ collection: 'omol25', source: collectionId, hasQuery: Boolean(query.q), elementCount: 0, resultCount: page.returnedRows });
+        })
+        .catch((reason: unknown) => {
+          if (id === requestId.current) setResult({ key, error: omolErrorCopy(reason) });
         });
-        hit = result.rows[0] ? remoteOmolHit(result.rows[0]) : undefined;
+    }
+    return () => { requestId.current = id + 1; };
+  }, [collectionId, key, maxRow, query.offset, query.q, retry]);
+
+  const loading = result?.key !== key;
+  const page = loading ? undefined : result?.page;
+  const error = loading ? undefined : result?.error;
+  const term = text.trim();
+  const rowNumber = /^\d+$/.test(term);
+  const pending = term !== query.q;
+  const filter = pending ? term.toLowerCase() : '';
+  const rows = (page?.rows ?? []).filter((row) => !filter || (rowNumber
+    ? row.rowIndex === Number(filter)
+    : [row.formula, row.name, row.configurationId, row.propertyId, ...row.elements]
+      .some((value) => value?.toLowerCase().includes(filter))));
+  const matches = page?.matchedRows;
+  const total = query.q ? matches : collection.indexedRows;
+  const pageEnd = query.offset + (page?.rows.length ?? 0);
+  const canNext = page && (total == null ? page.rows.length === PAGE_SIZE : query.offset + PAGE_SIZE < total);
+  const fromScreen = Boolean(filter) || total == null;
+  const randomPool = fromScreen ? rows.length : total;
+  const show = (offset: number, q = query.q) => {
+    setText(q);
+    update({ offset, q });
+  };
+  const goToPage = (offset: number) => {
+    show(offset);
+    top.current?.focus({ preventScroll: true });
+    top.current?.scrollIntoView({ block: 'start' });
+  };
+  const validation = () => update({ view: 'facets', collection: 'neutral-validation', elements: [], groups: [], q: term, offset: 0 });
+
+  const open = async (hit?: MoleculeHit) => {
+    if (opening) return;
+    const id = requestId.current;
+    setOpening(hit?.id ?? 'random');
+    setOpenError(undefined);
+    try {
+      if (!hit) {
+        const { uniformRandomInt } = await import('../molecules/randomOmol');
+        if (id !== requestId.current) return;
+        const index = uniformRandomInt(randomPool);
+        const row = fromScreen ? rows[index] : (await remoteOmolPage({
+          collection: collectionId, offset: index, limit: 1, ...searchTerms(query.q),
+        })).rows[0];
+        if (id !== requestId.current) return;
+        if (!row || row.loadUrl !== omolStructurePath(collectionId, row.rowIndex) || (!fromScreen && !query.q && row.rowIndex !== index)) {
+          throw new Error('No matching row');
+        }
+        hit = remoteOmolHit(row);
       }
-      if (!hit) throw new Error('no row');
       await openLibraryHit(hit, handoff);
     } catch (reason) {
-      setError(reason instanceof RemoteOmolWarmingError || reason instanceof OmolSlowError ? omolErrorCopy(reason) : OMOL_OPEN_FAILED_COPY);
+      if (id === requestId.current) {
+        setOpenError(reason instanceof RemoteOmolWarmingError || reason instanceof OmolSlowError ? omolErrorCopy(reason) : OMOL_OPEN_FAILED_COPY);
+      }
     } finally {
-      setOpening(null);
-    }
-  };
-
-  const open = async (hit: MoleculeHit) => {
-    if (opening) return;
-    const key = `${hit.source}:${hit.id}`;
-    setOpening(key);
-    try {
-      await openLibraryHit(hit, handoff);
-    } catch {
-      setError(OMOL_OPEN_FAILED_COPY);
-    } finally {
-      setOpening(null);
+      if (id === requestId.current) setOpening(null);
     }
   };
 
   return (
-    <div className="library-browser">
-      <div className="library-toolbar">
-        <div className="student-filters library-chips" role="group" aria-label="OMol25 collection">
-          {visible.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              aria-pressed={collectionId === option.id}
-              onClick={() => {
-                setText('');
-                setDebounced('');
-                update({ collection: option.id, q: '', offset: 0 });
-              }}
-              title={option.description}
-            >
-              {option.label} <small>{compactCount(option.sourceRows ?? option.estimatedRows)}</small>
-            </button>
-          ))}
-        </div>
-        <div className="library-inline">
-          <label className="student-search library-search">
-            <span>Exact formula, or a text query</span>
-            <input
-              type="search"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              placeholder="C6H6"
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </label>
-          <button type="button" className="student-secondary" onClick={() => void randomRow()} disabled={loading || opening !== null || randomPool <= 0}>
-            {opening === 'random' ? 'Opening…' : 'Random row'}
+    <div className="library-browser omol-browser">
+      <div className="student-filters library-chips" role="group" aria-label="OMol25 collection">
+        {collections.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={collectionId === option.id}
+            onClick={() => update({ collection: option.id, offset: 0 })}
+            title={option.description}
+          >
+            {option.label} <small>{compactCount(option.indexedRows)}{option.coverage === 'indexed-preview' ? ' preview' : ''}</small>
           </button>
-        </div>
+        ))}
       </div>
       <p className="library-coverage">
-        <strong>{collection.coverage === 'complete' ? 'Complete split' : 'Indexed preview'}:</strong>{' '}
-        {collection.indexedRows.toLocaleString()} rows queryable of {(collection.sourceRows ?? collection.estimatedRows).toLocaleString()} in{' '}
-        <code>{collection.repository}</code>.
-        {collection.coverage === 'indexed-preview'
-          ? ' Hugging Face exposes only this window through its row API; Lupi keeps that boundary visible.'
-          : ''}
+        <strong>{collection.coverage === 'complete' ? 'Complete split' : 'Indexed preview'}</strong>
+        {' · '}{collection.indexedRows.toLocaleString()} of {(collection.sourceRows ?? source.sourceRows).toLocaleString()} rows
+        {' · '}<a href={`https://huggingface.co/datasets/${source.repo}`} target="_blank" rel="noreferrer">{source.repo} ↗</a>
+        {page?.sourceRevision && (
+          <> · <a href={`https://huggingface.co/datasets/${source.repo}/tree/${page.sourceRevision}`} target="_blank" rel="noreferrer">Page revision {page.sourceRevision.slice(0, 8)} ↗</a></>
+        )}
       </p>
-      <p className="student-result-count" role="status">
-        {loading
-          ? 'Loading source rows…'
-          : hits.length
-            ? `${(query.offset + 1).toLocaleString()}–${pageEnd.toLocaleString()} of ${total.toLocaleString()}`
-            : 'No rows'}
-      </p>
-      {error && (
-        <p className="finder-error" role="alert">
-          {error}
+      <form className="omol-find" onSubmit={(event) => {
+        event.preventDefault();
+        if (rowNumber) show(Number(term), '');
+        else if (collectionId === 'neutral-validation' && term) validation();
+        else if (term === query.q && error) setRetry((n) => n + 1);
+        else show(0, term);
+      }}>
+        <label className="student-search">
+          <span>Formula, text or row 0–{maxRow.toLocaleString()}</span>
+          <input type="search" value={text} maxLength={80} autoComplete="off" spellCheck={false}
+            autoCapitalize="none" placeholder="C6H6 or a row number" onChange={(event) => setText(event.target.value)} />
+        </label>
+        <button type="submit" className="student-secondary" disabled={rowNumber && Number(term) > maxRow}>
+          {rowNumber ? 'Go to row' : 'Search'}
+        </button>
+      </form>
+      {rowNumber && Number(term) > maxRow && <p className="finder-error" role="alert">Last indexed row is {maxRow.toLocaleString()}.</p>}
+      {filter && !rowNumber && (
+        <p className="library-coverage">
+          Filtering this page by formula, text or record ID. Search {collectionId === 'neutral-validation'
+            ? 'the full neutral validation index by formula, element or group'
+            : 'the collection by exact formula or text'}.
         </p>
       )}
-      {!loading && !error && hits.length === 0 && (
+      <div className="omol-row-actions">
+        <button type="button" className="library-clear" onClick={() => void open()} disabled={!page || opening !== null || randomPool <= 0}>
+          {opening === 'random' ? 'Opening…' : fromScreen ? 'Random on page' : 'Random row'}
+        </button>
+        {(query.q || filter || query.offset > 0) && <button type="button" className="library-clear" onClick={() => show(0, '')}>Browse from start</button>}
+        {!query.q && !filter && <button type="button" className="library-clear" onClick={() => show(maxRow, '')}>Last row</button>}
+      </div>
+      {error && (
+        <div>
+          <p className="finder-error" role="alert">{error}</p>
+          <button type="button" className="library-clear" onClick={() => setRetry((n) => n + 1)}>Retry</button>
+          {query.q && <button type="button" className="library-clear" onClick={validation}>Search neutral validation locally</button>}
+        </div>
+      )}
+      {openError && <p className="finder-error" role="alert">{openError}</p>}
+      <div className="omol-page" ref={top} tabIndex={-1}>
+        <p className="student-result-count" role="status">
+          {loading ? 'Loading source rows…' : error ? 'Rows unavailable' : filter ? `${rows.length} matches on this page`
+            : rows.length ? `${(query.offset + 1).toLocaleString()}–${pageEnd.toLocaleString()}${total == null ? '' : ' of ' + total.toLocaleString()}`
+              : 'No rows'}
+        </p>
+        {page && (
+          <div className="library-pager">
+            <button type="button" className="student-secondary" disabled={!query.offset} onClick={() => goToPage(Math.max(0, query.offset - PAGE_SIZE))}>Previous</button>
+            <button type="button" className="student-secondary" disabled={!canNext} onClick={() => goToPage(query.offset + PAGE_SIZE)}>Next</button>
+          </div>
+        )}
+      </div>
+      {page && !page.rows.length && (
         <div className="student-empty">
-          <h3>No exact match in this collection</h3>
-          <p>Formula search is exact. Try the faceted validation slice for element and functional-group browsing.</p>
+          <h3>No matching rows here</h3>
+          <p>Try a different formula or the element filters in neutral validation.</p>
         </div>
       )}
       <div className="library-grid">
-        {hits.map((hit) => {
-          const key = `${hit.source}:${hit.id}`;
-          return <LibraryCard key={key} hit={hit} busy={opening === key} onOpen={open} />;
+        {rows.map((row) => {
+          const hit = remoteOmolHit(row);
+          return <LibraryCard key={hit.id} hit={hit} busy={opening === hit.id} onOpen={open} />;
         })}
       </div>
-      <div className="library-pager">
-        <button type="button" className="student-secondary" disabled={!canPrevious || loading} onClick={() => update({ offset: Math.max(0, query.offset - PAGE_SIZE) })}>
-          Previous
-        </button>
-        <span>offset {query.offset.toLocaleString()}</span>
-        <button type="button" className="student-secondary" disabled={!canNext || loading} onClick={() => update({ offset: query.offset + PAGE_SIZE })}>
-          Next
-        </button>
-      </div>
+      {page && rows.length > 0 && (
+        <div className="library-pager">
+          <button type="button" className="student-secondary" onClick={() => top.current?.focus()}>Back to results</button>
+          {canNext && <button type="button" className="student-secondary" onClick={() => goToPage(query.offset + PAGE_SIZE)}>Next page</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -356,6 +375,8 @@ export function FacetedValidation() {
   const handoff = useLibraryHandoff();
   const [facets, setFacets] = useState<OmolFacets | null>(null);
   const [facetError, setFacetError] = useState(false);
+  const [indexError, setIndexError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [text, setText] = useState(query.q);
   const [debounced, setDebounced] = useState(query.q);
   const [hits, setHits] = useState<MoleculeHit[]>([]);
@@ -383,7 +404,7 @@ export function FacetedValidation() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [retry]);
 
   useEffect(() => {
     setText(query.q);
@@ -412,15 +433,18 @@ export function FacetedValidation() {
   useEffect(() => {
     const id = ++requestId.current;
     setLoading(true);
+    setHits([]);
     searchOmolValidationPage({ ...filters, limit: FACET_PAGE }, query.offset)
       .then((result) => {
         if (id !== requestId.current) return;
+        setIndexError(Boolean(result.unavailable));
         setHits(result.hits);
         setTotal(result.total);
         trackLibrarySearch({ collection: 'omol25', source: 'neutral-validation-facets', hasQuery: filters.text.length > 0, elementCount: query.elements.length + groups.length, resultCount: result.total });
       })
       .catch(() => {
         if (id !== requestId.current) return;
+        setIndexError(true);
         setHits([]);
         setTotal(0);
       })
@@ -428,7 +452,7 @@ export function FacetedValidation() {
         if (id === requestId.current) setLoading(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, query.offset]);
+  }, [filters, query.offset, retry]);
 
   const elementChips = useMemo(() => (facets?.elementCounts ?? []).map((entry) => ({ symbol: entry.element, count: entry.count })), [facets]);
 
@@ -484,67 +508,71 @@ export function FacetedValidation() {
 
   return (
     <div className="library-browser">
-      <div className="library-stats">
-        <div>
-          <strong>{facets ? facets.total.toLocaleString() : '…'}</strong>
-          <span>structures in this slice</span>
-        </div>
-        <div>
-          <strong>{facets ? facets.elementCounts.length : '…'}</strong>
-          <span>elements present</span>
-        </div>
-        <div>
-          <strong>{facets ? `${facets.natoms.min}–${facets.natoms.max}` : '…'}</strong>
-          <span>atoms per structure{facets ? ` (median ${facets.natoms.median})` : ''}</span>
-        </div>
-      </div>
-      {facetError && (
+      {(facetError || indexError) && (
         <p className="finder-error" role="alert">
-          The OMol25 validation index could not be reached right now. Try again in a moment.
+          The neutral validation index could not be loaded.{' '}
+          <button type="button" className="library-clear" onClick={() => setRetry((n) => n + 1)}>Retry</button>
         </p>
       )}
-      <section aria-labelledby="omol-space">
-        <div className="library-section-head">
-          <h3 id="omol-space">Elements</h3>
-          <p>
-            Tap elements to filter (AND).{' '}
-            {query.elements.length > 0 && (
-              <button type="button" className="library-clear" onClick={() => update({ elements: [], offset: 0 })}>
-                Clear {query.elements.length}
-              </button>
-            )}
-          </p>
+      <details className="omol-picks" open={!query.q || query.elements.length > 0 || groups.length > 0}>
+        <summary>Elements and functional groups · Neutral validation</summary>
+        <div className="library-stats">
+          <div>
+            <strong>{facets ? facets.total.toLocaleString() : '…'}</strong>
+            <span>structures in this slice</span>
+          </div>
+          <div>
+            <strong>{facets ? facets.elementCounts.length : '…'}</strong>
+            <span>elements present</span>
+          </div>
+          <div>
+            <strong>{facets ? `${facets.natoms.min}–${facets.natoms.max}` : '…'}</strong>
+            <span>atoms per structure{facets ? ` (median ${facets.natoms.median})` : ''}</span>
+          </div>
         </div>
-        <ElementChips counts={elementChips} selected={query.elements} onToggle={toggleElement} quick={16} ariaLabel="Elements in this slice" />
-      </section>
-      {facets && facets.functionalGroupCounts.length > 0 && (
-        <section aria-labelledby="omol-groups">
+        <section aria-labelledby="omol-space">
           <div className="library-section-head">
-            <h3 id="omol-groups">Functional group screen</h3>
-            <p>Lupi geometry screen over source coordinates; not OMol25 bond topology.</p>
+            <h3 id="omol-space">Elements</h3>
+            <p>
+              Tap elements to filter (AND).{' '}
+              {query.elements.length > 0 && (
+                <button type="button" className="library-clear" onClick={() => update({ elements: [], offset: 0 })}>
+                  Clear {query.elements.length}
+                </button>
+              )}
+            </p>
           </div>
-          <div className="student-filters library-chips" role="group" aria-label="Functional group">
-            {facets.functionalGroupCounts.map((group) => (
-              <button key={group.id} type="button" aria-pressed={groups.includes(group.id)} onClick={() => toggleGroup(group.id)}>
-                {group.label} <small>{group.count.toLocaleString()}</small>
-              </button>
-            ))}
-          </div>
+          <ElementChips counts={elementChips} selected={query.elements} onToggle={toggleElement} quick={16} ariaLabel="Elements in this slice" />
         </section>
-      )}
+        {facets && facets.functionalGroupCounts.length > 0 && (
+          <section aria-labelledby="omol-groups">
+            <div className="library-section-head">
+              <h3 id="omol-groups">Functional group screen</h3>
+              <p>Lupi geometry screen over source coordinates; not OMol25 bond topology.</p>
+            </div>
+            <div className="student-filters library-chips" role="group" aria-label="Functional group">
+              {facets.functionalGroupCounts.map((group) => (
+                <button key={group.id} type="button" aria-pressed={groups.includes(group.id)} onClick={() => toggleGroup(group.id)}>
+                  {group.label} <small>{group.count.toLocaleString()}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </details>
       <div className="library-inline">
         <label className="student-search library-search">
           <span>Filter by formula or element</span>
           <input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="C6H6" autoComplete="off" spellCheck={false} />
         </label>
-        <button type="button" className="student-secondary" onClick={() => void randomInFilter()} disabled={loading || opening !== null || total <= 0}>
+        <button type="button" className="student-secondary" onClick={() => void randomInFilter()} disabled={loading || text.trim() !== debounced || opening !== null || total <= 0}>
           {opening === 'random' ? 'Opening…' : 'Random in this filter'}
         </button>
       </div>
       <p className="student-result-count" role="status">
         {loading
           ? 'Searching…'
-          : total > 0
+          : indexError ? 'Rows unavailable' : total > 0
             ? `${(query.offset + 1).toLocaleString()}–${pageEnd.toLocaleString()} of ${total.toLocaleString()} ${noun}${filterLabel ? ` ${filterLabel}` : ''}`
             : `0 structures${filterLabel ? ` ${filterLabel}` : ''}`}
       </p>
@@ -553,13 +581,13 @@ export function FacetedValidation() {
           {openError}
         </p>
       )}
-      {!loading && hits.length === 0 ? (
+      {!loading && !indexError && hits.length === 0 ? (
         <div className="student-empty">
           <h3>No structures match</h3>
           <p>Try fewer filters or a different formula.</p>
         </div>
       ) : (
-        <div className="library-grid">
+        <div className="library-grid" aria-busy={loading}>
           {hits.map((hit) => {
             const key = `${hit.source}:${hit.id}`;
             return <LibraryCard key={key} hit={hit} busy={opening === key} onOpen={open} activeElements={query.elements} />;

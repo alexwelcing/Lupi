@@ -30,6 +30,27 @@ validation and neutral splits). The manifest and row pages report both, plus
 the Dataset Viewer's `estimatedRows`, which understates the larger
 repositories (65,331,709 / 2,657,915 / 1,842,258).
 
+The [public browser](https://lupi.live/library/omol25) covers 37,005,261
+indexed row positions. The splits overlap and one molecule can have multiple
+geometries. The homepage lists the curated gallery separately.
+
+Choose a collection and enter a zero-based row to jump directly to it.
+For example, [neutral validation row 1008](https://lupi.live/library/omol25?collection=neutral-validation&offset=1008)
+opens a page beginning at that structure. Typing filters only the displayed
+metadata. Submit a search to query the selected collection. The two search
+paths have different scopes.
+
+- The neutral validation filters use Lupi’s local index of 27,697 rows. They
+  rank exact formula matches first and support elements and group screens.
+- The other collections use the Dataset Viewer’s exact formula or text
+  search. These indexes can take longer than the nine-second edge budget.
+  A timeout leaves the query visible for retry or an explicit switch to
+  neutral validation. Direct row browsing uses a separate upstream route.
+
+Each remote page holds up to 24 rows. The browser retains four recent
+metadata pages for up to five minutes and skips rendering offscreen cards
+where supported. Open or download a row to request its coordinates.
+
 These collections, their row counts, the structure URLs and every provenance
 sentence live in one module, `@atlas/core/omol25`
 (`packages/core/src/omol25/`). The edge, the Library, the URL policy and the
@@ -72,6 +93,12 @@ All routes accept `GET` and `HEAD`:
 - `/v1/datasets/omol25/:collection/structures/:row.xyz` materializes one XYZ
   file from the selected source row. Its comment and response headers preserve
   coordinate, charge and bond-topology provenance.
+
+When the Dataset Viewer supplies a 40-digit hexadecimal `X-Revision`, the
+metadata page returns `sourceRevision` and a newly materialized XYZ carries
+`X-Lupi-Source-Revision`. Each describes only its own response. Preserve the
+configuration and property IDs in the XYZ comment when citing a structure.
+A page and a separately cached file may be served at different times.
 
 Rows are streamed from Hugging Face rather than copied into Lupi. A page is
 limited to 36 rows and a synthesized XYZ to 1,000 atoms. When a Hugging Face

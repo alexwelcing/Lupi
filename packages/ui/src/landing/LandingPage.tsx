@@ -5,6 +5,7 @@ import { GallerySection } from './GallerySection';
 import { LandingFooter } from './LandingFooter';
 import { MoleculeFinder } from './MoleculeFinder';
 import { ResearchSamples } from './ResearchSamples';
+import { OmolShelf } from './OmolShelf';
 import { MoleculeWall } from './MoleculeWall';
 import { BuckyHero } from './hero/BuckyHero';
 import { HOME_SEO, useSeo } from '../seo';
@@ -25,6 +26,7 @@ export function LandingPage() {
       </section>
       <ExploreQuestions />
       <MoleculeWall />
+      <OmolShelf />
       <DailyCard />
       <GallerySection />
       <section id="learn" className="student-tips student-width" aria-labelledby="guide-title">
