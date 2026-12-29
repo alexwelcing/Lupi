@@ -8,6 +8,7 @@ import { markOpenEntry, takeOpenEntry } from './analytics/openEntry';
 import {
   importDumpFileStreaming,
   loadMoleculeSource,
+  loadInlineMolecule,
   MAX_REMOTE_LEGACY_BYTES,
   readResponseBlobWithinLimit,
   sourceKind,
@@ -65,6 +66,27 @@ describe('loadMoleculeSource strict remote mode', () => {
     seams.transcodeDumpFile.mockReset();
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('retains only small, direct featured responses for verification, never inline bytes', async () => {
+    const path = '/datasets/omol25/featured/omol25_nv_1008.xyz';
+    const xyz = '1\nexample\nC 0 0 0\n';
+    const response = (body: string, redirected = false) => ({
+      ok: true, status: 200, redirected, headers: new Headers(), blob: async () => new Blob([body]),
+    });
+    fetchMock.mockResolvedValueOnce(response(xyz));
+    await loadMoleculeSource(path);
+    expect(await getStoreState().file?.featuredOmolXyz?.text()).toBe(xyz);
+    await loadInlineMolecule('omol25_nv_1008.xyz', xyz, path);
+    expect(getStoreState().file?.featuredOmolXyz).toBeUndefined();
+    for (const reply of [response(xyz, true), response(xyz.repeat(2048))]) {
+      fetchMock.mockResolvedValueOnce(reply);
+      await loadMoleculeSource(path);
+      expect(getStoreState().file?.featuredOmolXyz).toBeUndefined();
+    }
+    fetchMock.mockResolvedValueOnce(response(xyz));
+    await loadMoleculeSource('https://other.invalid' + path);
+    expect(getStoreState().file?.featuredOmolXyz).toBeUndefined();
   });
 
   it('sets redirect:error on the real full-fetch seam', async () => {

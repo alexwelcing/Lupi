@@ -373,6 +373,8 @@ export interface LoadedFile {
    *  real research runs. Replayed in sync with trajectory playback. */
   profiles?: import('@atlas/parsers').ChunkProfileData[];
   sourceUrl?: string;
+  /** Bounded same-origin featured response, retained for measurement verification. */
+  featuredOmolXyz?: Blob;
   /** Visual playback cadence for files that expand sparse measured frames
    *  into viewer-only display frames. Scientific frame data remains in the
    *  artifact; this only controls how quickly the rendered trajectory flows. */

@@ -20,8 +20,11 @@ export function watchMeasurementLinks() {
       }
     }
     const state = useStore.getState();
-    if (active || !searchParams.has('measure') || !state.activeCardId || searchParams.get('sim') !== state.activeCardId
-      || !state.file || state.loading || state.measurement || state.frame !== 0) return;
+    if (active || !searchParams.has('measure') || !state.file || state.loading || state.measurement || state.frame !== 0) return;
+    const matches = state.activeCardId
+      ? searchParams.get('sim') === state.activeCardId
+      : state.file.featuredOmolXyz && searchParams.get('load') === state.file.sourceUrl;
+    if (!matches) return;
 
     const attempt = { href, ruler: null as MolecularMeasurement | null };
     active = attempt;

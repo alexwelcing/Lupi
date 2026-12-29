@@ -1,3 +1,4 @@
+import { Blob as NodeBlob } from 'node:buffer';
 import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -56,6 +57,35 @@ describe('measurement link intake', () => {
     useStore.getState().setMeasurement(null);
     expect(window.location.search).toBe('?sim=water');
     expect(window.history.state.lupiPicks).toBe(2);
+  });
+
+  it('drops a delayed featured receipt after switching to another structure', async () => {
+    const path = '/datasets/omol25/featured/omol25_nv_1008.xyz';
+    const xyz = readFileSync(resolve('../../apps/web/public' + path), 'utf8');
+    const manifest = readFileSync(resolve('../../apps/web/public/datasets/omol25/featured.v1.json'), 'utf8');
+    const { frames } = parseXyzText(xyz);
+    const featured = (): LoadedFile => ({
+      name: 'row.xyz', sourceUrl: path, thermo: null, size: xyz.length,
+      featuredOmolXyz: new NodeBlob([xyz]) as unknown as Blob,
+      trajectory: { frames, totalFrames: 1, ...summarizeFrames(frames) },
+    });
+    const gate = Promise.withResolvers<Response>();
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(manifest)).mockReturnValueOnce(gate.promise);
+    vi.stubGlobal('fetch', fetch);
+    const ruler = captureMeasurement(frames[0], 0, 'distance', [1, 2]);
+    const link = await createMeasurementRecord(measurementSource(featured(), null)!, ruler, window.location.origin);
+    window.history.replaceState(null, '', link!.url);
+    const pending = featured();
+    useStore.setState({ file: pending, activeCardId: null, activePanel: null });
+    stop = watchMeasurementLinks();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    useStore.setState({ file: water(), activeCardId: id });
+    gate.resolve(new Response(manifest));
+    // Join the same verification and wait for the stale restore to finish.
+    expect(await createMeasurementRecord(measurementSource(pending, null)!, ruler, window.location.origin)).toEqual(link);
+    expect(useStore.getState().measurement).toBeNull();
+    expect(useStore.getState().measurementLinkError).toBe(false);
+    expect(useStore.getState().activePanel).toBeNull();
   });
 
   it('discards a late verification after manual picking or navigation', async () => {
