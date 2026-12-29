@@ -189,7 +189,7 @@ export function DropZoneSection() {
         <input
           ref={inputRef}
           type="file"
-          accept=".lammpstrj,.dump,.gz,.log,.data,.lmp,.xyz,.txt,.profile,text/plain"
+          accept=".lammpstrj,.dump,.gz,.log,.data,.lmp,.xyz,.extxyz,.txt,.profile,text/plain"
           multiple
           onChange={event => {
             if (event.currentTarget.files) void handleFiles(event.currentTarget.files);
