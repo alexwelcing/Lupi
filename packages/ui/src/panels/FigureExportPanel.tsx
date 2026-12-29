@@ -609,9 +609,10 @@ export function FigureExportPanel({
 
       <div
         data-testid="export-status"
+        hidden={!!warning && status.kind === 'idle'}
         role={status.kind === 'error' ? 'alert' : 'status'}
         style={{
-          position: 'sticky', bottom: 0, zIndex: 1, flexShrink: 0,
+          position: status.kind === 'error' ? 'sticky' : 'static', bottom: 0, zIndex: 1, flexShrink: 0,
           margin: compact ? '0 8px 8px' : '0 12px 12px',
           padding: compact ? '7px 8px' : '9px 10px',
           border: `1px solid ${statusColor(status.kind, 0.36)}`,

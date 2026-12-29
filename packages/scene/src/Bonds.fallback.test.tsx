@@ -118,6 +118,44 @@ describe('bond inference backend fallback', () => {
     } finally { await renderer.unmount(); }
   });
 
+  it('recomputes a dense 65-atom cell when a previous frame has just 2016 eligible links', async () => {
+    const sourceKey = {};
+    const onBondsUpdate = vi.fn();
+    const render = (x: number, frameIndex: number) => {
+      const positions = new Float32Array(65 * 3);
+      for (let i = 0; i < 64; i++) positions[i * 3 + 1] = i * 0.001;
+      positions[192] = x;
+      return React.createElement(Bonds, {
+        frame: { ...inferableFrame(), positions, types: new Int32Array(65).fill(6), natoms: 65 },
+        frameIndex, sourceKey, useGpu: true, inferenceAllowed: true, maxBondLength: 2.47,
+        recipe: 'lupi-bonds.distance.v1', onBondsUpdate,
+      });
+    };
+    for (let i = 0; i < 3; i++) {
+      fallbackMocks.gpuCompute.mockResolvedValueOnce({
+        pairs: new Int32Array(), distances: new Float32Array(), count: 0,
+        overflow: { reason: 'grid', maxBonds: 32640 },
+      });
+    }
+    const renderer = await ReactThreeTestRenderer.create(render(1.985, 0));
+    try {
+      for (const [i, x, count] of [[0, 1.985, 2016], [1, 1.955, 2080], [2, 1.985, 2016]]) {
+        if (i) await renderer.update(render(x, i));
+        await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(i + 1));
+        const req = fallbackMocks.workerPostMessage.mock.calls[i][0];
+        const reply = detectBondsCpu(req);
+        expect(reply.count).toBe(count);
+        fallbackMocks.deliverWorkerMessage?.({ requestId: req.requestId, ...reply });
+        await vi.waitFor(() => expect(onBondsUpdate.mock.calls.at(-1)?.[0]).toMatchObject({
+          count, detail: { coverage: { status: 'recovered' }, distance: { frame: i } },
+        }));
+        const published = onBondsUpdate.mock.calls.filter(([r]) =>
+          r.detail?.distance?.frame === i && r.detail?.coverage?.status === 'recovered');
+        expect(published.map(([r]) => r.count)).toEqual([count]);
+      }
+    } finally { await renderer.unmount(); }
+  });
+
   it('rechecks GPU overflow after sub-threshold motion, even outside sampled atoms', async () => {
     const sourceKey = {};
     const positions = new Float32Array(2002 * 3);
