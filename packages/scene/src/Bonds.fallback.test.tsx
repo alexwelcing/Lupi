@@ -48,6 +48,7 @@ import type { MeshBasicNodeMaterial } from 'three/webgpu';
 import { Bonds, LUPI_ARTIFACT_BONDS_LAYER } from './Bonds';
 import { LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY, LUPI_ARTIFACT_LAYER_KEY } from './AtomsOptimized';
 import { detectBondsCpu } from './bondDetectCpu';
+import { artifactDistanceBondSnapshot, sameArtifactBondPairs } from './artifactDistanceBonds';
 import { BOND_ATTR, BOND_COLOR_STRIDE } from './tsl/bondImpostorMaterial';
 import { getLupiUniforms } from './tsl/lupiUniforms';
 
@@ -99,6 +100,27 @@ describe('bond inference backend fallback', () => {
       await renderer.update(React.createElement(Bonds, { ...props, artifactSpecId: 'source-b', hiddenAtomTypes: new Set([8]) }));
       expect(mesh.geometry.instanceCount).toBe(0);
       expect(mesh.material.userData[LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY]).toBe('source-b');
+    } finally { await renderer.unmount(); }
+  });
+
+  it('commits the complete bounded distance snapshot while the live worker is pending', async () => {
+    const frame = { ...inferableFrame(), periodic: false };
+    const snapshot = artifactDistanceBondSnapshot(frame, 0.45);
+    expect(snapshot?.pairs).toEqual(new Int32Array([0, 1]));
+    expect(sameArtifactBondPairs(snapshot!.pairs, new Int32Array([1, 0]), 2)).toBe(true);
+    expect(sameArtifactBondPairs(snapshot!.pairs, new Int32Array([0, 0]), 2)).toBe(false);
+    const props = { frame, recipe: 'lupi-bonds.distance.v1' as const, artifactSpecId: 'distance-a', useGpu: false };
+    const renderer = await ReactThreeTestRenderer.create(React.createElement(Bonds, props));
+    try {
+      const mesh = renderer.scene.children[0].instance as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
+      expect(mesh.geometry.instanceCount).toBe(1);
+      expect(mesh.material.userData[LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY]).toBe('distance-a');
+      expect(Array.from(mesh.geometry.attributes[BOND_ATTR.pair].array).slice(0, 2)).toEqual([0, 1]);
+      await renderer.update(React.createElement(Bonds, { ...props, artifactSpecId: 'distance-b', hiddenAtomTypes: new Set([8]) }));
+      expect(mesh.geometry.instanceCount).toBe(0);
+      expect(mesh.material.userData[LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY]).toBe('distance-b');
+      await renderer.update(React.createElement(Bonds, { ...props, artifactSpecId: undefined }));
+      expect(mesh.material.userData[LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY]).toBeNull();
     } finally { await renderer.unmount(); }
   });
 

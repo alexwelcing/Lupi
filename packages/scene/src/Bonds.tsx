@@ -55,6 +55,7 @@ import {
   type BondsUpdateDetail,
 } from './bondTopology';
 import { wrapDelta } from './interpolation';
+import { artifactDistanceBondSnapshot } from './artifactDistanceBonds';
 import { bondMaterialParams, createBondBoxGeometry } from './bondImpostor';
 import { LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY, LUPI_ARTIFACT_LAYER_KEY, markInstancedAttributeUpdateRange, resolveAtomQualityTier, type AtomQualityTier } from './AtomsOptimized';
 
@@ -318,7 +319,7 @@ interface BondsProps {
    * unless the owner keeps it attached then.
    */
   onDrawnBonds?: (bonds: PickBonds | null) => void;
-  /** Exact artifact revision; source pairs are read from this frame, never from a pending worker. */
+  /** Exact artifact revision; bounded graphs are read from this frame, never from a pending worker. */
   artifactSpecId?: string;
   /**
    * Radius of the atom balls at the bond ends (the smallest drawn, so no
@@ -461,15 +462,22 @@ export function Bonds({
       : null,
     [artifactSpecId, hasSourceTopology, frame],
   );
+  const artifactDistanceBonds = useMemo(
+    () => artifactSpecId && inferenceAllowed && recipe === DISTANCE_RECIPE_ID
+      ? artifactDistanceBondSnapshot(frame, tolerance)
+      : null,
+    [artifactSpecId, inferenceAllowed, recipe, frame, tolerance],
+  );
+  const artifactBonds = artifactSourceBonds ?? artifactDistanceBonds;
   const { pairs: bondPairs, distances: bondDistances } = useMemo(
-    () => drawnMolecular ?? filterHiddenTypeBonds(frame, artifactSourceBonds?.pairs ?? detectedBondPairs, artifactSourceBonds?.distances ?? detectedBondDistances, hiddenAtomTypes),
+    () => drawnMolecular ?? filterHiddenTypeBonds(frame, artifactBonds?.pairs ?? detectedBondPairs, artifactBonds?.distances ?? detectedBondDistances, hiddenAtomTypes),
     // The key binds contents even if the store reuses its hidden-types array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drawnMolecular, artifactSourceBonds, frame, detectedBondPairs, detectedBondDistances, hiddenAtomTypesKey],
+    [drawnMolecular, artifactBonds, frame, detectedBondPairs, detectedBondDistances, hiddenAtomTypesKey],
   );
   const bondKinds = drawnMolecular?.kinds ?? null;
   const bondCount = bondPairs.length / 2;
-  const bondSource: 'cpu' | 'gpu' | 'none' = drawnMolecular || artifactSourceBonds ? 'cpu' : detectedBondSource;
+  const bondSource: 'cpu' | 'gpu' | 'none' = drawnMolecular || artifactBonds ? 'cpu' : detectedBondSource;
   const onBondsUpdateRef = useRef(onBondsUpdate);
 
   useEffect(() => {
@@ -1407,14 +1415,14 @@ export function Bonds({
   }, [bondPairs, bondKinds, bondDistances, bondCount, capacity, geometry, frame.types, frame.typeSemantics, frame.natoms, colormap, colorMode, uniformColor, elementColorOverrides, isPropMode, propData, propRange, radius, atomColorSource, bondColorMode, nextFrame, canInterpolateToNextFrame, interpolationFactor, colorProperty]);
 
   // This receipt follows the endpoint, colour and radius layout effects.
-  // A partial capacity or any inference result may never acknowledge it.
+  // A partial capacity or asynchronous inference result may never acknowledge it.
   useLayoutEffect(() => {
-    const receipt = artifactSourceBonds && geometry.instanceCount === bondCount
+    const receipt = (artifactBonds || drawnMolecular) && geometry.instanceCount === bondCount
       ? artifactSpecId ?? null : null;
     for (const tierMaterial of resources.materials.values()) {
       tierMaterial.userData[LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY] = receipt;
     }
-  }, [artifactSourceBonds, artifactSpecId, geometry, material, resources, bondCount]);
+  }, [artifactBonds, drawnMolecular, artifactSpecId, geometry, material, resources, bondCount]);
 
   // ─── The drawn bonds, for the picker ─────────────────────────────
   // Per-bond radius where it is not simply radius × the kind's scale:

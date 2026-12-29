@@ -25,7 +25,11 @@ import {
   type RenderSpecIdV1,
   type Sha256DigestV1,
 } from '@atlas/core';
-import { INK_LOOK_COLORS, INK_LOOK_TUNING, inkLookInkHex, validateSourceBondTopology } from '@atlas/scene';
+import {
+  INK_LOOK_COLORS, INK_LOOK_TUNING, inkLookInkHex, validateSourceBondTopology,
+  ARTIFACT_BOND_MAX_ATOMS, ARTIFACT_BOND_MAX_PAIRS, artifactDistanceBondSnapshot,
+  filterHiddenTypeBonds, sameArtifactBondPairs,
+} from '@atlas/scene';
 import { inkPlateColor } from '../ink/illustrate';
 import { getBgMedia, BG_PRESETS } from '../backgroundPresets';
 import { getDefaultQualityTier } from '../deviceCapabilities';
@@ -56,8 +60,9 @@ import {
   type LupiRendererRuntime,
 } from '../viewer/createLupiRenderer';
 import { LUPI_VIEWER_MCP_VERSION } from './protocol';
-import { MOLECULAR_RECIPE_ID } from '@atlas/core/bonds';
-import { resolveFrameRecipe } from '../bonds/perceivedBonds';
+import { DISTANCE_RECIPE_ID, MOLECULAR_RECIPE_ID, filterPerceivedBonds } from '@atlas/core/bonds';
+import { getPerceivedBonds, resolveFrameRecipe } from '../bonds/perceivedBonds';
+import { distanceCoverage, distanceWarning } from '../bonds/distanceCoverage';
 import { activeTransmissionQualityV1 } from './transmissionRuntime';
 
 export const BROWSER_RENDERER_MODULE_ID_V1 = '@atlas/ui/mcp/renderArtifactAdapter';
@@ -340,28 +345,50 @@ export async function createBrowserRenderArtifactPlanV1(
   }
 
   if (state.showBonds) {
-    // Only the explicitly bounded source-pair lane has a synchronously
-    // applied mesh receipt. Inferred/trajectory pairs remain fail-closed.
-    if (raster && (!options.transparent || frame.bonds.length === 0
-      || (file.trajectory.totalFrames ?? file.trajectory.frames.length) !== 1
-      || frame.natoms > 2000 || frame.bonds.length > 20000)) {
-      throw new Error('Hide bonds before deterministic raster export; only transparent, single-frame source topology (up to 2000 atoms and 10000 pairs) is snapshot-addressable.');
+    const frameCount = file.trajectory.totalFrames ?? file.trajectory.frames.length;
+    const recipe = resolveFrameRecipe(frame, { profile: state.bondProfile, frameCount });
+    // Only transparent stills of bounded, fully addressable graphs. This
+    // deliberately leaves the opaque and multi-frame lanes unchanged.
+    if (raster && (!options.transparent || frameCount !== 1
+      || frame.natoms > ARTIFACT_BOND_MAX_ATOMS || frame.bonds.length > 2 * ARTIFACT_BOND_MAX_PAIRS
+      || (recipe !== 'source' && (frame.periodic !== false || recipe === null)))) {
+      throw new Error('Hide bonds before deterministic raster export; only transparent, single-frame bounded source or non-periodic inferred topology (up to 2000 atoms and 10000 pairs) is snapshot-addressable.');
     }
     let appliedCount = 0;
     if (raster) {
-      const validation = validateSourceBondTopology(frame);
-      if (!validation.valid) throw new Error(validation.reason);
       const hidden = new Set(state.hiddenAtomTypes);
-      for (let i = 0; i < frame.bonds.length; i += 2) {
-        if (!hidden.has(frame.types[frame.bonds[i]]) && !hidden.has(frame.types[frame.bonds[i + 1]])) appliedCount++;
+      if (recipe === 'source') {
+        const validation = validateSourceBondTopology(frame);
+        if (!validation.valid) throw new Error(validation.reason);
+        for (let i = 0; i < frame.bonds.length; i += 2) {
+          if (!hidden.has(frame.types[frame.bonds[i]]) && !hidden.has(frame.types[frame.bonds[i + 1]])) appliedCount++;
+        }
+      } else if (recipe === MOLECULAR_RECIPE_ID) {
+        const graph = getPerceivedBonds(frame, { recipe, tolerance: state.bondTolerance });
+        if (!graph || graph.count > ARTIFACT_BOND_MAX_PAIRS) {
+          throw new Error('The inferred molecular graph exceeds the supported artifact bounds.');
+        }
+        appliedCount = filterPerceivedBonds(graph, {
+          types: frame.types, hiddenTypes: hidden, showContacts: state.showBondContacts,
+        }).count;
+      } else if (recipe === DISTANCE_RECIPE_ID) {
+        // Refuse a GPU/worker graph which is incomplete, stale, or disagrees
+        // with the deterministic CPU recipe. Not just count: pair membership.
+        const warning = distanceWarning(distanceCoverage(state, recipe));
+        if (warning) throw new Error(warning);
+        const live = state.lastBondDetail?.distance?.pairs;
+        const snapshot = artifactDistanceBondSnapshot(frame, state.bondTolerance);
+        if (!snapshot) throw new Error('The inferred distance graph exceeds the supported artifact bounds.');
+        const drawn = filterHiddenTypeBonds(frame, snapshot.pairs, snapshot.distances, hidden);
+        if (!live || live.length !== 2 * state.lastBondCount
+          || !sameArtifactBondPairs(live, drawn.pairs, frame.natoms)) {
+          throw new Error('The visible distance links do not match the complete CPU snapshot. Wait for the scene to settle or hide links before export.');
+        }
+        appliedCount = drawn.pairs.length / 2;
       }
     }
     layers.bonds = true;
-    // Which graph the export draws: source pairs, or the recipe Lupi infers with.
-    const recipe = resolveFrameRecipe(frame, {
-      profile: state.bondProfile,
-      frameCount: file.trajectory.totalFrames ?? file.trajectory.frames.length,
-    });
+    // Which graph the export draws: source pairs, or the named inference recipe.
     const provenance: RenderJsonObjectV1 = recipe === 'source' || recipe === null
       ? { topology: 'source-frame-v1' }
       : recipe === MOLECULAR_RECIPE_ID

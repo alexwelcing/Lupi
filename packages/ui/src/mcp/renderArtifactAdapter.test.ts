@@ -264,6 +264,57 @@ describe('browser render artifact adapter', () => {
       .rejects.toThrow(/invalid atom indices/);
   });
 
+  it('exports a complete non-periodic distance graph only when the visible pair set matches', async () => {
+    await plan();
+    const frame = useStore.getState().file!.trajectory.frames[0];
+    frame.bonds = new Int32Array();
+    frame.positions = new Float32Array([0, 0, 0, 1.2, 0, 0]);
+    frame.typeSemantics = { kind: 'atomic-number', provenance: 'xyz-element-token' };
+    frame.distanceSemantics = { kind: 'angstrom', provenance: 'format-convention' };
+    frame.periodic = false;
+    const options = { format: 'png' as const, width: 320, height: 240, transparent: true,
+      delivery: createInlineBrowserDeliveryV1(1_000_000), buildSha: TEST_BUILD_SHA };
+    const detail = { recipe: 'lupi-bonds.distance.v1' as const, tolerance: 0.45,
+      kinds: { covalent: 1, coordination: 0, ionicContact: 0 },
+      evidence: { long: 0, removed: 0, nearMiss: 0, clashes: 0 },
+      distance: { frame: 0, hidden: '', pairs: new Int32Array([1, 0]) } };
+    useStore.setState({ showBonds: true, bondProfile: 'distance', bondTolerance: 0.45, lastBondCount: 1, lastBondDetail: detail });
+    const rendered = await createBrowserRenderArtifactPlanV1(useStore.getState(), options);
+    expect(rendered.spec.view.bonds).toMatchObject({ topology: 'covalent-inference-v1',
+      recipe: 'lupi-bonds.distance.v1', appliedCount: 1, execution: 'cpu-snapshot-v1' });
+    useStore.setState({ lastBondDetail: { ...detail, distance: { ...detail.distance, pairs: new Int32Array([0, 0]) } } });
+    await expect(createBrowserRenderArtifactPlanV1(useStore.getState(), options)).rejects.toThrow(/do not match/);
+    useStore.setState({ lastBondDetail: { ...detail, coverage: { status: 'partial', reason: 'cpu-limit', limit: 1 } } });
+    await expect(createBrowserRenderArtifactPlanV1(useStore.getState(), options)).rejects.toThrow(/Partial distance links/);
+    useStore.setState({ lastBondDetail: detail, hiddenAtomTypes: new Set([8]) });
+    await expect(createBrowserRenderArtifactPlanV1(useStore.getState(), options)).rejects.toThrow(/updating/);
+    useStore.setState({ lastBondCount: 0, lastBondDetail: { ...detail, distance: { frame: 0, hidden: '8', pairs: new Int32Array() } } });
+    const hidden = await createBrowserRenderArtifactPlanV1(useStore.getState(), options);
+    expect(hidden.spec.view.bonds).toMatchObject({ appliedCount: 0, topology: 'covalent-inference-v1' });
+    frame.periodic = true;
+    await expect(createBrowserRenderArtifactPlanV1(useStore.getState(), options)).rejects.toThrow(/Hide bonds before/);
+  });
+
+  it('preserves molecular inference provenance and contact filtering for transparent stills', async () => {
+    await plan();
+    const frame = useStore.getState().file!.trajectory.frames[0];
+    frame.bonds = new Int32Array();
+    frame.positions = new Float32Array([0, 0, 0, 2.4, 0, 0]);
+    frame.types = new Int32Array([11, 8]);
+    frame.typeSemantics = { kind: 'atomic-number', provenance: 'xyz-element-token' };
+    frame.distanceSemantics = { kind: 'angstrom', provenance: 'format-convention' };
+    frame.periodic = false;
+    useStore.setState({ showBonds: true, bondProfile: 'molecular', showBondContacts: true });
+    const options = { format: 'png' as const, width: 320, height: 240, transparent: true,
+      delivery: createInlineBrowserDeliveryV1(1_000_000), buildSha: TEST_BUILD_SHA };
+    const contacts = await createBrowserRenderArtifactPlanV1(useStore.getState(), options);
+    expect(contacts.spec.view.bonds).toMatchObject({ topology: 'molecular-inference-v1', contacts: true, appliedCount: 1 });
+    useStore.setState({ showBondContacts: false });
+    const noContacts = await createBrowserRenderArtifactPlanV1(useStore.getState(), options);
+    expect(noContacts.spec.view.bonds).toMatchObject({ topology: 'molecular-inference-v1', contacts: false, appliedCount: 0 });
+    expect(noContacts.specId).not.toBe(contacts.specId);
+  });
+
   it('honors the explicit contact-shadow toggle while retaining recipe-local default shadow', async () => {
     const enabled = await plan({ postprocessPreset: 'paper', inkStyle: 'flat', effectOverrides: null });
     expect(enabled.spec.layers.contactShadows).toBe(true);
