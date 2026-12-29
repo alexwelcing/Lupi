@@ -69,6 +69,18 @@ describe('FigureExportPanel chemistry summary', () => {
     expect((panel.getByTestId('export-glb') as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('identifies the USDZ limitation before download, including for assistive technology', () => {
+    loadFrame(true);
+    const panel = render(<FigureExportPanel />);
+    fireEvent.click(panel.getByText('3D models and video'));
+    const action = panel.getByTestId('export-usdz');
+    const note = panel.getByText(/USDZ omits the metadata/);
+    expect(action.getAttribute('aria-describedby')).toBe(note.id);
+    expect(note.id).not.toBe('');
+    expect(note.textContent).toContain('GLB');
+    expect(note.textContent).toContain('inferred');
+  });
+
   it('shows a formula only for completely mapped element types', () => {
     loadFrame(true);
     const { container } = render(<FigureExportPanel showCloseButton={false} />);
