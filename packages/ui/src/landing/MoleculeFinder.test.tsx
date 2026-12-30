@@ -184,7 +184,10 @@ describe('MoleculeWall', () => {
     expect(screen.getByRole('link', { name: 'Full gallery' }).getAttribute('href')).toBe('/library/gallery');
     expect(cards.getAllByRole('link').length).toBeLessThan(LOCAL_MOLECULES.length);
     fireEvent.click(screen.getByRole('button', { name: /Show all/ }));
-    expect(cards.getAllByRole('link')).toHaveLength(LOCAL_MOLECULES.length);
+    const links = cards.getAllByRole('link');
+    expect(links.map(link => link.querySelector('strong')?.textContent)).toEqual(LOCAL_MOLECULES.map(m => m.title));
+    const cage = cards.getByRole('link', { name: 'Open Buckminsterfullerene' }).querySelector('strong')!;
+    expect(cage.querySelector('wbr')?.previousSibling?.textContent).toBe('Buckminster');
   });
 });
 

@@ -138,7 +138,7 @@
 .explore .wall-grid a { height: 100%; padding: 10px 14px; border-radius: 14px; gap: 14px; }
 .explore .wall-grid img, .explore .wall-mark { width: 70px; height: 70px; }
 .explore .wall-grid img.ink-tile { background: none; }
-.explore .wall-text strong { font-size: 1rem; white-space: normal; overflow-wrap: anywhere; }
+.explore .wall-text strong { font-size: 1rem; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
 .explore .wall-text small { font-size: .825rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; margin-top: 3px; }
 .explore .wall-more { margin: 20px auto 0; display: flex; }
 @media (max-width: 1020px) {

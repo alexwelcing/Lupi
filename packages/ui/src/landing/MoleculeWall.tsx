@@ -8,6 +8,13 @@ import { StructurePairs } from './StructurePairs';
 
 const FIRST_PAGE = 8;
 
+// Allow a natural break in long names without inserting spaces or hyphens
+// into a copied name. Keep the catalog title as the only source of text.
+function wrapTitle(title: string) {
+  const split = title.search(/(?:fullerene|nephrine|ethylamine|methane|ethane|aldehyde|hexanone|butane|nitrile|benzene)$/i);
+  return split > 0 ? <>{title.slice(0, split)}<wbr />{title.slice(split)}</> : title;
+}
+
 function atomsLabel(atoms: number): string {
   if (atoms >= 1_000_000) return `${(atoms / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
   if (atoms >= 1000) return `${Math.round(atoms / 1000)}k`;
@@ -89,7 +96,7 @@ export function MoleculeWall() {
                 </span>
               )}
               <span className="wall-text">
-                <strong>{molecule.title}</strong>
+                <strong>{wrapTitle(molecule.title)}</strong>
                 <small>
                   {molecule.formula ? displayFormula(molecule.formula) : molecule.domain}
                   {molecule.atoms ? ` · ${atomsLabel(molecule.atoms)} atoms` : ''}
