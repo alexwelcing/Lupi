@@ -14,7 +14,7 @@
  * Inline dark-theme styles follow ElementsPanel / MoleculeConfigurator
  * (#0a0d14 surfaces, #1f2937 borders) with the lime accent.
  */
-import { useMemo, useRef, useSyncExternalStore, type CSSProperties, type JSX, type KeyboardEvent } from 'react';
+import { useId, useMemo, useRef, useSyncExternalStore, type CSSProperties, type JSX, type KeyboardEvent } from 'react';
 import { ELEMENT_DATA, resolveAtomicNumber, resolveTypeColor, resolveTypeLabel } from '@atlas/core';
 import { useStore } from '../store';
 import { CompactSelect, CompactSlider, ControlGroup } from '../studio/primitives';
@@ -61,6 +61,8 @@ export function SettingsPanel(): JSX.Element {
   const setLoopMode = useStore((s) => s.setLoopMode);
 
   const persistSettings = useStore((s) => s.persistSettings);
+  const storageFailed = useStore((s) => s.settingsStorageFailed);
+  const rememberHint = useId();
   const setPersistSettings = useStore((s) => s.setPersistSettings);
   const resetSettings = useStore((s) => s.resetSettings);
 
@@ -212,12 +214,17 @@ export function SettingsPanel(): JSX.Element {
 
       <ControlGroup title="Preferences" wide>
         <div style={prefRowStyle}>
-          <PrefText
-            title="Remember settings on this device"
-            detail="Persists the settings covered by shareable URLs to localStorage."
-          />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ color: '#e2e8f0', fontSize: 12, fontWeight: 700 }}>Remember settings on this device</span>
+            <div id={rememberHint} role="status" style={{ color: '#b6c6d4', fontSize: 12, marginTop: 2 }}>
+              {storageFailed
+                ? 'This browser couldn’t update storage. Your choice applies to this tab, but previous settings may remain.'
+                : 'Off clears saved viewer settings. This browser stores the Off choice until you turn it on or clear site data. Sound, haptics and motion are separate.'}
+            </div>
+          </div>
           <ToggleSwitch
             label="Remember settings on this device"
+            describedBy={rememberHint}
             checked={persistSettings}
             onChange={() => setPersistSettings(!persistSettings)}
           />
@@ -245,14 +252,15 @@ function PrefText({ title, detail }: { title: string; detail: string }) {
  * hit area, so a thumb finds it on a phone.
  */
 function ToggleSwitch({
-  label, checked, disabled = false, onChange,
-}: { label: string; checked: boolean; disabled?: boolean; onChange: () => void }) {
+  label, checked, disabled = false, onChange, describedBy,
+}: { label: string; checked: boolean; disabled?: boolean; onChange: () => void; describedBy?: string }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={onChange}
       style={{
