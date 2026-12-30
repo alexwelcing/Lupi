@@ -20,6 +20,7 @@ function loadMockFile() {
 describe('SettingsPanel', () => {
   beforeEach(() => {
     resetStore();
+    setStoreState({ persistSettings: true, settingsStorageFailed: false });
   });
 
   afterEach(() => {
@@ -31,12 +32,30 @@ describe('SettingsPanel', () => {
 
     const toggle = screen.getByRole('switch', { name: 'Remember settings on this device' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
+    const hint = document.getElementById(toggle.getAttribute('aria-describedby')!);
+    expect(hint?.textContent).toContain('clear site data');
+    expect(hint?.textContent).toContain('Sound, haptics and motion are separate');
 
     fireEvent.click(toggle);
     expect(getStoreState().persistSettings).toBe(false);
 
     fireEvent.click(screen.getByRole('switch', { name: 'Remember settings on this device' }));
     expect(getStoreState().persistSettings).toBe(true);
+  });
+
+  it('announces a failed opt-out write while keeping this tab off', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      removeItem: vi.fn(),
+      setItem: () => { throw new Error('storage unavailable'); },
+    });
+    render(<SettingsPanel />);
+    const toggle = screen.getByRole('switch', { name: 'Remember settings on this device' });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    const hint = document.getElementById(toggle.getAttribute('aria-describedby')!);
+    expect(hint?.getAttribute('role')).toBe('status');
+    expect(hint?.textContent).toContain('previous settings may remain');
   });
 
   it('resets a changed setting to defaults via the danger button (confirm accepted)', () => {

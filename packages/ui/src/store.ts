@@ -622,6 +622,7 @@ export interface AppState {
   /** Remember whitelisted viewer settings (the URL-delta key set) on this
    *  device via localStorage. Default ON; toggled from the Settings panel. */
   persistSettings: boolean;
+  settingsStorageFailed: boolean;
   activeProfile: 'publication' | 'neon' | 'cinematic' | 'raw' | null;
   equilibriumSolve: EquilibriumSolveState | null;
 
@@ -1085,6 +1086,7 @@ const DEFAULTS = {
   runConfiguratorOpen: false,
   runConfiguratorSeed: null,
   persistSettings: true,
+  settingsStorageFailed: false,
   activeProfile: null,
   equilibriumSolve: null,
   nistCatalog: null,
@@ -1717,11 +1719,25 @@ export const useStore = create<AppState>()(
     openRunConfigurator: (seed) => set({ runConfiguratorOpen: true, runConfiguratorSeed: seed ?? null }),
     closeRunConfigurator: () => set({ runConfiguratorOpen: false }),
     setPersistSettings: (on) => {
-      set({ persistSettings: on });
-      // The toggle owns its own storage write: opting out erases the record
-      // immediately; opting in snapshots the current settings right away.
-      if (on) persistSettingsNow();
-      else clearSettingsStorage();
+      set({ persistSettings: on, settingsStorageFailed: false });
+      lastPersistedPayload = null;
+      try {
+        const storage = window.localStorage;
+        if (on) {
+          storage.removeItem(SETTINGS_OFF_KEY);
+          persistSettingsNow();
+        } else {
+          // Delete the snapshot even if the browser refuses the small marker.
+          // Freeing that space first can also help when the quota is full.
+          try {
+            storage.removeItem(SETTINGS_STORAGE_KEY);
+          } finally {
+            if (storage.getItem(SETTINGS_OFF_KEY) !== '1') storage.setItem(SETTINGS_OFF_KEY, '1');
+          }
+        }
+      } catch {
+        set({ settingsStorageFailed: true });
+      }
     },
     resetSettings: () => {
       // applyStateDelta({}) yields DEFAULTS for exactly the key set
@@ -1807,7 +1823,9 @@ export const useStore = create<AppState>()(
       return { flythrough: { ...s.flythrough, loop } };
     }),
 
-    reset: () => set(DEFAULTS as any),
+    reset: () => set(({ persistSettings, settingsStorageFailed }) => ({
+      ...DEFAULTS, persistSettings, settingsStorageFailed,
+    })),
 
     setHoveredAtom: (hoveredAtom) => set({ hoveredAtom }),
     setSelectedAtoms: (nextSelectedAtoms) => set((s) => ({
@@ -2035,10 +2053,10 @@ export const useStore = create<AppState>()(
 //   { "persist": boolean, "delta": Record<string, unknown> }
 // `delta` uses the exact short-key vocabulary of the shareable-URL `?s=`
 // parameter (buildStateDelta / applyStateDelta), so on-device persistence and
-// share links can never drift apart. `persist` mirrors the opt-out toggle; it
-// is stored alongside the delta rather than inside it so the whitelisted key
-// set stays identical to the URL contract.
+// share links can never drift apart. Off deletes this record. A separate
+// flag survives resets and old tabs writing the original key.
 export const SETTINGS_STORAGE_KEY = 'lupi:settings:v1';
+const SETTINGS_OFF_KEY = 'lupi:settings:off:v1';
 const SETTINGS_PERSIST_DEBOUNCE_MS = 250;
 
 let settingsPersistenceStop: (() => void) | null = null;
@@ -2047,6 +2065,7 @@ let lastPersistedPayload: string | null = null;
 function readSettingsStorage(): { persist: boolean; delta: Record<string, unknown> } | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
+    if (window.localStorage.getItem(SETTINGS_OFF_KEY) === '1') return { persist: false, delta: {} };
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
@@ -2070,10 +2089,16 @@ function persistSettingsNow(): void {
     if (!state.persistSettings) return;
     const payload = JSON.stringify({ persist: true, delta: buildStateDelta(state) });
     if (payload === lastPersistedPayload) return; // nothing whitelisted changed
+    // Another tab may have opted out before its storage event reaches us.
+    if (window.localStorage.getItem(SETTINGS_OFF_KEY) === '1') {
+      state.setPersistSettings(false);
+      return;
+    }
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, payload);
     lastPersistedPayload = payload;
+    if (state.settingsStorageFailed) useStore.setState({ settingsStorageFailed: false });
   } catch {
-    /* storage blocked — settings stay in-memory only */
+    if (!useStore.getState().settingsStorageFailed) useStore.setState({ settingsStorageFailed: true });
   }
 }
 
@@ -2092,7 +2117,11 @@ function clearSettingsStorage(): void {
  *  URL decoded later naturally overrides these values. */
 export function rehydrateSettingsFromStorage(): boolean {
   const stored = readSettingsStorage();
-  if (!stored || !stored.persist) return false;
+  if (!stored) return false;
+  if (!stored.persist) {
+    useStore.getState().setPersistSettings(false);
+    return false;
+  }
   useStore.setState(applyStateDelta(stored.delta));
   return true;
 }
@@ -2108,16 +2137,30 @@ export function initSettingsPersistence(): () => void {
   if (typeof window === 'undefined') return () => {};
   rehydrateSettingsFromStorage();
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const unsubscribe = useStore.subscribe(() => {
-    if (timer !== null) return; // a write is already scheduled; it reads latest state
+  const unsubscribe = useStore.subscribe(state => {
+    if (!state.persistSettings || timer !== null) return;
     timer = setTimeout(() => {
       timer = null;
       persistSettingsNow();
     }, SETTINGS_PERSIST_DEBOUNCE_MS);
   });
+  // Other tabs can stop this tab's writes. Never turn a stale writer back
+  // on or replace its live scene because a different tab opted in.
+  const onStorage = (event: StorageEvent) => {
+    if (!event.newValue || (event.key !== SETTINGS_OFF_KEY && event.key !== SETTINGS_STORAGE_KEY)) return;
+    try {
+      if (event.storageArea === window.localStorage && window.localStorage.getItem(SETTINGS_OFF_KEY) === '1') {
+        useStore.getState().setPersistSettings(false);
+      }
+    } catch {
+      /* storage blocked */
+    }
+  };
+  window.addEventListener('storage', onStorage);
   const stop = () => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
+    window.removeEventListener('storage', onStorage);
     unsubscribe();
     if (settingsPersistenceStop === stop) settingsPersistenceStop = null;
   };
