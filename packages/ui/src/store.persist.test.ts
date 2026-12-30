@@ -11,6 +11,8 @@ import {
   rehydrateSettingsFromStorage,
   useStore,
 } from './store';
+import { createMockTrajectory } from '@atlas/core/test-utils';
+import { PAPER_PLATE_PRESET_ID } from './backgroundPresets';
 import { getStoreState } from './test-utils';
 
 const OFF = 'lupi:settings:off:v1';
@@ -33,6 +35,20 @@ function readStoredRecord(): { persist: boolean; delta: Record<string, unknown> 
   return raw ? JSON.parse(raw) : null;
 }
 
+function sampleFile(identified = true) {
+  const trajectory = createMockTrajectory();
+  const frame = trajectory.frames[0]!;
+  if (identified) {
+    frame.typeSemantics = { kind: 'atomic-number', provenance: 'source-element-symbol' };
+    frame.distanceSemantics = { kind: 'angstrom', provenance: 'format-convention' };
+  }
+  return { name: 'sample', size: 128, trajectory, thermo: null };
+}
+
+function remember(delta: Record<string, unknown>, persist = true) {
+  window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ persist, delta }));
+}
+
 describe('Store — settings persistence', () => {
   let stopPersistence: (() => void) | null = null;
 
@@ -46,6 +62,7 @@ describe('Store — settings persistence', () => {
   afterEach(() => {
     stopPersistence?.();
     stopPersistence = null;
+    vi.restoreAllMocks();
     vi.useRealTimers();
     // jsdom here has no localStorage of its own — remove the stub entirely.
     delete (window as { localStorage?: Storage }).localStorage;
@@ -61,6 +78,115 @@ describe('Store — settings persistence', () => {
     expect(getStoreState().playbackSpeed).toBe(2);
     expect(getStoreState().showBonds).toBe(true);
     expect(getStoreState().postprocessPreset).toBe('cinematic');
+  });
+
+  it.each(['viewer first', 'file first'])('opens with file defaults and keeps device preferences (%s)', order => {
+    remember({ cs: 'uniform', cm: 'uniform', uac: '#ae46a9', spd: 2, f: 9, ink: 'hatch' });
+    if (order === 'viewer first') stopPersistence = initSettingsPersistence();
+    getStoreState().setFile(sampleFile());
+    if (order === 'file first') stopPersistence = initSettingsPersistence();
+
+    expect(getStoreState()).toMatchObject({
+      frame: 0, colorScheme: 'element', atomColorSource: 'element', showBonds: true,
+      uniformAtomColor: '#ae46a9', playbackSpeed: 2, inkStyle: 'hatch', backgroundPreset: PAPER_PLATE_PRESET_ID,
+    });
+  });
+
+  it('respects a source that starts without guides and does not revive an old property', () => {
+    remember({ cs: 'property', cp: 'previous-scalar', bonds: 1 });
+    getStoreState().setFile(sampleFile(), { initialShowBonds: false });
+    stopPersistence = initSettingsPersistence();
+    expect(getStoreState()).toMatchObject({ colorScheme: 'element', colorProperty: null, showBonds: false });
+  });
+
+  it('preserves an explicit shared look and later edits through delayed viewer startup', () => {
+    vi.useFakeTimers();
+    remember({ uac: '#ae46a9', spd: 2 });
+    getStoreState().setFile(sampleFile());
+    getStoreState().decodeFromURL(btoa(JSON.stringify({ cs: 'uniform', cm: 'uniform', uac: '#e1d7be' })));
+    getStoreState().setPlaybackSpeed(4);
+    stopPersistence = initSettingsPersistence();
+    expect(getStoreState()).toMatchObject({ colorScheme: 'uniform', uniformAtomColor: '#e1d7be', playbackSpeed: 4 });
+    getStoreState().setUniformAtomColor('#75c8b0');
+    vi.advanceTimersByTime(250);
+    expect(readStoredRecord()?.delta).toMatchObject({ uac: '#75c8b0', spd: 4 });
+  });
+
+  it('reads once across files before startup without starting a writer or listener', () => {
+    vi.useFakeTimers();
+    remember({ uac: '#ae46a9', spd: 2 });
+    const storage = window.localStorage;
+    const read = vi.spyOn(storage, 'getItem');
+    const write = vi.spyOn(storage, 'setItem');
+    const remove = vi.spyOn(storage, 'removeItem');
+    const listen = vi.spyOn(window, 'addEventListener');
+    getStoreState().setFile(null);
+    expect(read).not.toHaveBeenCalled();
+    getStoreState().setFile(sampleFile());
+    expect(getStoreState().playbackSpeed).toBe(2);
+    getStoreState().setUniformAtomColor('#75c8b0');
+    getStoreState().clearFile();
+    getStoreState().setFile(sampleFile(false));
+    vi.advanceTimersByTime(3000);
+    expect(read.mock.calls.filter(([key]) => key === SETTINGS_STORAGE_KEY)).toHaveLength(1);
+    expect(write).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(listen.mock.calls.some(([type]) => type === 'storage')).toBe(false);
+    stopPersistence = initSettingsPersistence();
+    expect(getStoreState()).toMatchObject({
+      colorScheme: 'colorway', atomColorSource: 'colormap', uniformAtomColor: '#75c8b0', showBonds: false,
+    });
+  });
+
+  it.each(['empty', 'blocked'])('keeps a newer edit if settings were %s at first file', condition => {
+    const storage = window.localStorage;
+    if (condition === 'blocked') {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true, get() { throw new DOMException('Blocked', 'SecurityError'); },
+      });
+    }
+    getStoreState().setFile(sampleFile());
+    getStoreState().setPlaybackSpeed(4);
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
+    remember({ spd: 8, f: 9 });
+    stopPersistence = initSettingsPersistence();
+    expect(getStoreState()).toMatchObject({ playbackSpeed: 4, frame: 0 });
+  });
+
+  it('defers legacy opt-out cleanup until the viewer starts', () => {
+    remember({ spd: 8 }, false);
+    getStoreState().setFile(sampleFile());
+    expect(getStoreState()).toMatchObject({ persistSettings: false, playbackSpeed: 1 });
+    expect(readStoredRecord()?.persist).toBe(false);
+    expect(window.localStorage.getItem(OFF)).toBeNull();
+    stopPersistence = initSettingsPersistence();
+    expect(readStoredRecord()).toBeNull();
+    expect(window.localStorage.getItem(OFF)).toBe('1');
+  });
+
+  it('honors another tab opting out between the first file and viewer startup', () => {
+    vi.useFakeTimers();
+    remember({ spd: 2 });
+    getStoreState().setFile(sampleFile());
+    window.localStorage.setItem(OFF, '1');
+    stopPersistence = initSettingsPersistence();
+    expect(getStoreState()).toMatchObject({ persistSettings: false, playbackSpeed: 2 });
+    getStoreState().setPlaybackSpeed(4);
+    vi.advanceTimersByTime(500);
+    expect(readStoredRecord()).toBeNull();
+  });
+
+  it('does not turn this tab back on when another tab re-enables before startup', () => {
+    vi.useFakeTimers();
+    window.localStorage.setItem(OFF, '1');
+    getStoreState().setFile(sampleFile());
+    window.localStorage.removeItem(OFF);
+    remember({ spd: 8 });
+    stopPersistence = initSettingsPersistence();
+    expect(getStoreState()).toMatchObject({ persistSettings: false, playbackSpeed: 1 });
+    getStoreState().setPlaybackSpeed(4);
+    vi.advanceTimersByTime(500);
+    expect(readStoredRecord()?.delta.spd).toBe(8);
   });
 
   it('writes the delta to storage when a whitelisted field changes (debounced)', () => {

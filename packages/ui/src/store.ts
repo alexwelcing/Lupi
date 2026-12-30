@@ -1384,7 +1384,12 @@ export const useStore = create<AppState>()(
         }
       }
 
+      // The gallery can finish before ViewerApp loads. Apply preferences
+      // beneath the new file's defaults in the same store update.
+      const preferences = file ? firstFilePreferences() : undefined;
+      const inkStyle = preferences?.inkStyle ?? get().inkStyle;
       set({
+        ...preferences,
         file,
         // A freshly loaded file is no longer the saved view that was on screen.
         activeSavedView: null,
@@ -1458,7 +1463,7 @@ export const useStore = create<AppState>()(
         // Saved URL state is applied after this and remains authoritative.
         // An Illustrate look carries over to the next molecule (the Play
         // tray's Ink is a way of seeing, not a per-file setting).
-        ...(atomCount > 0 && atomCount < 25_000 ? sceneLookPatch(lookForInkStyle(get().inkStyle), atomCount) : {}),
+        ...(atomCount > 0 && atomCount < 25_000 ? sceneLookPatch(lookForInkStyle(inkStyle), atomCount) : {}),
       });
       // Fit the camera to the newly-loaded bounds immediately. URL-state
       // restore (decodeFromURL) may override this in a subsequent tick, but
@@ -2061,6 +2066,7 @@ const SETTINGS_PERSIST_DEBOUNCE_MS = 250;
 
 let settingsPersistenceStop: (() => void) | null = null;
 let lastPersistedPayload: string | null = null;
+let preparedBeforeViewer = false;
 
 function readSettingsStorage(): { persist: boolean; delta: Record<string, unknown> } | null {
   try {
@@ -2080,6 +2086,17 @@ function readSettingsStorage(): { persist: boolean; delta: Record<string, unknow
   } catch {
     return null; // blocked storage or corrupt JSON — start from defaults
   }
+}
+
+/** Read only. The viewer owns migration, the listener and the write timer.
+ * Even a missing snapshot is a decision: a later read must not replace edits. */
+function firstFilePreferences(): Partial<AppState> | undefined {
+  if (settingsPersistenceStop || preparedBeforeViewer || typeof window === 'undefined') return;
+  preparedBeforeViewer = true;
+  if (!useStore.getState().persistSettings) return;
+  const stored = readSettingsStorage();
+  if (!stored) return;
+  return stored.persist ? applyStateDelta(stored.delta) : { persistSettings: false };
 }
 
 function persistSettingsNow(): void {
@@ -2122,6 +2139,9 @@ export function rehydrateSettingsFromStorage(): boolean {
     useStore.getState().setPersistSettings(false);
     return false;
   }
+  // An opt-out above still applies if another tab changed it during loading.
+  // Never replay a snapshot over a prepared file or a newer shared view.
+  if (preparedBeforeViewer || !useStore.getState().persistSettings) return false;
   useStore.setState(applyStateDelta(stored.delta));
   return true;
 }
@@ -2136,6 +2156,7 @@ export function initSettingsPersistence(): () => void {
   if (settingsPersistenceStop) return settingsPersistenceStop;
   if (typeof window === 'undefined') return () => {};
   rehydrateSettingsFromStorage();
+  preparedBeforeViewer = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const unsubscribe = useStore.subscribe(state => {
     if (!state.persistSettings || timer !== null) return;
