@@ -1,11 +1,19 @@
 import { useContext, useEffect, useState } from 'react';
-import { LOCAL_MOLECULES, type LocalMolecule } from './moleculeIndex';
+import { displayFormula, LOCAL_MOLECULES, type LocalMolecule } from './moleculeIndex';
 import { lightInkTile, openLocalMolecule, previewRectIn } from './MoleculeFinder';
 import { LandingIntentContext } from './landingIntent';
 import { hasMoleculePage, moleculePagePath } from '../moleculePage/pages';
 import { inkTileSrc, prefetchInkModel, preloadInkTiles } from './inkTiles';
+import { StructurePairs } from './StructurePairs';
 
 const FIRST_PAGE = 8;
+
+// Allow a natural break in long names without inserting spaces or hyphens
+// into a copied name. Keep the catalog title as the only source of text.
+function wrapTitle(title: string) {
+  const split = title.search(/(?:fullerene|nephrine|ethylamine|methane|ethane|aldehyde|hexanone|butane|nitrile|benzene)$/i);
+  return split > 0 ? <>{title.slice(0, split)}<wbr />{title.slice(split)}</> : title;
+}
 
 function atomsLabel(atoms: number): string {
   if (atoms >= 1_000_000) return `${(atoms / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
@@ -35,7 +43,7 @@ export function MoleculeWall() {
   useEffect(() => preloadInkTiles(), []);
 
   const open = (event: React.MouseEvent<HTMLAnchorElement>, molecule: LocalMolecule) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     if (opening) return;
     setOpening(molecule.id);
@@ -49,24 +57,29 @@ export function MoleculeWall() {
       .finally(() => setOpening(null));
   };
 
+  const tileProps = (molecule: LocalMolecule): React.AnchorHTMLAttributes<HTMLAnchorElement> => ({
+    href: hasMoleculePage(molecule.id) ? moleculePagePath(molecule.id) : `/?sim=${encodeURIComponent(molecule.id)}`,
+    'aria-busy': opening === molecule.id,
+    onClick: event => open(event, molecule),
+    // A drawing's model arrives only when a visitor reaches its tile.
+    onPointerEnter: () => prefetchInkModel(molecule.id),
+    onTouchStart: () => prefetchInkModel(molecule.id),
+    onFocus: () => prefetchInkModel(molecule.id),
+  });
+
   return (
     <section id="molecules" className="wall student-width" aria-labelledby="wall-title">
       <div className="wall-head">
         <h2 id="wall-title">Curated structures</h2>
         <a className="wall-gallery" href="/library/gallery">Full gallery <span aria-hidden="true">→</span></a>
       </div>
+      <StructurePairs tileProps={tileProps} />
       <ul className="wall-grid">
         {shown.map((molecule) => (
           <li key={molecule.id}>
             <a
-              href={hasMoleculePage(molecule.id) ? moleculePagePath(molecule.id) : `/?sim=${encodeURIComponent(molecule.id)}`}
+              {...tileProps(molecule)}
               aria-label={`Open ${molecule.title}`}
-              aria-busy={opening === molecule.id}
-              onClick={(event) => open(event, molecule)}
-              // The drawing's model arrives as the finger or pointer does, so the relay can turn it.
-              onPointerEnter={() => prefetchInkModel(molecule.id)}
-              onTouchStart={() => prefetchInkModel(molecule.id)}
-              onFocus={() => prefetchInkModel(molecule.id)}
               title={molecule.subtitle}
             >
               {inkTileSrc(molecule.id) ? (
@@ -83,9 +96,9 @@ export function MoleculeWall() {
                 </span>
               )}
               <span className="wall-text">
-                <strong>{molecule.title}</strong>
+                <strong>{wrapTitle(molecule.title)}</strong>
                 <small>
-                  {molecule.formula?.replace(/[0-9]/g, digit => '₀₁₂₃₄₅₆₇₈₉'[Number(digit)]) ?? molecule.domain}
+                  {molecule.formula ? displayFormula(molecule.formula) : molecule.domain}
                   {molecule.atoms ? ` · ${atomsLabel(molecule.atoms)} atoms` : ''}
                 </small>
               </span>

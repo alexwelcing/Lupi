@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { pairFromHash } from './StructurePairs';
 import { DailyCard } from './DailyCard';
 import { DropZoneSection } from './DropZoneSection';
 import { ExploreQuestions } from './ExploreQuestions';
@@ -14,6 +16,17 @@ import './explore.css';
 
 export function LandingPage() {
   useSeo(HOME_SEO);
+  const firstVisit = useRef(true);
+  useEffect(() => {
+    // Deep links can arrive before the landing chunk. An explicit pair
+    // fragment wins over a sample query left behind by an earlier visit.
+    // Activity restarts effects on return from 3D; let the shell restore scroll.
+    if (!firstVisit.current) return;
+    firstVisit.current = false;
+    const alloy = new URLSearchParams(window.location.search).get('sample') === 'fcc-alloy-01';
+    const target = pairFromHash() ? 'molecules' : alloy ? 'research-samples' : null;
+    if (target) document.getElementById(target)?.scrollIntoView?.({ block: 'start' });
+  }, []);
   return (
     <main id="main" className="student-home explore">
       <section className="student-width explore-hero" aria-labelledby="home-title">
