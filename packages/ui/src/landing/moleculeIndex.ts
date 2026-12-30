@@ -61,6 +61,10 @@ function toLocal(example: GalleryExample): LocalMolecule {
   };
 }
 
+export function displayFormula(formula: string): string {
+  return formula.replace(/[0-9]/g, digit => '₀₁₂₃₄₅₆₇₈₉'[Number(digit)]);
+}
+
 /** Every directly openable gallery molecule, quick picks first. */
 export const LOCAL_MOLECULES: LocalMolecule[] = (() => {
   const openable = ALL_EXAMPLES.filter((ex) => ex.available !== false && Boolean(ex.file) && !ex.route);

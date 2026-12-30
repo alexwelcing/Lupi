@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseXyzText } from '@atlas/parsers';
+import { captureMeasurement, resolveMolecularMeasurement } from '../measurements';
+import { ALL_EXAMPLES } from './shared';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -180,5 +185,92 @@ describe('MoleculeWall', () => {
     expect(cards.getAllByRole('link').length).toBeLessThan(LOCAL_MOLECULES.length);
     fireEvent.click(screen.getByRole('button', { name: /Show all/ }));
     expect(cards.getAllByRole('link')).toHaveLength(LOCAL_MOLECULES.length);
+  });
+});
+
+describe('paired structures', () => {
+  beforeEach(() => { openMolecule.mockClear(); });
+  afterEach(() => {
+    cleanup();
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('changes both illustrations and their sources together, closing the previous answer', () => {
+    render(<MoleculeWall />);
+    const pair = within(screen.getByRole('region', { name: 'Compare structures' }));
+    expect(pair.getByRole('link', { name: 'Scent' }).getAttribute('aria-current')).toBe('location');
+    expect(pair.getByRole('link', { name: 'Spice' }).getAttribute('href')).toBe('#pair-spice');
+    const first = pair.getByText('Reveal answer').closest('details')!;
+    first.open = true;
+    act(() => {
+      window.history.replaceState(null, '', '/#pair-spice');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(pair.getByText('Reveal answer').closest('details')!.open).toBe(false);
+    expect(pair.queryByText('Geraniol')).toBeNull();
+    for (const [id, name, cid] of [['gingerol', 'Gingerol', 442793], ['curcumin', 'Curcumin', 969516]]) {
+      const link = pair.getByRole('link', { name: `Open ${name} in 3D` });
+      expect(link.getAttribute('href')).toBe('/m/' + id);
+      expect(link.querySelector('img')?.getAttribute('src')).toBe('/og/m/' + id + '-ink.svg');
+      expect(pair.getByRole('link', { name: 'PubChem CID ' + cid }).getAttribute('href'))
+        .toBe('https://pubchem.ncbi.nlm.nih.gov/compound/' + cid);
+    }
+    expect(openMolecule).not.toHaveBeenCalled();
+  });
+
+  it('opens a shared model in place only on ordinary clicks and keeps constructed geometry distinct', async () => {
+    window.history.replaceState({ keep: true }, '', '/#pair-carbon');
+    render(<MoleculeWall />);
+    const pair = within(screen.getByRole('region', { name: 'Compare structures' }));
+    const link = pair.getByRole('link', { name: 'Open Carbon Nanotube in 3D' });
+    expect(pair.getByText(/constructed models/i)).toBeTruthy();
+    expect(pair.queryByText(/PubChem/)).toBeNull();
+    expect(pair.getByRole('link', { name: /Nanotube XYZ/ }).getAttribute('href')).toBe('/gallery/curated/carbon_nanotube.xyz');
+    expect(window.history.state).toEqual({ keep: true });
+    for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, [modifier]: true });
+      let handled = true;
+      document.addEventListener('click', e => { handled = e.defaultPrevented; e.preventDefault(); }, { once: true });
+      fireEvent(link, event);
+      expect(handled).toBe(false);
+    }
+    expect(openMolecule).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(link); });
+    await waitFor(() => expect(openMolecule).toHaveBeenCalledWith({ kind: 'gallery', id: 'cnt_6_6', history: 'push' }));
+    expect(openMolecule).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches the ring puzzle to measurements of the packaged conformers in the stated row order', () => {
+    window.history.replaceState(null, '', '/#pair-rings');
+    render(<MoleculeWall />);
+    const section = screen.getByRole('region', { name: 'Compare structures' });
+    const answer = section.querySelector('details p')!.textContent!;
+    const distances = ['ethylene_oxide', 'acetaldehyde'].map(id => {
+      const file = ALL_EXAMPLES.find(item => item.id === id)!.file;
+      const frame = parseXyzText(readFileSync(resolve('../../apps/web/public', file), 'utf8')).frames[0];
+      expect(Array.from(frame.types.slice(0, 3))).toEqual([8, 6, 6]);
+      return [1, 2].map(carbon => {
+        const ruler = captureMeasurement(frame, 0, 'distance', [0, carbon]);
+        const result = resolveMolecularMeasurement(frame, 0, ruler)!;
+        expect(result.unit).toBe('angstrom');
+        return result.value!.toFixed(3);
+      });
+    });
+    const [[first, second], [secondRow, lastRow]] = distances;
+    expect(first).toBe(second);
+    expect(secondRow).not.toBe(lastRow);
+    expect(answer).toContain(first + ' Å');
+    expect(answer).toContain(secondRow + ' Å and ' + lastRow + ' Å');
+  });
+
+  it('leaves unrelated or malformed fragments alone', () => {
+    for (const hash of ['#learn', '#pair-scent/../../', '#pair-missing']) {
+      window.history.replaceState(null, '', '/' + hash);
+      const { unmount } = render(<MoleculeWall />);
+      expect(screen.getByRole('link', { name: 'Scent' }).getAttribute('aria-current')).toBe('location');
+      expect(location.hash).toBe(hash);
+      unmount();
+    }
   });
 });
