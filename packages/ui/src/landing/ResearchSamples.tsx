@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
 import { FCC_CONTROLS, FCC_PROVENANCE } from '../gallery/fccAlloy';
 import { OMOL_PICKS } from './omolShelf.data';
 import { omolPickHref } from './omolPicks';
@@ -170,17 +170,11 @@ function AlloySamples() {
 }
 
 export function ResearchSamples() {
-  const section = useRef<HTMLElement>(null);
   const [sample, select] = useState<ResearchSample | null>(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sample') === 'fcc-alloy-01'
       ? null : samples[0]);
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('sample') === 'fcc-alloy-01') {
-      section.current?.scrollIntoView?.({ block: 'start' });
-    }
-  }, []);
   return (
-    <section ref={section} aria-labelledby="samples-title">
+    <section id="research-samples" aria-labelledby="samples-title">
       <h2 id="samples-title">Try a research sample</h2>
       <div className="sample-card">
         <div className="sample-options" role="group" aria-label="Sample files">

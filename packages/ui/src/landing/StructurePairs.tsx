@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
+import { useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
 import { nomenclatureForGalleryId } from '../galleryNomenclature';
 import { moleculeInkPath } from '../moleculePage/pages';
 import { displayFormula, LOCAL_MOLECULES, type LocalMolecule } from './moleculeIndex';
@@ -9,7 +9,7 @@ const pairs = [
   {
     slug: 'scent', label: 'Scent', ids: ['geraniol', 'linalool'],
     question: 'Where does the oxygen sit?',
-    clue: 'Two fragrance molecules, one formula. Rotate each in 3D and find the carbon nearest oxygen (atom 1).',
+    clue: 'Two fragrance molecules, one formula. Rotate each in 3D and find the carbon nearest oxygen (row 1).',
     answer: 'In geraniol that carbon sits at the end of a chain. In linalool it branches out to three other carbons.',
   },
   {
@@ -27,18 +27,18 @@ const pairs = [
   {
     slug: 'rings', label: 'Rings', ids: ['ethylene_oxide', 'acetaldehyde'],
     question: 'Which oxygen is nearly the same distance from both carbons?',
-    clue: 'Measure from oxygen (atom 1) to each carbon (atoms 2 and 3). Look for a triangle.',
+    clue: 'Use Measure to compare the oxygen in row 1 with the carbons in rows 2 and 3.',
     answer: 'In these models both distances round to 1.433 Å for ethylene oxide. For acetaldehyde they are 2.402 Å and 1.226 Å, respectively.',
   },
   {
     slug: 'carbon', label: 'Carbon', ids: ['c60_buckyball', 'cnt_6_6'],
     question: 'Which shape repeats?',
     clue: 'One element can form a closed cage or a hollow tube. Try looking down the tube in 3D.',
-    answer: 'The nanotube file describes a 96-atom cell that repeats every 9.838 Å along its axis. The 60-atom cage closes on itself.',
+    answer: 'The nanotube file specifies a repeating cell 9.838 Å long with 96 atoms. The 60-atom cage closes on itself.',
   },
 ];
 
-function pairFromHash() {
+export function pairFromHash() {
   return pairs.find(pair => window.location.hash === '#pair-' + pair.slug);
 }
 
@@ -51,16 +51,6 @@ type TileProps = (molecule: LocalMolecule) => AnchorHTMLAttributes<HTMLAnchorEle
 
 export function StructurePairs({ tileProps }: { tileProps: TileProps }) {
   const pair = useSyncExternalStore(subscribe, pairFromHash, () => undefined) ?? pairs[0];
-  const firstVisit = useRef(true);
-  useEffect(() => {
-    // The landing chunk arrives after the browser's fragment scroll. On a
-    // return from 3D, Activity restarts effects and the shell restores scroll.
-    if (!firstVisit.current) return;
-    firstVisit.current = false;
-    if (pairFromHash() && !new URLSearchParams(window.location.search).has('sample')) {
-      document.getElementById('molecules')?.scrollIntoView?.({ block: 'start' });
-    }
-  }, []);
 
   return (
     <section className="pair-study" data-pair={pair.slug} aria-label="Compare structures">

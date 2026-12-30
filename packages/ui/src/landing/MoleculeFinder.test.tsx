@@ -246,6 +246,8 @@ describe('paired structures', () => {
     render(<MoleculeWall />);
     const section = screen.getByRole('region', { name: 'Compare structures' });
     const answer = section.querySelector('details p')!.textContent!;
+    expect(section.textContent).toContain('oxygen in row 1');
+    expect(section.textContent).toContain('carbons in rows 2 and 3');
     const distances = ['ethylene_oxide', 'acetaldehyde'].map(id => {
       const file = ALL_EXAMPLES.find(item => item.id === id)!.file;
       const frame = parseXyzText(readFileSync(resolve('../../apps/web/public', file), 'utf8')).frames[0];
