@@ -157,9 +157,12 @@ export function createSurface(
     const a = clamp(Math.floor(origin + (lo - pad) * scale), 0, pixels-1);
     const b = clamp(Math.ceil(origin + (hi + pad) * scale), a+1, pixels);
     if (previous === undefined) return [a, b-a];
+    if (start !== undefined && start <= a && start + previous >= b) return [start, previous];
     const size = b-a <= previous ? previous
       : Math.min(pixels, 64 * Math.ceil(Math.max(b-a, previous*1.5) / 64));
-    return [clamp(start ?? a, Math.max(0, b-size), Math.min(a, pixels-size)), size];
+    // Share the spare pixels between both edges so a centered zoom can
+    // continue for several frames without moving or clearing the patch.
+    return [clamp(Math.floor((a+b-size)/2), 0, pixels-size), size];
   }
 
   function region(budget: number, limit: number) {
@@ -194,8 +197,9 @@ export function createSurface(
       canvas.width = w;
       canvas.height = h;
       motion = undefined;
-    } else if (motion && (motion.x !== x || motion.y !== y)) {
-      // The old footprint can extend beyond the new patch after a pan.
+    } else if (motion.x < x || motion.y < y ||
+        motion.x + motion.image.width > x + cols || motion.y + motion.image.height > y + rows) {
+      // When the patch grows over the old one, putImageData clears it.
       context!.clearRect(motion.x, motion.y, motion.image.width, motion.image.height);
     }
     if (!motion || motion.image.width !== cols || motion.image.height !== rows) {
