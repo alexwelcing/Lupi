@@ -149,14 +149,17 @@ export function maxRenderedAtomRadius(
     | undefined,
   atomScale: number,
   atomTypeScales: Record<number, number>,
+  typeDomain?: ReadonlySet<number>,
 ): number {
   if (!frame) return 0;
   const safeAtomScale = Number.isFinite(atomScale) ? Math.max(0, atomScale) : 1;
-  const seenTypes = new Set<number>();
+  if (!typeDomain) {
+    const unique = new Set<number>();
+    for (let i = 0; i < frame.types.length; i++) unique.add(frame.types[i]);
+    typeDomain = unique;
+  }
   let maximum = 0;
-  for (const rawType of frame.types) {
-    if (seenTypes.has(rawType)) continue;
-    seenTypes.add(rawType);
+  for (const rawType of typeDomain) {
     const configuredScale = atomTypeScales[rawType];
     const typeScale = Number.isFinite(configuredScale)
       ? Math.max(0, configuredScale)

@@ -30,7 +30,7 @@ import { MATERIAL_SCENES, getScene, DEFAULT_SCENE_ID } from '@atlas/scene/materi
 import { lookForInkStyle, sceneLookPatch } from './sceneLooks';
 import { sanitizeEffectOverrides, type EffectOverrides } from './postprocess/controls';
 import {
-  canInferCovalentBonds,
+  hasAngstromDistances,
   hasCompleteElementMapping,
   resolveTypeDisplayRadius,
 } from '@atlas/core';
@@ -924,6 +924,7 @@ function cameraPresetDirection(preset: AppState['cameraPreset']): CameraVector3 
 function fitCameraForState(
   state: AppState,
   directionOverride?: CameraVector3,
+  typeDomain?: ReadonlySet<number>,
 ): PerspectiveCameraFitResult | null {
   if (!state.file) return null;
   const bounds = state.file.trajectory.globalBounds;
@@ -949,7 +950,7 @@ function fitCameraForState(
     cameraTarget,
     verticalFovDegrees: state.cameraFov,
     viewportAspect: state.cameraViewportAspect,
-    atomRadius: maxRenderedAtomRadius(frame, state.atomScale, state.atomTypeScales),
+    atomRadius: maxRenderedAtomRadius(frame, state.atomScale, state.atomTypeScales, typeDomain),
     enclosingRadius: state.filterShellShape !== 'off' && state.filterShellOpacity > 0
       ? Math.max(4, Math.hypot(...bounds.max.map((value, index) => value - bounds.min[index])) * .58)
         * state.filterShellRadius * (state.filterShellShape === 'cube' ? Math.sqrt(3) : 1)
@@ -1338,10 +1339,23 @@ export const useStore = create<AppState>()(
     setFile: (file, options) => {
       const firstFrame = file?.trajectory?.frames?.[0];
       const atomCount = firstFrame?.positions?.length ? firstFrame.positions.length / 3 : 0;
-      const hasElementIdentity = firstFrame ? hasCompleteElementMapping(firstFrame) : false;
+      // Reuse the domain for both the palette and the scale. Set's typed-array
+      // iterator allocates a result per atom on some browsers.
+      const seenTypes = new Set<number>();
+      const types = firstFrame?.types;
+      if (types) {
+        for (let i = 0; i < types.length; i++) seenTypes.add(types[i]);
+      }
+      // Mapping is a function of raw type only. Preserve the core's
+      // shape validation when a buffer is partial or has extra capacity.
+      const hasElementIdentity = firstFrame ? hasCompleteElementMapping(
+        firstFrame.natoms === firstFrame.types.length
+          ? { types: Int32Array.from(seenTypes), natoms: seenTypes.size, typeSemantics: firstFrame.typeSemantics }
+          : firstFrame,
+      ) : false;
       const hasSourceBonds = Boolean(firstFrame?.bonds && firstFrame.bonds.length > 0);
       const canShowBondsByDefault = firstFrame
-        ? hasSourceBonds || canInferCovalentBonds(firstFrame)
+        ? hasSourceBonds || (hasElementIdentity && hasAngstromDistances(firstFrame))
         : false;
 
       // Drive a sensible first-frame look based on system content. The user
@@ -1353,10 +1367,7 @@ export const useStore = create<AppState>()(
       // Pick a coloring scheme for the first read. Element identity is the
       // default; property coloring remains an explicit Molecule Color choice.
       const hasProperty = !!firstFrame?.properties && firstFrame.properties.size > 0;
-      const uniqueTypes = firstFrame?.types
-        ? new Set(firstFrame.types).size
-        : 0;
-      const schemeId = pickInitialScheme({ hasProperty, uniqueTypes, hasElementIdentity });
+      const schemeId = pickInitialScheme({ hasProperty, uniqueTypes: seenTypes.size, hasElementIdentity });
       const scheme = COLOR_SCHEMES[schemeId];
 
       // Heuristic for sparse knowledge-graph style datasets: if the bounding
@@ -1370,7 +1381,6 @@ export const useStore = create<AppState>()(
         const dy = bounds.max[1] - bounds.min[1];
         const dz = bounds.max[2] - bounds.min[2];
         const diagonal = Math.hypot(dx, dy, dz);
-        const seenTypes = new Set(firstFrame?.types ?? []);
         let totalRadius = 0;
         let typeCount = 0;
         for (const t of seenTypes) {
@@ -1378,7 +1388,12 @@ export const useStore = create<AppState>()(
           typeCount += 1;
         }
         const avgRadius = typeCount > 0 ? totalRadius / typeCount : 0.5;
-        if (diagonal / avgRadius > 150) {
+        // A large crystal can have a huge diagonal and still be densely
+        // packed. Require room for >6 radii per site before inflating balls.
+        // Count a thin sheet/line as one layer along its collapsed axes.
+        const pitch = avgRadius * 6;
+        const sites = Math.max(1, dx / pitch) * Math.max(1, dy / pitch) * Math.max(1, dz / pitch);
+        if (diagonal / avgRadius > 150 && sites > atomCount) {
           sparseAtomScale = Math.min(5, Math.max(2, diagonal / 200));
           sparseBackgroundPreset = DEFAULTS.backgroundPreset;
         }
@@ -1468,7 +1483,15 @@ export const useStore = create<AppState>()(
       // Fit the camera to the newly-loaded bounds immediately. URL-state
       // restore (decodeFromURL) may override this in a subsequent tick, but
       // the default fit must happen first so bare file loads frame the scene.
-      get().fitCameraView();
+      const state = get();
+      // Look across several lattice planes on the first open. An axial
+      // view of a deep periodic crystal aligns columns and hides its shape.
+      const freshCrystal = atomCount >= 400_000 && file?.trajectory.totalFrames === 1
+        && (firstFrame?.periodic || firstFrame?.typeSemantics?.provenance === 'procedural-symbol')
+        && state.cameraPreset === 'free' && state.cameraPosition === DEFAULTS.cameraPosition
+        && state.cameraTarget === DEFAULTS.cameraTarget;
+      const fit = fitCameraForState(state, freshCrystal ? [0.51, 0.3, 1] : undefined, seenTypes);
+      if (fit) set({ cameraPosition: fit.position, cameraTarget: fit.target });
     },
 
     setGhostFile: (ghostFile) => set({ ghostFile }),

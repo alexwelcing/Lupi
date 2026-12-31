@@ -28,7 +28,7 @@ import {
 import type { Frame } from '@atlas/core/types';
 import { useStore } from '../store';
 import { getComfort } from '../motion/comfort';
-import { remixStore, shownFinish, type RemixState } from './remixStore';
+import { remixStore, shownFinish, useRemixStore, type RemixState } from './remixStore';
 import type { FoilKind } from './code';
 
 /** The reveal sweep and the fade-out (ms). */
@@ -79,14 +79,17 @@ export function FoilDriver(): null {
   const anim = useRef<FoilAnimation>({ finish: null, reveal: null, sweepStart: null, fadeStart: null });
   const trajectory = useStore((state) => state.file?.trajectory ?? null);
 
-  // The sweep's extent follows the molecule.
+  // An idle finish needs no sweep bounds. Skip the full position scan
+  // until the user actually selects a finish.
+  const active = useRemixStore(s => Boolean(shownFinish(s)));
   useEffect(() => {
+    if (!active) return;
     const bounds = boundsOf(trajectory?.frames[0]);
     if (bounds) {
       ATOM_FOIL.uFoilCenter.value.set(...bounds.center);
       ATOM_FOIL.uFoilRadius.value = bounds.radius;
     }
-  }, [trajectory]);
+  }, [trajectory, active]);
 
   // Quiet Idle: draw while a sweep or a fade runs.
   useEffect(

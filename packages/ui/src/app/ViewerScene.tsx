@@ -3,7 +3,8 @@ import { OrbitControls } from '@react-three/drei/webgpu';
 import * as THREE from 'three';
 import { useStore } from '../store';
 import { useSmoothFramePlayback, type InterpolatedFrameState } from '../hooks/useSmoothFramePlayback';
-import { AtomsOptimized } from '@atlas/scene/AtomsOptimized';
+import { AtomsOptimized, resolveLoadedAtomCount, useAtomPickingHash } from '@atlas/scene/AtomsOptimized';
+import { SoftwareAtoms, useSoftwareAtoms } from '@atlas/scene/SoftwareAtoms';
 import {
   AtomsTransmission,
   MAX_TRANSMISSION_ATOMS,
@@ -47,12 +48,14 @@ import {
 } from '../measurements';
 import { CameraFocus } from '../CameraFocus';
 import { PlayLayer } from '../play/PlayLayer';
+import { usePlayStore } from '../play/playStore';
 import { DisplayFollowDriver } from '../play/displayFollow';
 import { AtomGlowDriver } from '../play/AtomGlowDriver';
 import { InkLookDriver } from '../ink/InkLookDriver';
 import { CameraToys } from '../camera/CameraToys';
 import { ReplayDirector } from '../replay/ReplayDirector';
 import { FoilDriver } from '../remix/FoilDriver';
+import { shownFinish, useRemixStore } from '../remix/remixStore';
 import { RemixBackdropFade } from '../remix/RemixBackdropFade';
 import { LupiCameraRig } from '../camera/LupiCameraRig';
 import { ViewInsetDriver } from '../camera/ViewInsetDriver';
@@ -86,6 +89,7 @@ import type { SpatialHash3D } from '@atlas/scene/SpatialHash';
 import type { PickBonds } from '@atlas/scene';
 import type { BgMedia, BgPreset } from '../backgroundPresets';
 import { MAX_INTERACTIVE_PICKING_ATOMS } from '../deviceCapabilities';
+import { atomLevelOfDetail, LARGE_SCENE_ATOM_THRESHOLD } from './atomLevelOfDetail';
 
 /**
  * `?controls=orbit` brings back drei's OrbitControls in place of the Lupi
@@ -94,13 +98,6 @@ import { MAX_INTERACTIVE_PICKING_ATOMS } from '../deviceCapabilities';
 const ORBIT_FALLBACK = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('controls') === 'orbit';
 
-/** Scenes at or above this atom count get the large-scene treatment: far-LOD
- *  cluster splats, sub-pixel atom culling and baked per-atom occlusion. */
-const LARGE_SCENE_ATOM_THRESHOLD = 50_000;
-/** Projected atom radius (device px) below which atoms are culled once the
- *  cluster splats can carry the far view, and while playing (no splats). */
-const LARGE_SCENE_CULL_PIXEL_RADIUS_WITH_CLUSTERS = 0.5;
-const LARGE_SCENE_CULL_PIXEL_RADIUS_PLAYING = 0.3;
 const ATOM_OCCLUSION_STRENGTH = 0.55;
 
 /**
@@ -488,9 +485,32 @@ export function ViewerScene({
   const clusterSourceFrame = playing ? undefined : currentFrame;
   const isLargeScene = Boolean(currentFrame && currentFrame.natoms >= LARGE_SCENE_ATOM_THRESHOLD);
   const fullyLoaded = Boolean(currentFrame && loadedAtomCount >= currentFrame.natoms);
-  // Far-LOD cluster splats, built off the main thread from the paused frame.
+  // CPU-backed browsers pay per-instance overhead for every impostor.
+  // The ordinary static diagram can use a depth-buffered software raster
+  // instead. Explicit effects and deterministic exports keep the full shader.
+  const softwareDevice = useSoftwareAtoms();
+  const plainDiagram = useStore(s => s.materialScene === 'blueprint'
+    && s.inkStyle === 'off' && s.exportRequest.type === null);
+  const motion = usePlayStore(s => s.verb !== 'orbit' || s.displaced);
+  const finish = useRemixStore(shownFinish);
+  const software = Boolean(
+    softwareDevice && currentFrame && currentFrame.natoms >= 400_000
+    && frameCount === 1 && fullyLoaded && !playing && !interpolatedNextFrame
+    && plainDiagram && postprocessPreset === 'diagram' && materialPreset === 'matte'
+    && colorMode !== 'property' && atomTexture === 'none' && !effectOverrides
+    && !bondRenderPlan.available && !activeVectorField && !ghostFile
+    && !etchTexture && !motion && !finish && !isExportingQuickLook
+    && filterShellShape === 'off',
+  );
+  const AtomLayer = software ? SoftwareAtoms : AtomsOptimized;
+  const bakeLargeScene = isLargeScene && !software;
+  const streaming = useStore(s => s.isStreamingFrames);
+  const detail = atomLevelOfDetail({
+    atomCount: currentFrame?.natoms ?? 0, fullyLoaded, playing, streaming,
+  });
+  // A disabled cluster job makes no worker or copies of the frame arrays.
   const clusters = useAtomClusters(clusterSourceFrame, {
-    enabled: isLargeScene && fullyLoaded,
+    enabled: !software && detail.buildClusters,
     mobile: deviceQualityTier === 0,
     hiddenAtomTypes: hiddenTypeSet,
   });
@@ -506,14 +526,14 @@ export function ViewerScene({
   // Per-atom occlusion for large scenes: computed off-thread from the paused
   // frame, kept during playback so the look does not pop when play starts.
   const occlusionRadius = useMemo(() => {
-    if (!currentFrame || !isLargeScene) return 0;
+    if (!currentFrame || !bakeLargeScene) return 0;
     const maxCovalent = currentFrame.distanceSemantics?.kind === 'angstrom'
       ? maxCovalentRadiusForFrame(currentFrame)
       : undefined;
     return suggestOcclusionRadius(maxCovalent, currentFrame.positions, currentFrame.natoms);
-  }, [currentFrame, isLargeScene]);
+  }, [currentFrame, bakeLargeScene]);
   const atomOcclusion = useAtomOcclusion(clusterSourceFrame, {
-    enabled: isLargeScene && fullyLoaded && occlusionRadius > 0,
+    enabled: bakeLargeScene && fullyLoaded && occlusionRadius > 0,
     radius: occlusionRadius,
   });
   // Contact occlusion (the Contact look): every atom's nearest neighbours,
@@ -552,7 +572,7 @@ export function ViewerScene({
   const filterShellOn = filterShellShape !== 'off' && filterShellOpacity > 0;
   const shadowFrameBounds = file?.trajectory.globalBounds;
   const shadowCell = showCell ? currentFrame?.boxBounds : undefined;
-  const shadowRadius = currentFrame ? displayRadiusRangeForFrame(currentFrame).max * atomScale : 0;
+  const shadowRadius = floorShadowOn && currentFrame ? displayRadiusRangeForFrame(currentFrame).max * atomScale : 0;
   const specimenShadow = useMemo(() => {
     if (!currentFrame || !shadowFrameBounds || filterShellOn || !floorShadowOn) return null;
     const cellFloor = shadowCell
@@ -569,11 +589,11 @@ export function ViewerScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(currentFrame), shadowFrameBounds, filterShellOn, floorShadowOn, shadowCell, shadowRadius]);
   const atomQualityTier: AtomQualityTier = deviceQualityTier === 0 ? 0 : deviceQualityTier === 1 ? 1 : 2;
-  const atomCullPixelRadius = !isLargeScene
+  const atomCullPixelRadius = software
     ? 0
-    : clusters && !playing
-      ? LARGE_SCENE_CULL_PIXEL_RADIUS_WITH_CLUSTERS
-      : LARGE_SCENE_CULL_PIXEL_RADIUS_PLAYING;
+    : clusters
+      ? detail.clusteredPixelRadius
+      : detail.cullPixelRadius;
 
   const [spatialHash, setSpatialHash] = useState<SpatialHash3D | null>(null);
   const atomPickingEnabled = Boolean(
@@ -595,6 +615,13 @@ export function ViewerScene({
     materialPreset === 'transmission'
     && currentFrame
     && currentFrame.natoms <= MAX_TRANSMISSION_ATOMS,
+  );
+  // Pick against the same source in either renderer. Switching looks or
+  // finishing a bake does not change that source, so keep its grid.
+  useAtomPickingHash(
+    renderedFrame?.positions,
+    resolveLoadedAtomCount(renderedFrame?.natoms ?? 0, loadedAtomCount),
+    !transmissionActive && !playing && atomPickingEnabled ? setSpatialHash : undefined,
   );
   // Execution-class receipt: the renderer fingerprint must carry the
   // effective transmission quality while this renderer is mounted, since its
@@ -673,7 +700,7 @@ export function ViewerScene({
               artifactSpecId={artifactSpecId}
             />
           ) : (
-          <AtomsOptimized
+          <AtomLayer
             frame={interpolatedFrame ?? currentFrame!}
             nextFrame={interpolatedNextFrame}
             interpolationFactor={interpolationFactor}
@@ -688,7 +715,6 @@ export function ViewerScene({
             scale={atomScale}
             maxAtoms={deviceMaxAtoms}
             loadedAtomCount={loadedAtomCount}
-            onSpatialHash={!playing && atomPickingEnabled ? setSpatialHash : undefined}
             hiddenAtomTypes={hiddenAtomTypes}
             atomTypeScales={atomTypeScales}
             materialPreset={materialPreset}
@@ -736,7 +762,9 @@ export function ViewerScene({
               artifactSpecId={artifactSpecId}
             />
           )}
-          <AtomClusters clusters={clusters} visible={!playing} fadeNear={clusterFadeNear} fadeFar={clusterFadeFar} />
+          {clusters && (
+            <AtomClusters clusters={clusters} fadeNear={clusterFadeNear} fadeFar={clusterFadeFar} />
+          )}
           {bondsDrawn && renderedFrame && <Bonds
             frame={renderedFrame}
             nextFrame={interpolatedNextFrame}
@@ -817,9 +845,8 @@ export function ViewerScene({
             hoveredAtom={visibleHoveredAtom}
             atomScale={atomScale}
             atomTypeScales={atomTypeScales}
-            // The impostor's own glow marks the hovered atom; the glass
-            // renderer has none, so it keeps the hover ring.
-            showHoverRing={transmissionActive}
+            // A renderer without the impostor glow keeps the hover ring.
+            showHoverRing={transmissionActive || software}
             highlightedNeighbors={visibleHighlightedNeighbors}
             dimNonNeighbors={dimNonNeighbors}
           />
@@ -842,15 +869,15 @@ export function ViewerScene({
           <PlayLayer
             frame={currentFrame}
             center={center}
-            transmissionActive={transmissionActive}
+            transmissionActive={transmissionActive || software}
             playing={playing}
           />
           {/* Labels, rings, the card anchor, measurements and trails ride display motion. */}
-          <DisplayFollowDriver enabled={!transmissionActive} />
+          <DisplayFollowDriver enabled={!transmissionActive && !software} />
           <AtomGlowDriver
             hoveredAtom={visibleHoveredAtom}
             selectedAtoms={visibleSelectedAtoms}
-            enabled={!transmissionActive}
+            enabled={!transmissionActive && !software}
           />
           <FoilDriver />
           <InkLookDriver />
@@ -876,7 +903,7 @@ export function ViewerScene({
               loadedAtomCount={loadedAtomCount}
               maxAtoms={transmissionActive ? undefined : deviceMaxAtoms}
               cullPixelRadius={transmissionActive ? 0 : atomCullPixelRadius}
-              swell={!transmissionActive}
+              swell={!transmissionActive && !software}
               bonds={bondsDrawn ? pickBonds : null}
               enabled={!measurementTool || Boolean(measurementFrame)}
               onClick={(atomIndex, info?: { shiftKey: boolean }) => {

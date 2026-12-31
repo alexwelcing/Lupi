@@ -280,7 +280,7 @@ const TEMPLATE_MOLECULES: Array<{
   },
 ];
 
-const MAX_PROCEDURAL_ATOMS = 1_000_000;
+const MAX_PROCEDURAL_ATOMS = 4_000_000;
 const MAX_XYZ_EXPORT_ATOMS = 100_000;
 type AssetExportFormat = 'png' | 'jpeg' | 'webp' | 'glb' | 'usdz';
 
@@ -1909,10 +1909,12 @@ function makeLoadedFile(molecule: ResolvedMolecule): LoadedFile {
       ? 'format-convention'
       : 'source-declared',
   );
+  const atomTypes = new Set<number>();
+  for (let i=0; i<frame.natoms; i++) atomTypes.add(frame.types[i]);
   const trajectory: Trajectory = {
     frames: [frame],
     totalFrames: 1,
-    atomTypes: Array.from(new Set(Array.from(frame.types))).sort((a, b) => a - b),
+    atomTypes: Array.from(atomTypes).sort((a, b) => a - b),
     globalBounds: molecule.bounds ?? boundsFromFrame(frame),
   };
   return {

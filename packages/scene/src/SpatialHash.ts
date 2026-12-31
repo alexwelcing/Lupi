@@ -17,6 +17,15 @@
  *  point cloud cannot allocate an enormous empty grid. */
 const MAX_GRID_CELLS = 8_000_000;
 
+/** Transfer the grid from a worker, retaining the original positions on the host. */
+export interface SpatialGrid {
+  cell: number;
+  dimensions: [number, number, number];
+  bounds: Float64Array | null;
+  starts: Int32Array;
+  items: Int32Array;
+}
+
 export class SpatialHash3D {
   private cell: number;
   private invCellSize: number;
@@ -66,6 +75,32 @@ export class SpatialHash3D {
    */
   get bounds(): Readonly<Float64Array> | null {
     return this.boxValid ? this.box : null;
+  }
+
+  /** Transferring the returned buffers retires the worker's grid. */
+  exportGrid(): SpatialGrid {
+    return {
+      cell: this.cell,
+      dimensions: [this.dimX, this.dimY, this.dimZ],
+      bounds: this.boxValid ? this.box : null,
+      starts: this.cellStart,
+      items: this.cellItems,
+    };
+  }
+
+  static fromGrid(positions: Float32Array, grid: SpatialGrid): SpatialHash3D {
+    const hash = new SpatialHash3D(grid.cell);
+    hash.pts = positions;
+    hash.count = grid.items.length;
+    [hash.dimX, hash.dimY, hash.dimZ] = grid.dimensions;
+    if (grid.bounds) {
+      hash.box.set(grid.bounds);
+      hash.boxValid = true;
+      [hash.minX, hash.minY, hash.minZ] = grid.bounds;
+    }
+    hash.cellStart = grid.starts;
+    hash.cellItems = grid.items;
+    return hash;
   }
 
   /**
@@ -153,13 +188,16 @@ export class SpatialHash3D {
     }
     // Prefix sums.
     for (let c = 0; c < numCells; c++) cellStart[c + 1] += cellStart[c];
-    // Pass 2: scatter (cursor array reuses a copy of the starts).
-    const cursor = cellStart.slice(0, numCells);
+    // Pass 2: scatter in source order. Each start ends up at the next
+    // cell's start, so shift back in place instead of allocating another
+    // cursor per grid cell (up to 32 MB).
     const cellItems = new Int32Array(count);
     for (let i = 0; i < count; i++) {
       const cell = cellOf[i];
-      cellItems[cursor[cell]++] = i;
+      cellItems[cellStart[cell]++] = i;
     }
+    cellStart.copyWithin(1, 0, numCells);
+    cellStart[0] = 0;
     this.cellStart = cellStart;
     this.cellItems = cellItems;
   }

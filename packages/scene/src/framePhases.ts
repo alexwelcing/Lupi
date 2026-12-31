@@ -41,6 +41,7 @@ export const LUPI_JOB = {
   viewerCapture: 'lupi/viewer-capture',
   videoDrive: 'lupi/video-drive',
   axesGizmo: 'lupi/axes-gizmo',
+  scaleBar: 'lupi/scale-bar',
   dofFocus: 'lupi/dof-focus',
   labelsFacing: 'lupi/labels-facing',
   contactShadow: 'lupi/contact-shadow',

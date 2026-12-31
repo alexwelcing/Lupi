@@ -281,3 +281,15 @@ dialog.subatomic {
 @media (max-width: 740px) {
   .sub-tabs button:nth-child(3) { flex: 1.35; }
 }
+
+.sub-jump { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.sub-jump input {
+  width: 94px;
+  color: var(--sub-ink);
+  background: #19322b;
+  border: 1px solid #486358;
+  border-radius: 6px;
+  padding: 6px;
+}
+.sub-jump button { color: var(--sub-lime); padding: 0 7px; font-size: 13px; }
+.sub-volume-panel .sub-counts span:last-child b { font-size: clamp(16px, 1.5vw, 21px); }

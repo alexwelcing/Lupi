@@ -1,0 +1,93 @@
+import { useEffect, useId, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber/webgpu';
+import * as THREE from 'three';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { positionLocal, texture, uv, vec4 } from 'three/tsl';
+import type { AtomsOptimizedProps } from './AtomsOptimized';
+import { useLupiCommitFrames } from './frameDemand';
+import { LUPI_JOB, LUPI_PHASE } from './framePhases';
+import { rasterSpheres, sphereSources, sphereStyles } from './sphereRaster';
+
+export function useSoftwareAtoms() {
+  const renderer = useThree(state => state.gl);
+  return useMemo(() => {
+    const backend = renderer.backend as unknown as {
+      gl?: WebGL2RenderingContext;
+      adapter?: { info?: { architecture?: string; description?: string; isFallbackAdapter?: boolean } };
+    };
+    const gl = backend.gl;
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    const info = backend.adapter?.info;
+    const name = gl && ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)
+      : [info?.architecture, info?.description].join(' ');
+    return info?.isFallbackAdapter === true || /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(name);
+  }, [renderer]);
+}
+
+function makeLayer(width: number, height: number) {
+  const pixels = {
+    width, height, rgba: new Uint8Array(width*height*4), depth: new Float32Array(width*height),
+  };
+  const color = new THREE.DataTexture(pixels.rgba, width, height);
+  color.colorSpace = THREE.SRGBColorSpace;
+  const z = new THREE.DataTexture(pixels.depth, width, height, THREE.RedFormat, THREE.FloatType);
+  const material = new MeshBasicNodeMaterial();
+  material.vertexNode = vec4(positionLocal.xy, 0, 1);
+  material.colorNode = texture(color, uv());
+  material.alphaTest = .5;
+  material.depthNode = texture(z, uv()).r;
+  return {
+    pixels, color, z, material,
+    dispose() { color.dispose(); z.dispose(); material.dispose(); },
+  };
+}
+
+// On a software adapter, submitting millions of instanced quads can block
+// the browser for minutes. Resolve their visibility before the draw. The
+// result remains a depth-tested layer in Lupi's normal camera and canvas.
+export function SoftwareAtoms({
+  frame, scale = 1, hiddenAtomTypes, atomTypeScales, colorMode,
+  uniformColor = '#1edce0', elementColorOverrides, atomColorSource, colormap = 'viridis',
+}: AtomsOptimizedProps) {
+  useLupiCommitFrames();
+  const mesh = useRef<THREE.Mesh>(null);
+  const width = useThree(s => Math.max(1, Math.floor(s.size.width*s.viewport.dpr)));
+  const height = useThree(s => Math.max(1, Math.floor(s.size.height*s.viewport.dpr)));
+  const layer = useMemo(() => makeLayer(width, height), [width,height]);
+  useEffect(() => () => layer.dispose(), [layer]);
+  const { slots, table } = useMemo(() => sphereSources(frame), [frame]);
+  const styles = useMemo(() => sphereStyles(table, {
+    scale, hiddenAtomTypes, atomTypeScales, colorMode, uniformColor, elementColorOverrides, atomColorSource, colormap,
+  }), [table, scale, hiddenAtomTypes, atomTypeScales, colorMode, uniformColor, elementColorOverrides, atomColorSource, colormap]);
+  const cached = useMemo(() => ({
+    view: new THREE.Matrix4(), projection: new THREE.Matrix4(), current: new THREE.Matrix4(),
+    layer, slots, styles, valid: false, report: false, visible: 0,
+  }), [layer, slots, styles]);
+  const job = LUPI_JOB.atomsUniforms + ':' + useId();
+  useFrame(({ camera }) => {
+    if (!mesh.current) return;
+    camera.updateMatrixWorld();
+    mesh.current.updateWorldMatrix(true, false);
+    cached.current.multiplyMatrices(camera.matrixWorldInverse, mesh.current.matrixWorld);
+    if (cached.valid && cached.view.equals(cached.current) && cached.projection.equals(camera.projectionMatrix)) return;
+    cached.view.copy(cached.current);
+    cached.projection.copy(camera.projectionMatrix);
+    cached.visible = rasterSpheres(cached.layer.pixels, frame.positions, cached.slots, cached.styles,
+      cached.view, cached.projection, camera.near, camera.far);
+    layer.color.needsUpdate = true;
+    layer.z.needsUpdate = true;
+    cached.valid = true;
+  }, { phase: LUPI_PHASE.uniforms, id: job });
+  return (
+    <mesh ref={mesh} frustumCulled={false} material={layer.material}
+      userData={{ lupiSoftwareAtoms: frame.natoms }} onAfterRender={() => {
+      if (cached.report || !cached.valid || !cached.visible) return;
+      cached.report = true;
+      window.dispatchEvent(new CustomEvent('lupi:viewer-paint', { detail: {
+        atomCount: frame.natoms, representedCount: slots.length, backend: 'software',
+      } }));
+    }}>
+      <planeGeometry args={[2,2]} />
+    </mesh>
+  );
+}

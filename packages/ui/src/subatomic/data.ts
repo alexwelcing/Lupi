@@ -6,13 +6,15 @@ export interface Site extends Nucleus {
   index: number;
   at: Vec3;
 }
-export type Layer = 'cloud' | 'potential' | 'deformation' | 'nucleus';
+export type Layer = 'cloud' | 'potential' | 'deformation' | 'density' | 'nucleus';
 
 export interface Grid {
   origin: Vec3;
   shape: Vec3;
   step: number;
   potential: Float32Array;
+  density?: Float32Array;
+  atomCount?: number;
   deformation?: Float32Array;
 }
 
@@ -30,6 +32,8 @@ export interface Region {
   center: Vec3;
   radius: number;
   cropped: boolean;
+  /** A whole-frame volume with only the active marker in sites. */
+  volume?: boolean;
   angstrom: boolean;
   periodic: boolean;
   isolationUnknown: boolean;

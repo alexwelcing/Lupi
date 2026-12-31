@@ -20,6 +20,20 @@ function frame(ids: number[], x: number[], identity: Frame['identity']): Frame {
 }
 
 describe('parser worker frame hydration', () => {
+  it('reuses transferred arrays, including properties, without copying all coordinates on the main thread', () => {
+    const input = frame([1, 2], [1, 2], { kind: 'synthetic-row', unique: true });
+    const data = new Float32Array([4, 5]);
+    const received = structuredClone({ ...input, properties: [{ name: 'energy', data }] }, {
+      transfer: [input.ids.buffer, input.types.buffer, input.positions.buffer, input.bonds.buffer, data.buffer],
+    });
+    const hydrated = hydrateWorkerFrame(received);
+    for (const key of ['ids', 'types', 'positions', 'bonds'] as const) {
+      expect(hydrated[key]).toBe(received[key]);
+    }
+    expect(hydrated.properties.get('energy')).toBe(received.properties[0].data);
+    expect(Array.from(hydrated.positions)).toEqual([1, 0, 0, 2, 0, 0]);
+  });
+
   it('preserves a structured-cloned identity descriptor without inferring from IDs', () => {
     const hydrated = hydrateWorkerFrame({
       ...frame([9, 4], [0, 1], { kind: 'synthetic-row', unique: true }),
