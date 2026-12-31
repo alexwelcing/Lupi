@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { BOND_KIND, DEFAULT_BOND_TOLERANCE, DISTANCE_RECIPE_ID, MOLECULAR_RECIPE_MAX_ATOMS } from '../packages/core/src/bonds/index.ts';
-import { ELEMENT_DATA } from '../packages/core/src/elements.ts';
+import { ELEMENT_DATA, hexToRgb } from '../packages/core/src/elements.ts';
 import { hasAngstromDistances, resolveAtomicNumber, resolveTypeColor, resolveTypeDisplayRadius } from '../packages/core/src/frameSemantics.ts';
 import { parseXyzBytes } from '../packages/parsers/src/xyzParser.ts';
 import { getPerceivedBonds, resolveFrameRecipe } from '../packages/ui/src/bonds/perceivedBonds.ts';
@@ -43,18 +43,25 @@ export function directModels(publicDir: string) {
     const graph = getPerceivedBonds(frame, { recipe, tolerance: DEFAULT_BOND_TOLERANCE });
     if (!graph || graph.kinds.some(kind => kind !== BOND_KIND.covalent)) continue;
 
+    // The parser reports bounds over the stored Float32 coordinates.
+    const [x0, x1, y0, y1, z0, z1] = stats[0].bounds;
+    const diagonal = Math.hypot(x1-x0, y1-y0, z1-z0);
+    const styles = stats[0].types.map(z => ({
+      z, symbol: ELEMENT_DATA[z].symbol,
+      color: hexToRgb(resolveTypeColor(frame, z)), radius: resolveTypeDisplayRadius(frame, z),
+    }));
     const model: DirectModel = {
-      id, title, file: '/' + file, source: bytes.toString('utf8'), hasPage: hasMoleculePage(id),
-      styles: stats[0].types.map(z => ({
-        z, symbol: ELEMENT_DATA[z].symbol,
-        color: resolveTypeColor(frame, z), radius: resolveTypeDisplayRadius(frame, z),
-      })),
+      id, title, source: bytes.toString('utf8'), hasPage: hasMoleculePage(id),
+      styles, diagonal, center: [(x0+x1)/2, (y0+y1)/2, (z0+z1)/2],
+      radius: diagonal/2 + Math.max(...styles.map(style => style.radius)),
       bonds: Array.from(graph.pairs),
     };
 
     // Only opt into the compact reader when the same original source bytes
     // produce bit-identical positions, atom identities and fit bounds.
     const decoded = unpack(model);
+    // The raster bounds enclose each stick with the endpoint spheres.
+    if (model.styles.some(style => style.radius < decoded.bondRadius)) continue;
     if (!bytes.equals(Buffer.from(model.source)) || decoded.slots.length !== frame.natoms ||
         decoded.positions.some((value, i) => !Object.is(value, frame.positions[i])) ||
         decoded.slots.some((slot, i) => model.styles[slot].z !== frame.types[i])) {

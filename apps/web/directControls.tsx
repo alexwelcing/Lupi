@@ -15,7 +15,10 @@ function Icon({ path }: { path: string }) {
 
 export function directControls() {
   return renderToStaticMarkup(<>
-    <canvas aria-label="3D molecule" tabIndex={0} />
+    <div className="direct-stage">
+      <div className="direct-shadow" />
+      <canvas aria-label="3D molecule" tabIndex={0} />
+    </div>
     <header className="lupine-status-bar">
       <a className="viewer-action" href="/" aria-label="Return to Lupi home">
         <Icon path="M20 12H4m7-7-7 7 7 7" />

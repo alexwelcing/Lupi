@@ -15,7 +15,6 @@ type Initial = {
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const pole = 89 * Math.PI / 180;
-const noop = () => {};
 
 function allowCoast() {
   try {
@@ -31,12 +30,11 @@ export function createSurface(
   onScale: (pixelsPerAngstrom: number) => void,
   { cameraPosition = [0, 0, 50], cameraTarget = [0, 0, 0], cameraFov = 50 }: Initial = {},
 ) {
+  const stage = canvas.parentElement!;
+  const floor = stage.querySelector<HTMLElement>('.direct-shadow')!;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('A 2D canvas is unavailable.');
-  const { positions, slots, center, radius, diagonal } = model;
-  const styles = model.styles.map(({ radius, color }) => ({
-    radius, color: [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255),
-  }));
+  const { positions, slots, styles, center, radius, diagonal } = model;
   const bonds = { pairs: model.bonds, radius: model.bondRadius };
   const reference = diagonal * 1.4;
   const near = clamp(reference * .002, .01, .1);
@@ -71,13 +69,14 @@ export function createSurface(
   }
 
   // The rasterizer only reads perspective scales and view offsets.
+  const lens = { elements: new Float64Array(16) };
   function projection(w: number, h: number, dx = 0, dy = 0) {
-    const p = new Float64Array(16);
+    const p = lens.elements;
     p[0] = height * inset.scale / (w * tangent);
     p[5] = height * inset.scale / (h * tangent);
     p[8] = 2 * (dx - inset.x) / w;
     p[9] = -2 * (dy - inset.y) / h;
-    return { elements: p };
+    return lens;
   }
 
   // Render the same front surfaces just around the pointer. No full-screen
@@ -104,12 +103,16 @@ export function createSurface(
   // Measure the unframed subject once while projecting the floor shadow.
   // A phone sheet can then move the projection without changing the pose.
   const bounds = { left: 0, top: 0, right: 0, bottom: 0 };
+  let pad = 0;
   function shadow() {
+    pad = 0;
     let min = Infinity, max = -Infinity, upper = Infinity, bottom = -Infinity;
     const f = height / (2 * tangent);
     for (let i = 0, j = 0; i < slots.length; i++, j += 3) {
       const x = positions[j], y = positions[j + 1], z = positions[j + 2];
       const depth = -(x*m[2] + y*m[6] + z*m[10] + m[14]);
+      const radius = styles[slots[i]].radius;
+      if (depth <= radius) pad = Infinity;
       if (depth <= near) {
         if (i === selected) anchor?.(0, 0, 0);
         continue;
@@ -117,7 +120,11 @@ export function createSurface(
       const scale = f / depth;
       const cx = width/2 + scale * (x*m[0] + z*m[8] + m[12]);
       const cy = height/2 - scale * (x*m[1] + y*m[5] + z*m[9] + m[13]);
-      const r = styles[slots[i]].radius * scale;
+      const r = radius * scale;
+      // Account for the front of an off-axis sphere, not just its centre
+      // plane. Each stick lies inside the convex hull of its endpoint balls.
+      const offset = Math.max(Math.abs(cx - width/2), Math.abs(cy - height/2));
+      if (depth > radius) pad = Math.max(pad, radius * (r + offset) / (depth - radius));
       if (i === selected) anchor?.(
         left + width/2 + inset.x + inset.scale * (cx - width/2),
         top + height/2 + inset.y + inset.scale * (cy - height/2), inset.scale * r,
@@ -134,35 +141,71 @@ export function createSurface(
     const span = (max - min) * inset.scale;
     const sx = width/2 + inset.x + inset.scale * (min + max - width)/2;
     const sy = height/2 + inset.y + inset.scale * (bottom - height/2);
-    canvas.style.backgroundImage = span > 0
-      ? `radial-gradient(ellipse ${span*.75}px ${span*.055}px at ${sx}px ${sy}px,#0005,transparent)`
-      : 'none';
+    floor.style.transform = span > 0 ? `translate(${sx}px,${sy}px) scale(${span/200})` : 'scale(0)';
   }
 
-  let image: ImageData | undefined;
-  let draw: ReturnType<typeof moleculeRaster> | undefined;
   let lastScale = 0;
-  function size(budget: number, limit: number) {
-    const scale = Math.min(limit, Math.sqrt(budget / (width * height)));
-    return [Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale))];
+  let motion: { image: ImageData; draw: ReturnType<typeof moleculeRaster>; x: number; y: number } | undefined;
+
+  // Round outwards on the full viewport's pixel grid. A moving patch stays
+  // put while it contains the model and grows geometrically during a pinch.
+  function axis(length: number, pixels: number, shift: number, lo: number, hi: number,
+                previous?: number, start?: number) {
+    if (!Number.isFinite(pad)) return [0, pixels];
+    const scale = pixels * inset.scale / length;
+    const origin = pixels/2 + shift * pixels/length - length/2 * scale;
+    const a = clamp(Math.floor(origin + (lo - pad) * scale), 0, pixels-1);
+    const b = clamp(Math.ceil(origin + (hi + pad) * scale), a+1, pixels);
+    if (previous === undefined) return [a, b-a];
+    const size = b-a <= previous ? previous
+      : Math.min(pixels, 64 * Math.ceil(Math.max(b-a, previous*1.5) / 64));
+    return [clamp(start ?? a, Math.max(0, b-size), Math.min(a, pixels-size)), size];
   }
 
-  // Retain only the motion buffer, and keep its resolution steady within a
-  // zoom band. Dense close-ups cover more pixels with overlapping surfaces.
+  function region(budget: number, limit: number) {
+    const scale = Math.min(limit, Math.sqrt(budget / (width * height)));
+    const w = Math.max(1, Math.floor(width * scale)), h = Math.max(1, Math.floor(height * scale));
+    const moving = limit === 1;
+    const prior = moving && canvas.width === w && canvas.height === h ? motion : undefined;
+    const [x, cols] = axis(width, w, inset.x, bounds.left-left, bounds.right-left,
+      moving ? prior?.image.width ?? 0 : undefined, prior?.x);
+    const [y, rows] = axis(height, h, inset.y, bounds.top-top, bounds.bottom-top,
+      moving ? prior?.image.height ?? 0 : undefined, prior?.y);
+    return { w, h, x, y, cols, rows };
+  }
+
+  type Region = ReturnType<typeof region>;
+  function render(draw: ReturnType<typeof moleculeRaster>, { w, h, x, y, cols, rows }: Region) {
+    const offset = projection(width*cols/w, height*rows/h,
+      width*((x+cols/2)/w - .5), height*((y+rows/2)/h - .5));
+    draw(positions, slots, styles, bonds, view, offset, near, far);
+  }
+
   function paint() {
     updateView();
+    shadow();
     const close = distance < .55 * fit;
     const budget = slots.length >= 300 ? (close ? 72_000 : 220_000) : (close ? 150_000 : 440_000);
-    const [w, h] = size(budget, 1);
-    if (!draw || !image || image.width !== w || image.height !== h) {
+    const box = region(budget, 1);
+    const { w, h, x, y, cols, rows } = box;
+    // A resized viewport can match the previous refined backing dimensions.
+    // Without a motion footprint, reset even when those dimensions coincide.
+    if (!motion || canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
-      image = new ImageData(w, h);
-      draw = moleculeRaster(image, slots.length);
+      motion = undefined;
+    } else if (motion && (motion.x !== x || motion.y !== y)) {
+      // The old footprint can extend beyond the new patch after a pan.
+      context!.clearRect(motion.x, motion.y, motion.image.width, motion.image.height);
     }
-    draw(positions, slots, styles, bonds, view, projection(width, height), near, far);
-    context!.putImageData(image, 0, 0);
-    shadow();
+    if (!motion || motion.image.width !== cols || motion.image.height !== rows) {
+      const image = new ImageData(cols, rows);
+      motion = { image, draw: moleculeRaster(image, slots.length), x, y };
+    }
+    motion.x = x;
+    motion.y = y;
+    render(motion.draw, box);
+    context!.putImageData(motion.image, x, y);
     if (!lastScale) reframe?.();
     const pixels = 1 / units();
     if (lastScale !== pixels) { lastScale = pixels; onScale(pixels); }
@@ -172,30 +215,33 @@ export function createSurface(
   // only the finished image replaces the current frame. The depth buffer
   // covers one strip instead of a second full-size supersampled image.
   function refine() {
-    const [w, h] = size(2_000_000, 2);
-    const result = new ImageData(w, h);
-    const rows = Math.min(h, Math.max(1, Math.floor(96_000 / w)));
-    // putImageData has copied the motion pixels to the canvas. Recycle
-    // their storage for strip depth until this pass completes or is cancelled.
-    const depth = image && image.data.length >= 4*w*rows
-      ? new Float32Array(image.data.buffer, 0, w*rows)
-      : new Float32Array(w*rows);
-    image = undefined;
-    draw = undefined;
-    let y = 0;
+    const box = region(2_000_000, 2);
+    const { w, h, x, y, cols, rows } = box;
+    const result = new ImageData(cols, rows);
+    const stripRows = Math.min(rows, Math.max(1, Math.floor(96_000 / cols)));
+    const count = cols * stripRows;
+    // Recycle the motion pixels as scratch depth after putImageData copied them.
+    const depth = motion && motion.image.data.length >= 4*count
+      ? new Float32Array(motion.image.data.buffer, 0, count)
+      : new Float32Array(count);
+    // Until the final blit, the canvas still contains the motion patch.
+    // Retain its footprint so a gesture interrupting a strip can clear it.
+    let row = 0;
     function strip() {
-      const n = Math.min(rows, h - y);
-      const part = new ImageData(result.data.subarray(4*w*y, 4*w*(y+n)), w, n);
-      const p = projection(width, height*n/h, 0, height*((y+n/2)/h - .5));
-      moleculeRaster(part, slots.length, undefined, depth)(positions, slots, styles, bonds, view, p, near, far);
-      y += n;
-      if (y < h) {
+      box.y = y + row;
+      box.rows = Math.min(stripRows, rows - row);
+      const data = result.data.subarray(4*cols*row, 4*cols*(row + box.rows));
+      const part = new ImageData(data, cols, box.rows);
+      render(moleculeRaster(part, slots.length, undefined, depth), box);
+      row += box.rows;
+      if (row < rows) {
         settle = window.setTimeout(strip, 0);
       } else {
         settle = 0;
+        motion = undefined;
         canvas.width = w;
         canvas.height = h;
-        context!.putImageData(result, 0, 0);
+        context!.putImageData(result, x, y);
       }
     }
     strip();
@@ -203,7 +249,7 @@ export function createSurface(
 
   const coast = createIsotropicCoast();
   const turn: [number, number, number, number] = [0, 0, 0, 1];
-  let spinning = false, lastTime = 0;
+  let spinning = false, held = false, lastTime = 0;
   let raf = 0, settle = 0, disposed = false, paused = false, dirty = false;
   function stop() {
     spinning = false;
@@ -215,8 +261,8 @@ export function createSurface(
   }
   function tick(time: number) {
     raf = 0;
-    if (spinning) {
-      spinning = coast.step(Math.max(0, time - lastTime) / 1000, turn) > 0;
+    if (spinning && time > lastTime) {
+      spinning = coast.step((time - lastTime) / 1000, turn) > 0;
       lastTime = time;
       const s = Math.hypot(turn[0], turn[1]);
       const a = s ? 2 * Math.atan2(s, turn[3]) / s : 0;
@@ -224,7 +270,7 @@ export function createSurface(
     }
     paint();
     if (spinning) schedule();
-    else settle = window.setTimeout(refine, 100);
+    else if (!held && !raf) settle = window.setTimeout(refine, 100);
   }
   function schedule() {
     if (disposed) return;
@@ -253,8 +299,10 @@ export function createSurface(
   }
   function zoom(factor: number, x: number | null, y: number | null) {
     if (paused || !(factor > 0) || !Number.isFinite(factor)) return;
+    const next = clamp(distance * factor, Math.min(minimum, fit), Math.max(reference * 6, fit));
+    if (next === distance) return;
     const old = units();
-    distance = clamp(distance * factor, Math.min(minimum, fit), Math.max(reference * 6, fit));
+    distance = next;
     if (x !== null && y !== null && Number.isFinite(x) && Number.isFinite(y)) {
       pan(x - left - width/2 - inset.x, y - top - height/2 - inset.y, units() - old);
     }
@@ -268,8 +316,14 @@ export function createSurface(
     isMoving: () => spinning,
     isIdle: () => !spinning,
     catchMotion: stop,
-    beginGesture: noop,
-    endGesture: noop,
+    beginGesture() {
+      held = true;
+      clearTimeout(settle);
+    },
+    endGesture() {
+      held = false;
+      if (!raf && !paused && !disposed && (motion || settle)) settle = window.setTimeout(refine, 100);
+    },
     startDrag: () => { canvas.style.cursor = 'grabbing'; },
     orbitBy(dx, dy) {
       rotate(Math.PI * dx / height, Math.PI * dy / height);
@@ -282,7 +336,7 @@ export function createSurface(
       zoom(Math.exp(log), x, y);
     },
     panBy(dx, dy) {
-      pan(dx, dy, pinchUnits || units());
+      if (dx || dy) pan(dx, dy, pinchUnits || units());
       pinchUnits = 0;
     },
     endDrag(velocity) {
@@ -315,7 +369,7 @@ export function createSurface(
   });
 
   canvas.style.cursor = 'grab';
-  const arbiter = attachGestureArbiter({ element: canvas, canvas, machine, onZoom: zoom });
+  const arbiter = attachGestureArbiter({ element: stage, canvas, machine, onZoom: zoom });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   resize();
@@ -337,7 +391,7 @@ export function createSurface(
       paused = value;
       if (paused) {
         stop();
-        dirty ||= !!(raf || settle);
+        dirty ||= !!(raf || settle || motion);
         cancelAnimationFrame(raf);
         clearTimeout(settle);
         raf = settle = 0;
@@ -367,8 +421,7 @@ export function createSurface(
       cancelAnimationFrame(raf);
       clearTimeout(settle);
       stop();
-      image = undefined;
-      draw = undefined;
+      motion = undefined;
     },
   };
 }
