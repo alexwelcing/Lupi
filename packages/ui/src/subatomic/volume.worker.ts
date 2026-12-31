@@ -1,5 +1,5 @@
 import { createNeutralGrid, neutralSection, neutralValuesAt, particleTotals } from '@atlas/core/subatomic';
-import { atomicNumbers, centerOf, nearest, type VolumeReply, type VolumeRequest } from './volume';
+import { centerOf, nearest, type VolumeReply, type VolumeRequest } from './volume';
 
 let sources: { positions: Float32Array; numbers: Uint8Array } | undefined;
 
@@ -16,22 +16,22 @@ self.onmessage = ({ data }: MessageEvent<VolumeRequest>) => {
     return;
   }
   if (data.kind === 'probe') {
-    if (!sources || !data.at.every(Number.isFinite)) return;
+    if (!sources) return;
     const { positions, numbers } = sources;
     const values = neutralValuesAt(positions, numbers, ...data.at);
-    if (values) reply({ kind: 'reading', id: data.id, reading: {
+    reply({ kind: 'reading', id: data.id, reading: values ? {
       ...values, at: data.at, nearest: nearest(positions, data.at),
-    } });
+    } : null });
     return;
   }
   sources = undefined;
   const { types, positions, chemistry, typeSemantics, isotope } = data.frame;
-  const numbers = atomicNumbers(data.frame);
-  const totals = numbers && particleTotals({
+  const numbers = new Uint8Array(types.length);
+  const totals = particleTotals({
     natoms: types.length, types, chemistry, typeSemantics,
     properties: isotope ? new Map([['isotope', isotope]]) : new Map(),
-  });
-  if (!numbers || !totals) return reply({ kind: 'error', message: 'Check element identities, isotope labels and total charge.' });
+  }, numbers);
+  if (!totals) return reply({ kind: 'error', message: 'Check element identities, isotope labels and total charge.' });
   const grid = createNeutralGrid(positions, numbers);
   if (!grid || grid.atomCount !== types.length || grid.electronCount !== totals.protons) {
     return reply({ kind: 'error', message: 'Unable to resolve a finite grid for the whole frame. Check coordinates and elements.' });

@@ -675,16 +675,6 @@ button:focus:not(:focus-visible) {
 /* ─── App root layout variables ─── */
 /* Molecular viewer command HUD. One stable status bar, one command deck and
    one edge-docked panel; none sample the live WebGL canvas with backdrop blur. */
-.lupine-status-bar {
-  background: linear-gradient(90deg, rgba(11, 18, 26, 0.985), rgba(6, 10, 16, 0.96)), #070b10;
-  border: 1px solid #22303d;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34), inset 3px 0 0 rgba(34, 211, 215, 0.76), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  /* No `paint` containment here: the Save view and account menus are
-     absolutely-positioned descendants of this bar and must render below the
-     48px capsule. Paint containment clips them invisible (and un-clickable). */
-  contain: layout;
-}
-
 /* Viewer chrome lives over the scene instead of reserving a header row. The
    compact capsule keeps identity and session actions legible without stealing
    vertical space from the molecule. */
@@ -698,16 +688,6 @@ button:focus:not(:focus-visible) {
   transition: opacity 220ms ease, transform 420ms cubic-bezier(.2,.85,.2,1);
 }
 .lupine-app-root[data-file='true'] .lupine-viewer-chrome--header > * { pointer-events: auto; }
-.lupine-app-root[data-file='true'] .lupine-status-bar {
-  width: fit-content;
-  max-width: calc(100% - 32px);
-  height: 48px !important;
-  min-height: 48px !important;
-  padding: 0 8px !important;
-  margin: 12px 16px 0 !important;
-  border-radius: 14px;
-}
-
 
 /* Everything returns to its exact previous state: stowing only transforms the
    chrome, it never unmounts panels or mutates the viewer store. */
@@ -718,18 +698,6 @@ button:focus:not(:focus-visible) {
 .lupine-app-root[data-ui-stowed='true'] .lupine-viewer-chrome--timeline { opacity: 0; transform: translateY(110%); pointer-events: none; }
 .lupine-command-deck, .lupine-command-panel, .lupine-viewer-chrome--timeline, #viewer-study-panel { transition: opacity 220ms ease, transform 420ms cubic-bezier(.2,.85,.2,1); }
 
-
-.lupine-status-bar__readout {
-  color: #6f8397;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: 0.035em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
 
 .lupine-command-deck {
   position: absolute;
@@ -823,9 +791,18 @@ button:focus:not(:focus-visible) {
   line-height: 1;
 }
 
+/* When the 780px header and the open panel cannot sit side by side,
+   keep the panel title and close button below the header. */
+@media (max-width: 1280px) {
+  .lupine-command-panel { --panel-top: 72px; }
+}
+@media (max-width: 1452px) {
+  .lupine-command-panel[data-panel='elements'] { --panel-top: 72px; }
+}
+
 .lupine-command-panel {
   position: absolute;
-  top: 12px;
+  top: var(--panel-top, 12px);
   right: 84px;
   bottom: 12px;
   z-index: 210;
@@ -850,7 +827,7 @@ button:focus:not(:focus-visible) {
 
 .lupine-command-panel[data-auto-height='true'] {
   bottom: auto;
-  max-height: calc(100% - 24px);
+  max-height: calc(100% - var(--panel-top, 12px) - 12px);
 }
 
 @keyframes lupi-command-panel-in {
@@ -943,7 +920,7 @@ button:focus:not(:focus-visible) {
   --scene-accent: var(--lupi-accent, #d5ef9c);
   --scene-border: #40564a;
   bottom: auto;
-  max-height: calc(100% - 24px);
+  max-height: calc(100% - var(--panel-top, 12px) - 12px);
   color: var(--scene-ink);
   background: #14241e;
   border-color: var(--scene-border);
@@ -1280,10 +1257,6 @@ button:focus:not(:focus-visible) {
 }
 
 @media (max-width: 640px), (max-height: 500px) and (max-width: 900px) {
-  .lupine-app-root[data-file='true'] .lupine-status-bar {
-    max-width: calc(100% - 24px);
-    margin: calc(env(safe-area-inset-top) + 8px) 12px 0 !important;
-  }
   .lupine-app-root[data-ui-stowed='true'] .lupine-command-deck {
     opacity: 0;
     transform: translate(50%, 140%) scale(.82);
@@ -1328,10 +1301,4 @@ button:focus:not(:focus-visible) {
 .lupine-main-viewport canvas {
   width: 100% !important;
   height: 100% !important;
-}
-
-/* 320px-class phones: the header capsule must still hold wordmark, name, Save,
-   GPU and Account without pushing Account off the right edge. */
-@media (max-width: 360px) {
-  .lupine-app-root[data-file='true'] .lupine-status-bar { gap: 4px !important; padding: 0 6px !important; }
 }

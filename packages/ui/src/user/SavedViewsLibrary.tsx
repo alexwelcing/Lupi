@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { withQueryClient } from '../app/withQueryClient';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFirebaseAuth } from '../auth/useFirebaseAuth';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
@@ -369,3 +370,5 @@ const inlineLink = {
   cursor: 'pointer',
   font: 'inherit',
 } as const;
+
+export default withQueryClient(SavedViewsLibrary);

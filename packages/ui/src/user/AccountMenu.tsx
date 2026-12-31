@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { withQueryClient } from '../app/withQueryClient';
 import { useQuery } from '@tanstack/react-query';
 import { firebaseConfigured } from '../auth/firebase';
 import { useFirebaseAuth } from '../auth/useFirebaseAuth';
@@ -262,3 +263,5 @@ const inlineLink = {
   cursor: 'pointer',
   font: 'inherit',
 } as const;
+
+export default withQueryClient(AccountMenu);

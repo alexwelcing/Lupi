@@ -34,9 +34,12 @@ describe('nuclear composition', () => {
       symbol: 'H', protons: 1, neutrons: 1, massNumber: 2, isotopeSource: 'explicit',
     });
     expect(nucleusForAtom(water, 2)?.isotopeSource).toBe('explicit');
-    expect(particleTotals(water)).toEqual({
+    const numbers = new Uint8Array(water.natoms);
+    expect(particleTotals(water, numbers)).toEqual({
       protons: 10, neutrons: 9, electrons: 10, charge: 0, assumedNeutral: true, assumedIsotopes: true,
     });
+    expect([...numbers]).toEqual([8, 1, 1]);
+    expect(particleTotals(water, numbers.subarray(1))).toBeNull();
   });
 
   it('does not invent elements or silently replace unsupported isotopes', () => {

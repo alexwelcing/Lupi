@@ -367,9 +367,9 @@
 .lupine-app-root:has(.lupine-axes-gizmo) .lupi-play-pill { max-width: calc(100vw - 150px); }
 
 @media (max-width: 640px), (max-height: 500px) and (max-width: 900px) {
-  /* The deck covers the scale bar's corner; stowed, the bar clears the pill. */
-  .lupine-app-root { --lupi-scalebar-lift: 0px; }
-  .lupine-app-root[data-ui-stowed='true'] { --lupi-scalebar-lift: 56px; }
+  /* Keep the scale above the Play row and its 76px deck clearance. */
+  .lupine-app-root { --lupi-scalebar-lift: calc(104px + env(safe-area-inset-bottom)); }
+  .lupine-app-root[data-ui-stowed='true'] { --lupi-scalebar-lift: calc(56px + env(safe-area-inset-bottom)); }
   .lupi-play-pill {
     bottom: calc(76px + env(safe-area-inset-bottom));
     left: 10px;

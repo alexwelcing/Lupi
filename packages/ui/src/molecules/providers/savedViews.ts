@@ -1,5 +1,4 @@
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { firebaseAuth, firebaseDb } from '../../auth/firebase';
+import { firebaseAuth, firebaseConfigured } from '../../auth/firebase';
 import type { MoleculeHit, MoleculeProvider, MoleculeQuery } from '../types';
 
 const COLLECTION = 'lupiViews';
@@ -8,15 +7,16 @@ function currentUid(): string | null {
   return firebaseAuth?.currentUser?.uid ?? null;
 }
 
-/** The signed-in user's own saved molecular views (Firestore) — request #1. */
+/** The signed-in user's own saved molecular views (Firestore). */
 export const savedViewsProvider: MoleculeProvider = {
   id: 'saved',
   label: 'Saved views',
   // Only available to a signed-in user (the rules allow owner reads).
-  isAvailable: () => Boolean(firebaseDb && currentUid()),
+  isAvailable: () => Boolean(firebaseConfigured && currentUid()),
   async search(q: MoleculeQuery): Promise<MoleculeHit[]> {
     const uid = currentUid();
-    if (!firebaseDb || !uid) return [];
+    if (!firebaseConfigured || !uid) return [];
+    const { firebaseDb, collection, getDocs, limit, query, where } = await import('../../auth/firestore');
 
     const text = q.text.toLowerCase().trim();
     const resultLimit = q.limit ?? 25;

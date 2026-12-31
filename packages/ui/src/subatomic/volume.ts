@@ -1,4 +1,4 @@
-import { hasAngstromDistances, resolveAtomicNumber, type Frame } from '@atlas/core';
+import { hasAngstromDistances, type Frame } from '@atlas/core';
 import { nucleusForAtom, type NeutralGrid, type ParticleTotals } from '@atlas/core/subatomic';
 import type { Region, Site, Vec3 } from './data';
 
@@ -39,7 +39,7 @@ export type VolumeRequest =
 export type VolumeReply =
   | { kind: 'volume'; info: VolumeInfo }
   | { kind: 'section'; section: Section | null; id: number }
-  | { kind: 'reading'; reading: Reading; id: number }
+  | { kind: 'reading'; reading: Reading | null; id: number }
   | { kind: 'error'; message: string };
 
 // Transfer only the arrays needed for this frame. The trajectory stays live
@@ -52,23 +52,6 @@ export function snapshot(frame: Frame): VolumeInput | null {
       !typeSemantics || typeSemantics.kind === 'opaque') return null;
   return { positions: positions.slice(0, 3*natoms), types: types.slice(0, natoms),
     typeSemantics, chemistry, isotope: isotope?.slice(0, natoms) };
-}
-
-export function atomicNumbers(source: VolumeInput) {
-  const { types } = source;
-  const numbers = new Uint8Array(types.length);
-  const cache = new Map<number, number>();
-  for (let i = 0; i < types.length; ++i) {
-    const type = types[i];
-    let z = cache.get(type);
-    if (z === undefined) {
-      z = resolveAtomicNumber(source, type);
-      if (!z) return null;
-      cache.set(type, z);
-    }
-    numbers[i] = z;
-  }
-  return numbers;
 }
 
 export function nearest(xyz: Float32Array, [x,y,z]: Vec3) {

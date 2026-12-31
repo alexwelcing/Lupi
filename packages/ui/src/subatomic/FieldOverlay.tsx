@@ -6,7 +6,8 @@ import { nucleusForAtom } from '@atlas/core/subatomic';
 import { LUPI_JOB, LUPI_PHASE, registerCaptureGuard, requestLupiFrames } from '@atlas/scene';
 import { detailQueue, fieldSlice, OVERLAY_STYLES, RAMPS, RAMP_SIZE, type FieldLayer, type Slice } from './fieldSlice';
 import { createFieldSurface } from './fieldSurface';
-import { snapshot, type VolumeInfo, type VolumeReply, type VolumeRequest } from './volume';
+import { subscribeVolume, type VolumeSession } from './volumeSession';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import './fieldOverlay.css';
 
 export type { FieldLayer };
@@ -24,9 +25,12 @@ interface OverlayProps {
   suspended?: () => boolean;
 }
 
-function presenter(frame: Frame, { grid, middle, totals }: VolumeInfo, job: Worker, onStatus: OverlayProps['onStatus']) {
+function presenter(frame: Frame, job: VolumeSession, onStatus: OverlayProps['onStatus']) {
+  const { grid, middle, totals } = job.info;
   const surface = createFieldSurface(grid);
-  const queue = detailQueue((plane, id) => job.postMessage({ kind: 'section', plane, id } satisfies VolumeRequest),
+  const queue = detailQueue((plane, id) => {
+    void job.section(plane).then(section => queue.receive(id, section));
+  },
     section => {
       surface.setDetail(section);
       requestLupiFrames();
@@ -41,7 +45,7 @@ function presenter(frame: Frame, { grid, middle, totals }: VolumeInfo, job: Work
     onStatus(next);
   }
   return {
-    frame, mesh: surface.mesh, receive: queue.receive,
+    frame, mesh: surface.mesh,
     dispose() {
       queue.move();
       surface.dispose();
@@ -101,50 +105,35 @@ export function FieldOverlay(props: OverlayProps) {
   const canvas = useThree(s => s.renderer.domElement);
   const [ready, setReady] = useState<ReturnType<typeof presenter>>();
   useEffect(() => {
-    let job: Worker | undefined;
     let view: ReturnType<typeof presenter> | undefined;
     function dispose() {
-      if (view) {
-        canvas.removeEventListener('lupi:motion-overlay', view.drawMotion);
-        view.dispose();
-        view = undefined;
-      }
-      job?.terminate();
-      job = undefined;
-    }
-    function fail(message = 'The field could not be built on this device.') {
-      dispose();
-      setReady(undefined);
-      onStatus({ kind: 'error', message });
+      if (!view) return;
+      canvas.removeEventListener('lupi:motion-overlay', view.drawMotion);
+      view.dispose();
+      view = undefined;
     }
     onStatus(null);
     setReady(undefined);
-    try {
-      const source = snapshot(frame);
-      if (!source) {
-        fail('This field requires known elements, valid isotope labels and coordinates in Å.');
+    const unsubscribe = subscribeVolume(frame, result => {
+      if (typeof result === 'string') {
+        dispose();
+        setReady(undefined);
+        onStatus({ kind: 'error', message: result });
         return;
       }
-      job = new Worker(new URL('./volume.worker.ts', import.meta.url), { type: 'module' });
-      job.onerror = () => { if (job) fail(); };
-      job.onmessage = ({ data }: MessageEvent<VolumeReply>) => {
-        if (!job) return;
-        if (data.kind === 'error') return fail(data.message);
-        if (data.kind === 'section') view?.receive(data.id, data.section);
-        if (data.kind === 'volume') {
-          try {
-            view = presenter(frame, data.info, job, onStatus);
-            canvas.addEventListener('lupi:motion-overlay', view.drawMotion);
-            setReady(view);
-            requestLupiFrames();
-          } catch { fail(); }
-        }
-      };
-      const transfer = [source.positions.buffer, source.types.buffer];
-      if (source.isotope) transfer.push(source.isotope.buffer);
-      job.postMessage({ kind: 'build', frame: source } satisfies VolumeRequest, transfer);
-    } catch { fail(); }
-    return dispose;
+      try {
+        view = presenter(frame, result, onStatus);
+        canvas.addEventListener('lupi:motion-overlay', view.drawMotion);
+        setReady(view);
+        requestLupiFrames();
+      } catch {
+        dispose();
+        // A cached grid can notify synchronously, before subscribeVolume returns.
+        queueMicrotask(() => unsubscribe());
+        onStatus({ kind: 'error', message: 'The field could not be displayed on this device.' });
+      }
+    });
+    return () => { unsubscribe(); dispose(); };
   }, [frame, canvas, onStatus]);
 
   useEffect(() => { requestLupiFrames(); }, [props.layer, props.selected]);
@@ -178,6 +167,7 @@ function gradient(layer: FieldLayer) {
 const gradients = { density: gradient('density'), potential: gradient('potential') };
 
 export function FieldLegend({ layer, status }: { layer: FieldLayer; status: FieldOverlayStatus | null }) {
+  const shortScreen = useMediaQuery('(max-height: 500px) and (max-width: 900px)');
   if (!status) return <div role="status">Building the whole-frame field…</div>;
   if (status.kind === 'error') return <div role="alert">{status.message}</div>;
   if (status.kind === 'paused') return <div role="status">Field paused while atoms move.</div>;
@@ -185,24 +175,30 @@ export function FieldLegend({ layer, status }: { layer: FieldLayer; status: Fiel
   const style = OVERLAY_STYLES[layer];
   const { symbol, massNumber, protons, neutrons, isotopeSource } = status.nucleus;
   return (
-    <div className="sub-live-key">
-      <div className="sub-live-title">
-        <strong>{layer === 'density' ? 'Electron density' : 'Electrostatic potential'}</strong>
-        <span>log · {style.units}</span>
-      </div>
-      <div className="sub-live-ramp" style={{ background: gradients[layer] }} />
-      <div className="sub-live-ticks">
-        <span>0</span>
-        {style.contours.map(tick => <span key={tick} style={{ left: style.fraction(tick)*100 + '%' }}>{tick}</span>)}
-        <span>{style.limit}+</span>
-      </div>
+    <details className="sub-live-key" open={!shortScreen} onToggle={event => {
+      // A short landscape panel has room for the key or the model notes.
+      const panel = event.currentTarget.parentElement;
+      if (shortScreen && panel) panel.scrollTop = event.currentTarget.open ? panel.scrollHeight : 0;
+    }}>
+      <summary>
+        <span className="sub-live-title">
+          <strong>{layer === 'density' ? 'Electron density' : 'Electrostatic potential'}</strong>
+          <span>log · {style.units}</span>
+        </span>
+        <span className="sub-live-ramp" style={{ background: gradients[layer] }} />
+        <span className="sub-live-ticks">
+          <span>0</span>
+          {style.contours.map(tick => <span key={tick} style={{ left: style.fraction(tick)*100 + '%' }}>{tick}</span>)}
+          <span>{style.limit}+</span>
+        </span>
+        <span className="sub-live-model">Neutral free atoms · {status.count.toLocaleString()} total</span>
+      </summary>
       <div>Slice at <strong>{status.site}</strong> · Select an atom to move it.</div>
       <div>{symbol}-{massNumber}{isotopeSource !== 'explicit' && ' example'}
         {' · '}{protons} {protons === 1 ? 'proton' : 'protons'} · {neutrons} {neutrons === 1 ? 'neutron' : 'neutrons'}</div>
       <div>{status.kind === 'direct' ? 'Direct samples' : 'Smoothed grid'} · {fmt(status.step)} Å spacing
         {status.kind === 'grid' && ' · σ ' + fmt(status.sigma) + ' Å'}</div>
-      <div>Neutral free atoms · {status.count.toLocaleString()} total</div>
       <div>No charge transfer{status.charged && ' or net charge'}.{status.periodic && ' No periodic copies.'}</div>
-    </div>
+    </details>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inkPhase, resolveActivePostprocess, resolveEffects, sanitizeEffectOverrides } from './controls';
+import { inkPhase, isReducedPostTier, resolveActivePostprocess, resolveEffects, sanitizeEffectOverrides } from './controls';
 import {
   POSTPROCESS_PRESETS,
   postStructure,
@@ -11,6 +11,19 @@ import {
 import { inkContourEnabled } from './inkContour';
 
 describe('live effect controls', () => {
+  it('uses the reduced live budget on software without changing the full recipe', () => {
+    const input = { presetId: 'editorial' as const, intensity: 1, overrides: null, playing: false };
+    const software = isReducedPostTier('desktop', true);
+    expect(software).toBe(true);
+    expect(isReducedPostTier('desktop', false)).toBe(false);
+    expect(isReducedPostTier('mobile', false)).toBe(true);
+    const live = resolveActivePostprocess({ ...input, reduced: software });
+    const full = resolveActivePostprocess({ ...input, reduced: false });
+    expect(live.ssao.enabled || live.bloom.enabled).toBe(false);
+    expect(full.ssao.enabled && full.bloom.enabled).toBe(true);
+    expect(live.toneMapping).toBe(full.toneMapping);
+  });
+
   it('drives the actual compositor config, not legacy flags', () => {
     const config = resolveEffects('paper', { preset: 'paper', shadows: false, glow: true, glowStrength: .8, focus: true, autofocus: false, focusDistance: 42, vignette: true, toneMapping: 'reinhard' });
     expect(config.ssao.enabled).toBe(false);

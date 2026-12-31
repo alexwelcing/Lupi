@@ -1,15 +1,20 @@
 .sub-live-key {
-  pointer-events: none;
   font-variant-numeric: tabular-nums;
   color: #c2d5cb;
 }
 .sub-live-key strong { color: #f1f8ef; }
-.sub-live-title {
+.sub-live-key summary { list-style: none; cursor: pointer; }
+.sub-live-key summary::-webkit-details-marker { display: none; }
+.sub-live-model, .sub-live-title {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
 }
+.sub-live-model { color: var(--lupi-accent); }
+.sub-live-model::after { content: '▾'; }
+.sub-live-key[open] .sub-live-model::after { content: '▴'; }
 .sub-live-ramp {
+  display: block;
   height: 9px;
   margin-top: 5px;
   border-radius: 3px;

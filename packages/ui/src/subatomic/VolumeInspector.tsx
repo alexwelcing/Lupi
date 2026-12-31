@@ -5,7 +5,8 @@ import { AtomSummary } from './AtomSummary';
 import { EnvironmentControls } from './EnvironmentControls';
 import { FieldStage, Legend } from './FieldStage';
 import type { Fields, Vec3 } from './data';
-import { snapshot, volumeRegion, type Reading, type Section, type SectionPlane, type VolumeInfo, type VolumeReply, type VolumeRequest } from './volume';
+import { volumeRegion, type Reading, type Section, type SectionPlane } from './volume';
+import { subscribeVolume, type VolumeSession } from './volumeSession';
 
 const layers = [
   ['cloud', 'Electrons'], ['potential', 'Potential'], ['density', 'Density'], ['nucleus', 'Nucleus'],
@@ -14,31 +15,21 @@ const empty = new Float32Array();
 const fmt = (value: number) => Number(value.toPrecision(5)).toString();
 
 export function VolumeInspector({ frame }: { frame: Frame }) {
-  const worker = useRef<Worker | null>(null);
+  const [result, setResult] = useState<{ frame: Frame; value: VolumeSession | string }>();
+  const value = result?.frame === frame ? result.value : undefined;
+  const job = typeof value === 'object' ? value : undefined;
+  const error = typeof value === 'string' ? value : '';
   const sequence = useRef(0);
-  const sectionId = useRef(0);
-  const lastPlane = useRef<{ key: string; promise: Promise<Section | null> } | null>(null);
   const [detail, setDetail] = useState(false);
-  const refine = useCallback((plane: SectionPlane) => {
-    const job = worker.current;
-    if (!job) return Promise.resolve(null);
-    const key = JSON.stringify(plane);
-    if (lastPlane.current?.key === key) return lastPlane.current.promise;
-    const promise = new Promise<Section | null>(resolve => {
-      const id = ++sectionId.current;
-      const receive = ({ data }: MessageEvent<VolumeReply>) => {
-        if (data.kind !== 'section' || data.id !== id) return;
-        job.removeEventListener('message', receive);
-        resolve(data.section);
-      };
-      job.addEventListener('message', receive);
-      job.postMessage({ kind: 'section', plane, id } satisfies VolumeRequest);
-    });
-    lastPlane.current = { key, promise };
-    return promise;
-  }, []);
-  const [result, setResult] = useState<{ frame: Frame; info: VolumeInfo }>();
-  const [error, setError] = useState('');
+  const refine = useMemo(() => {
+    if (!job) return;
+    let last: { key: string; promise: Promise<Section | null> } | undefined;
+    return (plane: SectionPlane) => {
+      const key = JSON.stringify(plane);
+      if (last?.key !== key) last = { key, promise: job.section(plane) };
+      return last.promise;
+    };
+  }, [job]);
   const [reading, setReading] = useState<Reading>();
   const [layer, setLayer] = useState<typeof layers[number][0]>('cloud');
   const [focus, setFocus] = useState(() => useStore.getState().selectedAtoms[0]);
@@ -49,44 +40,18 @@ export function VolumeInspector({ frame }: { frame: Frame }) {
   }, []);
   const inspect = useCallback((at: Vec3) => {
     setReading(undefined);
-    const message: VolumeRequest = { kind: 'probe', at, id: ++sequence.current };
-    worker.current?.postMessage(message);
-  }, []);
+    const id = ++sequence.current;
+    void job?.probe(at).then(reading => {
+      if (reading && id === sequence.current) setReading(reading);
+    });
+  }, [job]);
   useEffect(() => {
-    lastPlane.current = null;
-    setError('');
+    sequence.current++;
     setReading(undefined);
-    const fail = () => setError('The full field could not be built on this device.');
-    let job: Worker;
-    try {
-      const source = snapshot(frame);
-      if (!source) {
-        setError('This frame needs known element identities, coordinates in Å and valid isotope columns.');
-        return;
-      }
-      job = new Worker(new URL('./volume.worker.ts', import.meta.url), { type: 'module' });
-      worker.current = job;
-      job.onerror = fail;
-      job.onmessage = ({ data }: MessageEvent<VolumeReply>) => {
-        if (worker.current !== job) return;
-        if (data.kind === 'error') setError(data.message);
-        if (data.kind === 'volume') setResult({ frame, info: data.info });
-        if (data.kind === 'reading' && data.id === sequence.current) setReading(data.reading);
-      };
-      const message: VolumeRequest = { kind: 'build', frame: source };
-      const transfer = [source.positions.buffer, source.types.buffer];
-      if (source.isotope) transfer.push(source.isotope.buffer);
-      job.postMessage(message, transfer);
-    } catch {
-      worker.current?.terminate();
-      worker.current = null;
-      fail();
-      return;
-    }
-    return () => { worker.current = null; job.terminate(); };
+    return subscribeVolume(frame, value => setResult({ frame, value }));
   }, [frame]);
 
-  const info = result?.frame === frame ? result.info : undefined;
+  const info = job?.info;
   const index = focus >= 0 && focus < frame.natoms ? focus : info?.middle ?? 0;
   const region = useMemo(() => info && volumeRegion(frame, info.grid, index), [frame, info, index]);
   const fields = useMemo<Fields | null>(() => info ? {

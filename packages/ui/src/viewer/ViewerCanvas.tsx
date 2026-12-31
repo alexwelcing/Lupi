@@ -78,7 +78,10 @@ export function viewerDprRange(
   tier: DeviceTier = getDeviceTier(),
   atomCount = 0,
   backend: LupiBackend | null = null,
+  software = false,
 ): [number, number] {
+  // Software rasterizers pay the CPU for every sample, even on a high-DPI panel.
+  if (software) return [1, 1.25];
   const [small, large, huge] = MAX_DPR_BY_DEVICE_TIER[tier];
   const count = Number.isFinite(atomCount) ? atomCount : 0;
   const max = count < DPR_SMALL_STRUCTURE_ATOMS ? small : count <= DPR_LARGE_STRUCTURE_ATOMS ? large : huge;
@@ -109,16 +112,19 @@ export function ViewerCanvas({
   const tier = useMemo(getDeviceTier, []);
   const frameloop = useMemo(() => viewerFrameloop(), []);
   const showFrameMeter = useMemo(() => frameMeterRequested(), []);
-  const [backend, setBackend] = useState<LupiBackend | null>(null);
-  const dpr = useMemo(() => viewerDprRange(tier, atomCount, backend), [tier, atomCount, backend]);
+  const [runtime, setRuntime] = useState<LupiRendererRuntime | null>(null);
+  const dpr = useMemo(
+    () => viewerDprRange(tier, atomCount, runtime?.backend, runtime?.software),
+    [tier, atomCount, runtime],
+  );
   const atomCountRef = useRef(atomCount);
   atomCountRef.current = atomCount;
   // The backend is known once the renderer has started, before the first
   // frame: apply its cap to the canvas at once, then keep the prop in step.
   const onRuntime = useCallback(
     (runtime: LupiRendererRuntime, root: { setDpr(dpr: [number, number] | number): void }) => {
-      root.setDpr(viewerDprRange(tier, atomCountRef.current, runtime.backend));
-      setBackend(runtime.backend);
+      root.setDpr(viewerDprRange(tier, atomCountRef.current, runtime.backend, runtime.software));
+      setRuntime(runtime);
     },
     [tier],
   );

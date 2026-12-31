@@ -21,6 +21,7 @@
  * R3F v10 sets ACES tone mapping after the factory returns, so the look is
  * configured in `onCreated` (configureViewerRenderer; spike G8).
  */
+import { isSoftwareRenderer } from '@atlas/scene/SoftwareAtoms';
 import * as THREE from 'three/webgpu';
 import type { DefaultRendererProps } from '@react-three/fiber/webgpu';
 import { installWebGPUCompat, webgpuCompatState } from './webgpuCompat';
@@ -30,6 +31,7 @@ export type LupiBackend = 'webgpu' | 'webgl2';
 export interface LupiRendererRuntime {
   /** `renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2'`, recorded in onCreated. */
   backend: LupiBackend;
+  software?: boolean;
   /** True when `?renderer=webgl2` forced the WebGL2 backend. */
   forced: boolean;
   adapterInfo: { vendor: string; architecture: string; device: string; description: string } | null;
@@ -179,6 +181,7 @@ export function recordLupiRendererRuntime(renderer: THREE.WebGPURenderer): LupiR
   const probe = isWebGPU ? setup?.probe ?? null : null;
   const record: LupiRendererRuntime = {
     backend: isWebGPU ? 'webgpu' : 'webgl2',
+    software: isSoftwareRenderer(renderer),
     forced: setup?.forced ?? isWebGL2Forced(),
     adapterInfo: probe?.adapterInfo ?? null,
     preferredCanvasFormat: probe?.preferredCanvasFormat ?? null,

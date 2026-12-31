@@ -10,7 +10,6 @@ import {
   initializeAuth,
   type Auth,
 } from 'firebase/auth';
-import { getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
 
 const env = import.meta.env;
 
@@ -51,16 +50,7 @@ function createFirebaseAuth(app: FirebaseApp): Auth {
   }
 }
 
-function createFirestore(app: FirebaseApp): Firestore {
-  try {
-    return initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
-  } catch {
-    return getFirestore(app);
-  }
-}
-
 export const firebaseAuth: Auth | null = firebaseApp ? createFirebaseAuth(firebaseApp) : null;
-export const firebaseDb: Firestore | null = firebaseApp ? createFirestore(firebaseApp) : null;
 export const googleAuthProvider = firebaseAuth ? new GoogleAuthProvider() : null;
 export const githubAuthProvider = firebaseAuth ? new GithubAuthProvider() : null;
 

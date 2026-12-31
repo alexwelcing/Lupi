@@ -15,7 +15,11 @@ export function useLiveFields(file: LoadedFile | null | undefined, playing: bool
   const change = useCallback((layer: FieldLayer | null) => {
     const source = useStore.getState();
     if (layer && source.playing) source.togglePlay();
-    setActive(layer && source.file ? { file: source.file, layer } : null);
+    const file = source.file;
+    setActive(current => {
+      if (!layer || !file) return null;
+      return current?.file === file && current.layer === layer ? current : { file, layer };
+    });
     if (!layer) setStatus(null);
   }, []);
   const toggle = useCallback(() => change(active ? null : 'density'), [change, active]);
@@ -24,7 +28,7 @@ export function useLiveFields(file: LoadedFile | null | undefined, playing: bool
     setActive(null);
     setStatus(null);
   }
-  return { layer: active?.file === file && active ? active.layer : null, change, toggle, status, setStatus };
+  return { layer: active?.layer ?? null, change, toggle, status, setStatus };
 }
 
 const displaced = () => playStore.getState().displaced;
@@ -49,7 +53,7 @@ export function FieldControls({ layer, change, close, status }: {
   status: FieldOverlayStatus | null;
 }) {
   return (
-    <section className="viewer-fields" aria-label="Field slice">
+    <section id="viewer-fields" className="viewer-fields" aria-label="Field slice">
       <div className="viewer-fields-actions">
         <button type="button" aria-pressed={layer === 'density'} onClick={() => change('density')}>Density</button>
         <button type="button" aria-pressed={layer === 'potential'} onClick={() => change('potential')}>Potential</button>

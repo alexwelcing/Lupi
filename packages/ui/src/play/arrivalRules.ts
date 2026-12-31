@@ -6,10 +6,11 @@
  * it never plays for machine or share traffic (MCP, embeds, batch exports,
  * shared state, saved views), for large or animated files, while the
  * transmission renderer (no impostor graph) or playback is on, under the
- * Still comfort, or for a molecule already seen this session.
+ * Still comfort, on software renderers, or for a molecule already seen
+ * this session.
  *
- * `?arrival=0` disables it; `?arrival=1` forces it past the session and
- * comfort rules (smoke checks and demos). The mode is `flat` (the drawing
+ * `?arrival=0` disables it; `?arrival=1` forces it past the session,
+ * comfort and software-renderer rules. The mode is `flat` (the drawing
  * inflating into depth) when the home hero handed this very molecule over,
  * otherwise `condense`. A molecule page's drawing (/m/<id>) and an ink tile
  * count as the hero's.
@@ -30,6 +31,8 @@ export interface ArrivalRuleInput {
   transmissionActive: boolean;
   playing: boolean;
   comfort: Comfort;
+  /** A slow software frame can stretch the automatic opening over many seconds. */
+  software?: boolean;
   /** window.location.hash */
   hash: string;
   /** window.location.search */
@@ -87,7 +90,7 @@ export function shouldPlayArrival(input: ArrivalRuleInput): ArrivalMode | null {
   if (params.has('mcpCommand') || params.has('command') || params.get('batchExport') === 'true' || params.has('s')) return null;
   if (isSavedViewPath(hashRoute(input.hash)) || isSavedViewPath((input.pathname ?? '/').toLowerCase())) return null;
   if (!forced) {
-    if (input.comfort === 'still') return null;
+    if (input.software || input.comfort === 'still') return null;
     if (input.galleryId && has(input.seenIds, input.galleryId)) return null;
   }
 

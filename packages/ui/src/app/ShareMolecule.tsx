@@ -57,7 +57,7 @@ export function ShareMolecule({ pageId, title, compact }: { pageId: string; titl
     <>
       <button
         ref={trigger}
-        className="viewer-share"
+        className="viewer-action"
         type="button"
         title="Share molecule"
         aria-label="Share molecule"
@@ -69,7 +69,7 @@ export function ShareMolecule({ pageId, title, compact }: { pageId: string; titl
           strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 15V3m-4 4 4-4 4 4M5 10H3v11h18V10h-2" />
         </svg>
-        <span>Share</span>
+        <span className="viewer-action-label">Share</span>
       </button>
       {open && (
         <LupiSheet

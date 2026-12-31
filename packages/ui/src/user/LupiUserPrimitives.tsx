@@ -56,54 +56,18 @@ export function LupiUserTrigger({
       aria-controls={expanded ? controls : undefined}
       aria-haspopup={expanded === undefined ? undefined : 'dialog'}
       data-testid={testId}
-      style={{
-        display: 'grid',
-        gridTemplateColumns: compact ? '1fr' : '26px auto',
-        alignItems: 'center',
-        justifyItems: 'center',
-        gap: compact ? 0 : 8,
-        width: compact ? 36 : 'auto',
-        height: 36,
-        minWidth: compact ? 36 : 92,
-        padding: compact ? 0 : '0 11px 0 5px',
-        color: active ? lupiUserColors.paper : 'var(--text-muted)',
-        background: active
-          ? `linear-gradient(135deg, rgba(242,170,69,0.18), rgba(31,139,212,0.14)), ${gridSurface}`
-          : 'rgba(5,5,5,0.34)',
-        border: active ? `1px solid ${lupiUserColors.lineStrong}` : '1px solid var(--border-default)',
-        borderRadius: 8,
-        boxShadow: active ? '0 0 0 1px rgba(242,170,69,0.12), 0 14px 42px rgba(0,0,0,0.34)' : 'none',
-        cursor: 'pointer',
-      }}
+      className="viewer-action"
+      data-active={active}
     >
-      <span style={glyphFrameStyle(active)}>
-        {photoUrl ? (
-          <img
-            src={photoUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            style={{ width: 22, height: 22, borderRadius: 4, objectFit: 'cover' }}
-          />
-        ) : (
-          glyph
-        )}
-      </span>
-      {!compact && (
-        <span
-          style={{
-            maxWidth: 92,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            fontFamily: 'var(--font-mono), ui-monospace, monospace',
-            fontSize: 11,
-            fontWeight: 800,
-            letterSpacing: 0,
-          }}
-        >
-          {label}
-        </span>
-      )}
+      {photoUrl ? (
+        <img
+          src={photoUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          style={{ width: 22, height: 22, borderRadius: 4, objectFit: 'cover' }}
+        />
+      ) : glyph}
+      {!compact && <span className="viewer-action-label">{label}</span>}
     </button>
   );
 }
@@ -144,9 +108,7 @@ export function LupiPanel({
         border: `1px solid ${lupiUserColors.lineStrong}`,
         borderRadius: 8,
         boxShadow: '0 28px 86px rgba(0,0,0,0.54)',
-        overflow: 'hidden',
-        backdropFilter: 'blur(18px)',
-        WebkitBackdropFilter: 'blur(18px)',
+        overflowX: 'hidden',
       }}
     >
       {children}
@@ -716,20 +678,6 @@ export const valueStyle = {
   fontWeight: 760,
   lineHeight: 1.25,
 } satisfies CSSProperties;
-
-function glyphFrameStyle(active: boolean): CSSProperties {
-  return {
-    display: 'grid',
-    placeItems: 'center',
-    width: 26,
-    height: 26,
-    color: active ? lupiUserColors.ink : lupiUserColors.paper,
-    background: active ? lupiUserColors.amber : 'rgba(244,239,229,0.08)',
-    border: `1px solid ${active ? 'rgba(242,170,69,0.7)' : lupiUserColors.line}`,
-    borderRadius: 5,
-    overflow: 'hidden',
-  };
-}
 
 function providerMarkStyle(provider: 'google' | 'github'): CSSProperties {
   return {

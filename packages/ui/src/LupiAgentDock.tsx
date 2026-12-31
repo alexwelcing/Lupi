@@ -2,16 +2,8 @@ import { lazy, Suspense, useState } from 'react';
 import { useStore } from './store';
 import { AccountTrigger } from './user/AccountTrigger';
 
-const AccountMenu = lazy(() =>
-  import('./user/AccountMenu').then(module => ({
-    default: module.AccountMenu,
-  })),
-);
-const SavedViewsLibrary = lazy(() =>
-  import('./user/SavedViewsLibrary').then(module => ({
-    default: module.SavedViewsLibrary,
-  })),
-);
+const AccountMenu = lazy(() => import('./user/AccountMenu'));
+const SavedViewsLibrary = lazy(() => import('./user/SavedViewsLibrary'));
 
 /** The "Your views" library is opened from Account or Save; it mounts (and
  *  pulls the auth/Firestore clients) only while the store flag is set. */

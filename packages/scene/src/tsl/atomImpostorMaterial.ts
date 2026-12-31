@@ -51,8 +51,10 @@
 import * as THREE from 'three/webgpu';
 import type { TextureNode, UniformNode } from 'three/webgpu';
 import {
+  Continue,
   Fn,
   If,
+  Loop,
   abs,
   attribute,
   cameraProjectionMatrix,
@@ -436,29 +438,30 @@ export function createAtomImpostorMaterial({
       const occ: N = float(0).toVar();
       const base: N = int(vAtomId.add(0.5)).mul(int(CONTACT_OCCLUSION_NEIGHBORS)).toVar();
       const toModelUnits = u.uContactRange.div(127.0);
-      for (let k = 0; k < CONTACT_OCCLUSION_NEIGHBORS; k += 1) {
-        const index: N = base.add(int(k)).toVar();
+      // One shader loop instead of eight copies of the contact graph. Empty
+      // slots need neither the radius lookup nor the two sphere evaluations.
+      Loop(CONTACT_OCCLUSION_NEIGHBORS, ({ i }: { i: N }) => {
+        const index: N = base.add(i).toVar();
         const coord: N = ivec2(index.mod(int(CONTACT_TEXTURE_WIDTH)), index.div(int(CONTACT_TEXTURE_WIDTH)));
         const texel = (textureLoad(u.tContactTexture, coord) as N).toVar();
         const offsetBytes: N = (round(texel.xyz.mul(255.0)) as N).sub(128.0).toVar();
-        const valid: N = (step(float(0.5), dot(offsetBytes, offsetBytes) as N) as N).toVar();
+        If((dot(offsetBytes, offsetBytes) as N).lessThan(0.5), () => { Continue(); });
         const offsetModel = offsetBytes.mul(toModelUnits).toVar();
         const offsetView = (modelViewMatrix as N).mul(vec4(offsetModel, 0.0)).xyz.toVar();
         const neighborSlot = int(round(texel.w.mul(255.0)));
         const neighborRadius = (textureLoad(u.uRadiusPalette, ivec2(neighborSlot, int(0))) as N).x.toVar();
         const neighborCenter = vViewCenter.add(offsetView);
-        occ.addAssign((sphereOcclusion(p, normal, neighborCenter, neighborRadius) as N).mul(valid));
+        occ.addAssign(sphereOcclusion(p, normal, neighborCenter, neighborRadius));
         // A bond leaving toward a near neighbour: a small sphere sitting on
         // this atom's surface darkens the ring where the stick meets the ball.
         const distance = length(offsetModel);
-        const bonded = valid
-          .mul(step(distance, u.uBondStubReach))
+        const bonded = (step(distance, u.uBondStubReach) as N)
           .mul(step(1e-4, neighborRadius))
           .mul(step(1e-4, u.uBondStubRadius));
         const stubDir = offsetView.div(max(length(offsetView), 1e-6));
         const stubCenter = vViewCenter.add(stubDir.mul(vRadius.add(u.uBondStubRadius.mul(0.6))));
         occ.addAssign((sphereOcclusion(p, normal, stubCenter, u.uBondStubRadius.mul(1.4)) as N).mul(bonded));
-      }
+      });
       contactOpen.assign(
         float(1).sub(min(occ.mul(u.uContactStrength), CONTACT_OCCLUSION_MAX_DARKENING).mul(vContactFade)),
       );
