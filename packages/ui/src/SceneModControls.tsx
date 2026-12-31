@@ -12,6 +12,7 @@ import { chooseInkStyle } from './ink/illustrate';
 import { PAPER_PLATE_PRESET_ID, SAGE_PLATE_PRESET_ID } from './backgroundPresets';
 import { MOLECULAR_RECIPE_ID, MOLECULAR_RECIPE_MAX_ATOMS, type BondProfile } from '@atlas/core/bonds';
 import { resolveFrameRecipe } from './bonds/perceivedBonds';
+import { UniformAtomColor } from './UniformAtomColor';
 
 export const MOD_SECTIONS = ['Atoms', 'Ink', 'Backdrop', 'Light', 'Sphere', 'Effects'] as const;
 export type ModSection = typeof MOD_SECTIONS[number];
@@ -46,7 +47,11 @@ function AtomMods() {
   const file = useStore(s => s.file);
   const frameIndex = useStore(s => s.frame);
   const frame = file?.trajectory.frames[frameIndex] ?? file?.trajectory.frames[0];
-  const scheme = useStore(s => s.colorScheme);
+  // Data can switch modes independently of Studio's last selected scheme.
+  const scheme = useStore(s => {
+    if (s.colorMode !== 'type') return s.colorMode;
+    return s.atomColorSource === 'element' ? 'element' : 'colorway';
+  });
   const property = useStore(s => s.colorProperty);
   const material = useStore(s => s.materialPreset);
   const sceneId = useStore(s => s.materialScene);
@@ -94,7 +99,7 @@ function AtomMods() {
     {!identified && <p className="scene-controls__hint">Element colors need identified elements. Type colors remain available.</p>}
     {!properties.length && <p className="scene-controls__hint">No scalar properties are loaded; property coloring is unavailable.</p>}
     {(scheme === 'colorway' || scheme === 'property') && <Select field="colormap" label="Color palette" choices={options('viridis', 'plasma', 'inferno', 'coolwarm', 'turbo', 'neon', 'cyberpunk', 'grayscale')} />}
-    {scheme === 'uniform' && <Color field="uniformAtomColor" label="Atom color" />}
+    {scheme === 'uniform' && <UniformAtomColor />}
     {scheme === 'property' && <>
       <label className="scene-mod-select"><span>Loaded property</span><select aria-label="Loaded property" value={property ?? ''} onChange={e => useStore.getState().setColorProperty(e.target.value)}>
         {properties.map(name => <option key={name}>{name}</option>)}
