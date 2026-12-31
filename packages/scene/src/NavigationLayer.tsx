@@ -1,5 +1,5 @@
 /// <reference path="./vite-env.d.ts" />
-import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { setRenderOverride, useFrame, useStore, useThree } from '@react-three/fiber/webgpu';
 import { Matrix4, Vector3 } from 'three';
 import type { AtomsOptimizedProps } from './AtomsOptimized';
@@ -9,7 +9,7 @@ import { sphereSources, sphereStyles } from './sphereRaster';
 import { registerCaptureGuard, registerRecordingGuard } from './captureGuards';
 import { LUPI_JOB, LUPI_PHASE } from './framePhases';
 import { requestLupiFrames } from './frameDemand';
-import { drawNavigation, navigationBuffer, type NavigationCells } from './navigationCells';
+import { drawNavigation, navigationBuffer, navigationLevels, type NavigationCells } from './navigationCells';
 import NavigationWorker from './navigation.worker.ts?worker';
 
 interface NavigationProps extends AtomsOptimizedProps {
@@ -53,7 +53,7 @@ function makeSurface(width: number, height: number, individualAtoms: number) {
  * A second surface, never a second camera. After the rig integrates input
  * and before uniform uploads, select a single render for this root. Fiber
  * still runs its canonical, overlay and finish jobs. A capture, recording,
- * unsupported view or unavailable worker takes the ordinary path.
+ * or unsupported view takes the ordinary path.
  */
 export function NavigationLayer({
   frame, active, background, selected, bonds, scale, hiddenAtomTypes, atomTypeScales,
@@ -67,13 +67,17 @@ export function NavigationLayer({
     scale, hiddenAtomTypes, atomTypeScales, colorMode, uniformColor, elementColorOverrides, atomColorSource, colormap,
   }), [source, scale, hiddenAtomTypes, atomTypeScales, colorMode, uniformColor, elementColorOverrides, atomColorSource, colormap]);
   const individualAtoms = bonds === undefined ? 0 : frame.natoms;
-  const prepared = useMemo(() => ({ source, styles, levels: null as NavigationCells[] | null }), [source, styles]);
-  useEffect(() => {
+  const prepared = useMemo(() => ({
+    positions: frame.positions, slots: source.slots, styles, levels: null as NavigationCells[] | null,
+  }), [frame, source, styles]);
+  const previousSource = useRef<typeof source | null>(null);
+  useLayoutEffect(() => {
     if (individualAtoms || typeof Worker === 'undefined') return;
     let worker: Worker | undefined;
-    // A color or size slider can emit every input tick. Coalesce changes
-    // before copying a potentially multi-million-site source.
-    const timer = setTimeout(() => {
+    // Start alongside the first full render. If a gesture beats these
+    // cells each camera change can otherwise queue another full draw.
+    // Coalesce slider edits to the same source before copying it again.
+    function start() {
       try {
         worker = new NavigationWorker();
         worker.onmessage = ({ data }: MessageEvent<NavigationCells[]>) => {
@@ -82,18 +86,22 @@ export function NavigationLayer({
         };
         worker.onerror = () => worker?.terminate();
         const positions = frame.positions.slice(0, frame.natoms*3);
-        const slots = prepared.source.slots.slice();
+        const slots = prepared.slots.slice();
         worker.postMessage({ positions, slots, styles: prepared.styles }, [positions.buffer, slots.buffer]);
       } catch {
         worker?.terminate();
       }
-    }, 80);
+    }
+    const sameSource = previousSource.current === source;
+    previousSource.current = source;
+    const timer = sameSource ? setTimeout(start, 80) : undefined;
+    if (!sameSource) start();
     return () => {
       clearTimeout(timer);
       worker?.terminate();
       prepared.levels = null;
     };
-  }, [prepared, frame, individualAtoms]);
+  }, [prepared, frame, individualAtoms, source]);
 
   const surface = useMemo(() => makeSurface(width, height, individualAtoms), [width, height, individualAtoms]);
   useLayoutEffect(() => {
@@ -138,8 +146,18 @@ export function NavigationLayer({
     // A stalled browser can resume animation frames before delivering its
     // queued pointer events. A single long frame is not evidence of rest.
     const settled = now >= surface.until && (!busy || surface.stationary >= 5);
-    if (surface.locked || settled || (!surface.molecule && !prepared.levels)) return;
+    if (surface.locked || settled) return;
+    if (!surface.molecule && !prepared.levels) {
+      if (!changed) return;
+      // A dense full render can starve the worker's reply while input
+      // keeps arriving. Build the same coarse cells once from the live
+      // arrays, without copying or sampling. The worker adds detail later.
+      prepared.levels = navigationLevels(prepared, true);
+    }
     if (!surface.canvas.isConnected) surface.level = surface.fastFrames >= 12 ? 1 : 0;
+    // A style change can replace both grids during a fine-level gesture.
+    // Stay on the available level until the next gesture.
+    if (!prepared.levels?.[surface.level]) surface.level = 0;
     const cells = prepared.levels?.[surface.level];
     const previous = internal.renderOverride ?? null;
     surface.drawing = true;
