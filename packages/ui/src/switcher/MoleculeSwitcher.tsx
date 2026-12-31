@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import { useStore } from '../store';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { trackLibrarySearch } from '../library/trackLibrarySearch';
+import { InkImage } from '../landing/InkImage';
 import { ElementPicker } from './ElementPicker';
 import type { FacetId } from '@atlas/core';
 import { applyJudgment, buildJudgePool, judgeSwitch, type SwitchJudgment } from './judgeSwitch';
@@ -292,7 +293,9 @@ export function MoleculeSwitcher() {
                   aria-busy={opening === candidate.key}
                   aria-label={`Switch to ${candidate.title}`}
                 >
-                  {candidate.image ? (
+                  {candidate.inkId ? (
+                    <InkImage className="ink-tile" id={candidate.inkId} size={40} />
+                  ) : candidate.image ? (
                     <img src={candidate.image} alt="" width="40" height="40" loading="lazy" decoding="async" />
                   ) : (
                     <span className="switcher-glyph" aria-hidden="true">

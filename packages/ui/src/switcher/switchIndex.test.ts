@@ -45,6 +45,7 @@ describe('switch candidate index', () => {
     expect(metals).toEqual(expect.arrayContaining(['gallery:al_polycrystal', 'gallery:sand_w_cascade']));
     expect(metals).not.toContain('gallery:caffeine');
     const [water] = galleryCandidates({ query: 'water', elements: [] });
+    expect(water.inkId).toBe('water');
     expect(water.evidence).toMatchObject({ phase: 'liquid', density: 0.997 });
     expect(water.molarMass).toBeCloseTo(18.02, 1);
   });
@@ -65,6 +66,7 @@ describe('switch candidate index', () => {
       expect(pick.source).toBe('omol');
       expect(pick.title).toMatch(/^[A-Z][A-Za-z0-9]* \(OMol25\)$/);
       expect(pick.image).toMatch(/^\/og\/omol25\/omol25_nv_\d+-ink\.svg$/);
+      expect(pick.inkId).toBeUndefined();
     }
     expect(LOCAL_MOLECULES.some((m) => m.title.includes('OMol25'))).toBe(false);
     expect(galleryCandidates({ query: '', elements: [], limit: 200 }).some((c) => c.source === 'omol')).toBe(false);

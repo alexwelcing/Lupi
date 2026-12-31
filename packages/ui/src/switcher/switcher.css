@@ -131,6 +131,7 @@
   font-size: 18px;
 }
 /* Ink rows: the molecule's own drawing on the sage plate (landing/inkTiles.ts). */
+.switcher-results img.ink-tile,
 .switcher-results img[src*='-ink.svg'] {
   box-sizing: border-box;
   padding: 1px;

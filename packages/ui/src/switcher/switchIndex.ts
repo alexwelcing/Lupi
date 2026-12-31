@@ -7,7 +7,8 @@ import { elementsFromFormula, omolFacets, omolRecords, omolStructureUrl, type Om
 import { openPubChemMolecule, pubchemAutocomplete } from '../molecules/pubchemLoad';
 import { openMolecule } from '../viewer/openMolecule';
 import { setBaton } from '../relay/baton';
-import { inkTileFor, inkTileSrc, inkTileViewDir } from '../landing/inkTiles';
+import { inkTileFor, inkTileViewDir } from '../landing/inkTiles';
+import { hasMoleculePage } from '../moleculePage/pages';
 import { facetsOf, galleryEvidence } from '../library/libraryFacts';
 
 /**
@@ -25,7 +26,9 @@ export interface SwitchCandidate {
   atoms: number;
   source: 'gallery' | 'omol' | 'pubchem';
   detail: string;
-  /** Static preview art when the gallery has it. */
+  /** The preview and the viewer handoff use the same gallery model. */
+  inkId?: string;
+  /** Static artwork for entries without a gallery model. */
   image?: string;
   /** Gallery shelf ("Metals & Alloys"), so a judgment can tell a molecule from a material. */
   category?: string;
@@ -61,7 +64,6 @@ function atomsLabel(atoms: number): string {
  * viewer: the switch itself carries it.
  */
 function handInkDrawing(id: string): void {
-  if (!inkTileSrc(id)) return;
   const tile = inkTileFor(id);
   setBaton({
     galleryId: id,
@@ -75,6 +77,7 @@ function handInkDrawing(id: string): void {
 
 function galleryCandidate(molecule: LocalMolecule): SwitchCandidate {
   const elements = molecule.formula ? elementsFromFormula(molecule.formula) : [];
+  const inkId = hasMoleculePage(molecule.id) ? molecule.id : undefined;
   return {
     key: `gallery:${molecule.id}`,
     title: molecule.title,
@@ -83,13 +86,13 @@ function galleryCandidate(molecule: LocalMolecule): SwitchCandidate {
     atoms: molecule.atoms,
     source: 'gallery',
     detail: [molecule.formula, atomsLabel(molecule.atoms), molecule.domain].filter(Boolean).join(' · '),
-    // Molecules with a page show their ink drawing (an ink tile).
-    image: inkTileSrc(molecule.id) ?? molecule.image,
+    inkId,
+    image: molecule.image,
     category: molecule.domain,
     evidence: galleryEvidence(molecule.id),
     molarMass: molarMass(molecule.formula),
     open: async () => {
-      handInkDrawing(molecule.id);
+      if (inkId) handInkDrawing(inkId);
       const result = await openMolecule({ kind: 'gallery', id: molecule.id, history: 'push' });
       if (!result.ok) throw new Error(result.message);
     },
