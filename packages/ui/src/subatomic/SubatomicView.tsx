@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { hasAngstromDistances, type Frame } from '@atlas/core';
+import { hasAngstromDistances } from '@atlas/core/frameSemantics';
+import type { Frame } from '@atlas/core/types';
 import { MAX_FIELD_ATOMS, particleTotals } from '@atlas/core/subatomic';
 import { useFirebaseAuth } from '../auth/useFirebaseAuth';
 import { AtomSummary } from './AtomSummary';

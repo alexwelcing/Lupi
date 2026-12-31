@@ -33,18 +33,20 @@ export { hasUsableSourceIds, hasStableAtomIdentity, framesShareAtomOrder } from 
 export {
   LEGACY_ATOM_TYPE_SEMANTICS,
   LEGACY_DISTANCE_SEMANTICS,
-  NEUTRAL_TYPE_DISPLAY_RADIUS,
   normalizeAtomTypeSemantics,
   normalizeDistanceSemantics,
   resolveAtomicNumber,
   hasCompleteElementMapping,
-  stableCategoricalColor,
   resolveTypeLabel,
-  resolveTypeColor,
-  resolveTypeDisplayRadius,
   hasAngstromDistances,
   canInferCovalentBonds,
 } from './frameSemantics';
+export {
+  NEUTRAL_TYPE_DISPLAY_RADIUS,
+  resolveTypeColor,
+  resolveTypeDisplayRadius,
+  stableCategoricalColor,
+} from './frameAppearance';
 
 export {
   UNIT_LABELS,

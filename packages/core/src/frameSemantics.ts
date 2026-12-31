@@ -1,4 +1,4 @@
-import { ELEMENT_DATA } from './elements';
+import { ELEMENT_IDENTITY } from './elementIdentity';
 import type { AtomTypeSemantics, DistanceSemantics, Frame } from './types';
 
 export const LEGACY_ATOM_TYPE_SEMANTICS: AtomTypeSemantics = Object.freeze({
@@ -10,22 +10,6 @@ export const LEGACY_DISTANCE_SEMANTICS: DistanceSemantics = Object.freeze({
   kind: 'unknown',
   provenance: 'legacy-unknown',
 });
-
-/** A coordinate-space-neutral radius used when Ångström scale is not known. */
-export const NEUTRAL_TYPE_DISPLAY_RADIUS = 0.5;
-
-const OPAQUE_TYPE_COLORS = Object.freeze([
-  '#4e79a7',
-  '#f28e2b',
-  '#e15759',
-  '#76b7b2',
-  '#59a14f',
-  '#edc948',
-  '#b07aa1',
-  '#ff9da7',
-  '#9c755f',
-  '#bab0ab',
-]);
 
 export function normalizeAtomTypeSemantics(
   semantics: AtomTypeSemantics | null | undefined,
@@ -42,7 +26,7 @@ export function normalizeDistanceSemantics(
 // The element table is static. Avoid a hasOwnProperty call per site
 // whenever the renderer, bond recipes or field worker check a large frame.
 const KNOWN_ELEMENTS = new Uint8Array(119);
-for (const z of Object.keys(ELEMENT_DATA)) KNOWN_ELEMENTS[Number(z)] = 1;
+for (const z of Object.keys(ELEMENT_IDENTITY)) KNOWN_ELEMENTS[Number(z)] = 1;
 
 function isKnownAtomicNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && KNOWN_ELEMENTS[value] === 1;
@@ -101,49 +85,16 @@ export function hasCompleteElementMapping(
   return true;
 }
 
-/** Stable categorical color for an opaque raw type ID; no chemistry implied. */
-export function stableCategoricalColor(rawType: number): string {
-  const integer = Number.isFinite(rawType) ? Math.trunc(rawType) : 0;
-  const index = ((integer % OPAQUE_TYPE_COLORS.length) + OPAQUE_TYPE_COLORS.length)
-    % OPAQUE_TYPE_COLORS.length;
-  return OPAQUE_TYPE_COLORS[index];
-}
-
 export function resolveTypeLabel(
   frame: Pick<Frame, 'typeSemantics'>,
   rawType: number,
 ): string {
   const atomicNumber = resolveAtomicNumber(frame, rawType);
-  return atomicNumber === undefined ? `Type ${rawType}` : ELEMENT_DATA[atomicNumber].symbol;
-}
-
-export function resolveTypeColor(
-  frame: Pick<Frame, 'typeSemantics'>,
-  rawType: number,
-): string {
-  const atomicNumber = resolveAtomicNumber(frame, rawType);
-  return atomicNumber === undefined
-    ? stableCategoricalColor(rawType)
-    : ELEMENT_DATA[atomicNumber].color;
+  return atomicNumber === undefined ? `Type ${rawType}` : ELEMENT_IDENTITY[atomicNumber][0];
 }
 
 export function hasAngstromDistances(frame: Pick<Frame, 'distanceSemantics'>): boolean {
   return normalizeDistanceSemantics(frame.distanceSemantics).kind === 'angstrom';
-}
-
-/**
- * Resolve a display radius without applying Ångström-valued element radii to
- * coordinates whose physical scale is unknown.
- */
-export function resolveTypeDisplayRadius(
-  frame: Pick<Frame, 'typeSemantics' | 'distanceSemantics'>,
-  rawType: number,
-): number {
-  if (!hasAngstromDistances(frame)) return NEUTRAL_TYPE_DISPLAY_RADIUS;
-  const atomicNumber = resolveAtomicNumber(frame, rawType);
-  return atomicNumber === undefined
-    ? NEUTRAL_TYPE_DISPLAY_RADIUS
-    : ELEMENT_DATA[atomicNumber].displayRadius;
 }
 
 /** Covalent-radius inference is valid only for known elements in Ångström. */

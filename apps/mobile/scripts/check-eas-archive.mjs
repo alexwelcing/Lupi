@@ -81,6 +81,7 @@ const requiredFiles = new Set([
   "apps/mobile/src/theme/tokens.ts",
   "packages/core/package.json",
   "packages/core/src/elements.ts",
+  "packages/core/src/elementIdentity.ts",
 ]);
 const forbiddenSegments = new Set([
   ".expo",

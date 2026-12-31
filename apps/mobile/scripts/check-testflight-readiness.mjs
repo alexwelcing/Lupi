@@ -435,6 +435,7 @@ for (const requiredRule of [
   "!apps/mobile/src/**",
   "!apps/mobile/plugins/**",
   "!packages/core/src/elements.ts",
+  "!packages/core/src/elementIdentity.ts",
   "apps/mobile/node_modules/",
   "apps/mobile/dist-*/",
 ]) {

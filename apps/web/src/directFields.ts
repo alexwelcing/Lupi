@@ -1,4 +1,4 @@
-import type { DirectModel } from '@atlas/ui/direct/model';
+import type { DirectStructure } from '@atlas/ui/direct/model';
 import { directSlice, type DirectView } from '@atlas/ui/direct/slice';
 import type { createSurface } from '@atlas/ui/direct/surface';
 import { mountFieldPanel, type FieldOverlayStatus, type FieldLayer } from '@atlas/ui/subatomic/fieldPanel';
@@ -11,9 +11,9 @@ import './styles/directFields.css';
 
 /** One transparent plane over the atom canvas. The atom renderer can
  * independently refine its cropped image without erasing the field. */
-export function openFields(host: HTMLElement, model: DirectModel, surface: ReturnType<typeof createSurface>,
+export function openFields(host: HTMLElement, structure: DirectStructure, surface: ReturnType<typeof createSurface>,
   selected: number | null, close: () => void) {
-  const frame = directFrame(model);
+  const frame = directFrame(structure);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Field canvas unavailable');
