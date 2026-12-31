@@ -3,23 +3,18 @@
  * them so frame playback does not repaint every closed menu.
  */
 import { lazy, memo, Suspense } from 'react';
-import { StudioControlDeck } from './StudioControlDeck';
 import { useStore, type AppState, type ViewerControlMode } from './store';
 import { withCameraGlide } from './camera/rigApi';
-const FigureExportPanel = lazy(() =>
-  import('./panels/FigureExportPanel').then(module => ({
-    default: module.FigureExportPanel,
-  })),
-);
-const FlythroughPanel = lazy(() =>
-  import('./panels/FlythroughPanel').then(module => ({
-    default: module.FlythroughPanel,
-  })),
-);
-import { TelemetryPanel } from './panels/TelemetryPanel';
-import { ScienceDeckPanel } from './science/ScienceDeckPanel';
-import { MoleculeSwitcher } from './switcher/MoleculeSwitcher';
-import { SettingsPanel } from './panels/SettingsPanel';
+
+// Each tool loads independently. Opening Data should not evaluate the scan
+// stage, the reaction-path charts or the scene editor.
+const StudioControlDeck = lazy(() => import('./StudioControlDeck').then(m => ({ default: m.StudioControlDeck })));
+const FigureExportPanel = lazy(() => import('./panels/FigureExportPanel').then(m => ({ default: m.FigureExportPanel })));
+const FlythroughPanel = lazy(() => import('./panels/FlythroughPanel').then(m => ({ default: m.FlythroughPanel })));
+const TelemetryPanel = lazy(() => import('./panels/TelemetryPanel').then(m => ({ default: m.TelemetryPanel })));
+const ScienceDeckPanel = lazy(() => import('./science/ScienceDeckPanel').then(m => ({ default: m.ScienceDeckPanel })));
+const MoleculeSwitcher = lazy(() => import('./switcher/MoleculeSwitcher').then(m => ({ default: m.MoleculeSwitcher })));
+const SettingsPanel = lazy(() => import('./panels/SettingsPanel').then(m => ({ default: m.SettingsPanel })));
 
 export interface ViewerPanelBodyProps {
   activePanel: AppState['activePanel'];

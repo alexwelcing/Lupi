@@ -182,7 +182,11 @@ export async function renderOfflineClip(options: OfflineClipOptions): Promise<{ 
   const frames = clipFrameCount(duration);
   const camera = createClipCamera(options.framing?.fov ?? tape.fov, width / height);
   const player = new ReplayPlayer(tape, { framing: options.framing, flashes: false, toys: true });
-  const encoder = createClipEncoder(choice, width, height);
+  const encoder = await createClipEncoder(choice, width, height);
+  if (signal.aborted) {
+    encoder.close();
+    throw new ClipAbortError();
+  }
   // The view as configured (never the phone budget), like an export.
   const look = resolveCaptureLook(useStore.getState(), { transparent: false });
 

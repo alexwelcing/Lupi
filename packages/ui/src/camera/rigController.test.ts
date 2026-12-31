@@ -76,6 +76,29 @@ describe('RigController', () => {
     expect(rig.needsFrame()).toBe(false);
   });
 
+  it('wakes for the final drag pose and wheel input without redrawing a stationary press', () => {
+    const { rig, host, camera } = makeRig();
+    let wakes = 0;
+    host.wake = () => { wakes++; };
+    rig.setEnabled(true);
+    rig.setCoastModel(null);
+    expect(wakes).toBe(0);
+    rig.beginGesture();
+    expect(wakes).toBe(0);
+    rig.startDrag();
+    rig.panBy(40, 0);
+    rig.endDrag(null);
+    rig.endGesture();
+    expect(wakes).toBe(1);
+    rig.frame(1 / 60);
+    const atRelease = camera.position.clone();
+    expect(atRelease.x).not.toBe(0);
+    rig.wheelZoom(0.8, 400, 300);
+    expect(wakes).toBe(2);
+    rig.frame(1 / 60);
+    expect(camera.position.z).toBeLessThan(atRelease.z);
+  });
+
   it('coasts the same at 30, 60 and 120 Hz', () => {
     const runs = [1 / 30, 1 / 60, 1 / 120].map((dt) => {
       const { rig, camera } = makeRig();

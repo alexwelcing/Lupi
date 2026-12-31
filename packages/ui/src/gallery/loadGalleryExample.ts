@@ -1,3 +1,4 @@
+import { isGlimbinUrl } from '@atlas/parsers/moleculeUrl';
 import { artifactToLoadedFile } from '../MlipArtifactLoader';
 import { useStore, type KnowledgeLabel } from '../store';
 import {
@@ -344,9 +345,9 @@ export async function loadGalleryExample(
       return resultFromCurrentFile();
     }
 
-    const { isGlimbinUrl, StreamingLoader } = await import('@atlas/parsers/StreamingLoader');
-    assertViewerLoadCurrent(options.isCurrent);
     if (isGlimbinUrl(url)) {
+      const { StreamingLoader } = await import('@atlas/parsers/StreamingLoader');
+      assertViewerLoadCurrent(options.isCurrent);
       const loader = new StreamingLoader(url, {
         onProgress: (phase, progress) => {
           if (!viewerLoadIsCurrent(options.isCurrent)) return;
@@ -513,13 +514,16 @@ export async function loadGalleryExample(
       // Warm the module alongside the trajectory. attachScienceBundle awaits it and handles failures.
       void loadScienceBundle().catch(() => undefined);
     }
-    if (!blob) {
-      const resp = await fetch(url);
-      if (!resp.ok) throw new Error(`Failed to fetch: ${resp.status}`);
-      blob = await resp.blob();
-    }
-    const fileObj = new File([blob], example.file.split('/').pop() ?? 'file.dump');
-    const { parseFile } = await import('@atlas/parsers');
+    // The parser and the molecule can arrive in parallel.
+    const [data, { parseFile }] = await Promise.all([
+      blob ?? fetch(url).then(resp => {
+        if (!resp.ok) throw new Error(`Failed to fetch: ${resp.status}`);
+        return resp.blob();
+      }),
+      import('@atlas/parsers'),
+    ]);
+    assertViewerLoadCurrent(options.isCurrent);
+    const fileObj = new File([data], example.file.split('/').pop() ?? 'file.dump');
     const result = await parseFile(fileObj);
     assertViewerLoadCurrent(options.isCurrent);
 
@@ -540,7 +544,7 @@ export async function loadGalleryExample(
     const parsedStore = useStore.getState();
     parsedStore.setFile({
       name: example.title,
-      size: blob.size,
+      size: data.size,
       trajectory,
       thermo: result.thermo ?? null,
       sourceUrl: url,

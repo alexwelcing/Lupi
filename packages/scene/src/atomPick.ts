@@ -768,10 +768,10 @@ function testAtom(i: number): void {
 }
 
 /** 1 − smoothstep(start, end, depth): the bond shader's distance fade. */
-function bondFade(bonds: PickBondSet, depth: number): number {
-  if (bonds.fadeEnd === Infinity) return 1;
-  const span = bonds.fadeEnd - bonds.fadeStart;
-  let u = span > 0 ? (depth - bonds.fadeStart) / span : depth >= bonds.fadeEnd ? 1 : 0;
+export function bondFade(depth: number, start: number, end: number): number {
+  if (end === Infinity) return 1;
+  const span = end - start;
+  let u = span > 0 ? (depth - start) / span : depth >= end ? 1 : 0;
   u = u < 0 ? 0 : u > 1 ? 1 : u;
   return 1 - u * u * (3 - 2 * u);
 }
@@ -866,7 +866,7 @@ function testBond(bonds: PickBondSet, k: number): void {
   if (!hit || !(t > 0)) return;
   const depth = viewDepth(S.ox + S.dx * t, S.oy + S.dy * t, S.oz + S.dz * t);
   if (!(depth > S.near) || !(depth < S.far)) return;
-  if (bondFade(bonds, depth) <= 0.001) return;
+  if (bondFade(depth, bonds.fadeStart, bonds.fadeEnd) <= 0.001) return;
   // Split-coloured: each half belongs to its own end atom.
   offer(t, axial < len / 2 ? a : b, KIND_BOND);
 }

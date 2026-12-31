@@ -7,6 +7,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./moleculeUrl": "./src/moleculeUrl.ts",
     "./parserWorker": "./src/parserWorker.ts",
     "./StreamingLoader": "./src/StreamingLoader.ts",
     "./LocalGlimbinSource": "./src/LocalGlimbinSource.ts"

@@ -24,7 +24,6 @@ vi.mock("@atlas/parsers", () => ({
 }));
 
 vi.mock("@atlas/parsers/StreamingLoader", () => ({
-  isGlimbinUrl: (url: string) => /\.glimbin(?:$|\?)/i.test(url),
   StreamingLoader: class MockStreamingLoader {
     dispose = streamingMocks.dispose;
     fetchFrame = streamingMocks.fetchFrame;

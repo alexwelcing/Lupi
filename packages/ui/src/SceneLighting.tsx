@@ -212,7 +212,7 @@ function polarToCartesian(azimuthDeg: number, elevationDeg: number) {
   ] as const;
 }
 
-export function SceneLighting() {
+export function SceneLighting({ samplesEnvironment }: { samplesEnvironment: boolean }) {
   const ambientLightIntensity = useStore(s => s.ambientLightIntensity);
   const dirLightIntensity = useStore(s => s.dirLightIntensity);
   const keyLightAzimuth = useStore(s => s.keyLightAzimuth);
@@ -225,6 +225,8 @@ export function SceneLighting() {
   const rimLightColor = useStore(s => s.rimLightColor);
   const file = useStore(s => s.file);
   const environmentPreset = useStore(s => s.environmentPreset);
+  // Artifact captures validate the tagged atlas even for analytic materials.
+  const needsIdentity = useStore(s => s.exportRequest.type === 'image' && !!s.exportRequest.artifactSpec);
 
   const ambient = ambientLightIntensity;
   const key = dirLightIntensity;
@@ -239,7 +241,7 @@ export function SceneLighting() {
 
   // Static HDRI environment is owned by the material scene recipe. Look presets
   // only affect post-processing, so choosing "Direct Only" truly disables IBL.
-  const finalEnv = resolveSceneEnvironment(environmentPreset);
+  const finalEnv = resolveSceneEnvironment(environmentPreset, samplesEnvironment || needsIdentity);
 
   return (
     <>

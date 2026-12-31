@@ -1,0 +1,82 @@
+import { Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { moleculeRaster } from './moleculeRaster';
+import type { PickBonds } from './atomPick';
+
+const red = { radius: .45, color: [1,0,0] };
+const blue = { radius: .45, color: [0,0,1] };
+const hidden = { ...blue, radius: 0 };
+const stick: PickBonds = { pairs: Int32Array.of(0,1), radius: .16 };
+const side = 201;
+function target(n: number) {
+  const data = new Uint8ClampedArray(4*side*side);
+  const draw = moleculeRaster({ width: side, height: side, data, colorSpace: 'srgb' }, n);
+  const pixel = (x: number,y: number) => {
+    const offset = 4*(y*side+x);
+    return data.slice(offset,offset+4);
+  };
+  return { draw, pixel };
+}
+
+describe('individual atoms in motion', () => {
+  for (const camera of [new PerspectiveCamera(50,1,.1,80), new OrthographicCamera(-2,2,2,-2,.1,80)]) {
+    const p = camera.projectionMatrix;
+    it('depth-tests atoms against both halves of a stick in ' + camera.type, () => {
+      const { draw, pixel } = target(3);
+      const xyz = Float32Array.of(-1.4,0,-4, 1.4,0,-4, 0,0,-7);
+      const slots = Uint8Array.of(0,1,0);
+      const paint = (bonds: PickBonds | null) => draw(xyz,slots,[red,blue],bonds,new Matrix4(),p,.1,80);
+      paint(stick);
+      expect(pixel(78,100)[0]).toBeGreaterThan(pixel(78,100)[2]);
+      expect(pixel(122,100)[0]).toBeLessThan(pixel(122,100)[2]);
+      xyz[8] = -3;
+      paint(stick);
+      expect(pixel(107,100)[0]).toBeGreaterThan(pixel(107,100)[2]);
+      paint(null);
+      expect(pixel(140,100)[3]).toBe(0);
+    });
+  }
+
+  it('honors hidden styles, collapsed bonds, clipping and a camera inset', () => {
+    const { draw, pixel } = target(2);
+    const camera = new PerspectiveCamera(48,1,.1,100);
+    camera.setViewOffset(220,220,18,3,side,side);
+    const pos = new Vector3(.65,0,-4).project(camera);
+    const x = Math.floor((pos.x+1)*side/2), y = Math.floor((1-pos.y)*side/2);
+    const paint = (far: number) => draw(Float32Array.of(.65,0,-4,-1,0,-4),Uint8Array.of(0,1),
+      [red,hidden],{ ...stick, radii:[0] },new Matrix4(),camera.projectionMatrix,.1,far);
+    expect(paint(10)).toBe(1);
+    expect(pixel(x,y)[3]).toBe(255);
+    expect(pixel(85,y)[3]).toBe(0);
+    paint(1);
+    expect(pixel(x,y)[3]).toBe(0);
+  });
+
+  it('matches the picker on distant bonds, invalid pairs and near-clipped atoms', () => {
+    const { draw, pixel } = target(2);
+    const camera = new OrthographicCamera(-2,2,2,-2,.1,300);
+    const bonds = { ...stick, pairs: Int32Array.of(0,1,0,77), fadeStart: 60, fadeEnd: 200 };
+    const paint = (z: number) => draw(Float32Array.of(-1,0,z, 1,0,z),Uint8Array.of(0,1),
+      [red,blue],bonds,new Matrix4(),camera.projectionMatrix,.1,300);
+    paint(-130);
+    expect(pixel(100,100)[3]).toBeCloseTo(128, 0);
+    paint(-201);
+    expect(pixel(100,100)[3]).toBe(0);
+    expect(pixel(50,100)[3]).toBe(255);
+    paint(-.5);
+    expect(pixel(42,100)[3]).toBe(0);
+  });
+
+  it('preserves coordination gaps and the end-on cylinder cap', () => {
+    const { draw, pixel } = target(2);
+    const camera = new OrthographicCamera(-1.005,1.005,1.005,-1.005,.1,100);
+    const paint = (xyz: number[]) => draw(Float32Array.from(xyz),Uint8Array.of(0,1),
+      [red,blue].map(s => ({...s, radius:.02})),{ ...stick,kinds:[1] },new Matrix4(),camera.projectionMatrix,.1,100);
+    paint([-.75,0,-4,.75,0,-4]);
+    expect(pixel(35,100)[3]).toBe(255);
+    expect(pixel(48,100)[3]).toBe(0);
+    expect(pixel(152,100)[3]).toBe(0);
+    paint([0,0,-5,0,0,-3]);
+    expect(pixel(105,100)[2]).toBeGreaterThan(pixel(105,100)[0]);
+  });
+});

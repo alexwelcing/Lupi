@@ -278,7 +278,11 @@ export function assertSceneEnvironmentReady(
 
 export function resolveSceneEnvironment(
   environmentPreset: SceneEnvironmentPreset,
+  needsAtlas: boolean,
 ): TexturedEnvironmentPreset | null {
+  // Tier 0 computes the softboxes analytically. A full cube render and
+  // prefilter would bake the same studio without a single texture lookup.
+  if (environmentPreset === 'softbox' && !needsAtlas) return null;
   return environmentPreset === 'none' ? null : environmentPreset;
 }
 

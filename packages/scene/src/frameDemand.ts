@@ -192,6 +192,8 @@ export function lupiFrameStats(): LupiFrameStats {
  */
 export function useLupiCommitFrames(): void {
   useLayoutEffect(() => {
-    requestLupiFrames();
+    // The commit already wrote the new geometry. Async results commit
+    // again, and playback and motion own their own continuous demand.
+    requestLupiFrames(1, 0);
   });
 }

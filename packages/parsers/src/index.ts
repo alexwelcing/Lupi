@@ -6,6 +6,7 @@
  */
 
 import { discardParserWorker, parserWorker } from './parserWorker';
+import { parseXyzBytes } from './xyzParser';
 import { hasUsableSourceIds } from '@atlas/core';
 import type { Frame, Trajectory, ThermoData } from '@atlas/core/types';
 import {
@@ -486,6 +487,15 @@ export function detectFormatFromContent(head: string): 'dump' | 'xyz' | 'data' |
   return null;
 }
 
+// The existing format probe contains most small molecules in full. Require
+// exactly one frame and a bounded row count before parsing on this thread.
+// A Properties declaration can request arbitrary widths even in a tiny file.
+function isSmallSingleXyz(text: string): boolean {
+  const rows = text.trimEnd().split('\n');
+  const count = Number(rows[0]);
+  return count > 0 && count <= 256 && count === rows.length - 2 && !/properties\s*=/i.test(rows[1]);
+}
+
 /** Auto-parse a file: sniff content first, fall back to the filename. */
 export async function parseFile(file: File): Promise<{
   trajectory?: Trajectory;
@@ -495,10 +505,20 @@ export async function parseFile(file: File): Promise<{
   // Content beats extension. Extensions are frequently wrong in the corpus
   // (extended-XYZ stored as .lammpstrj), so route by what the bytes actually are.
   let sniffed: 'dump' | 'xyz' | 'data' | 'profile' | null = null;
+  let smallXyz: Uint8Array | undefined;
   try {
-    sniffed = detectFormatFromContent(await file.slice(0, 4096).text());
+    const bytes = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+    const head = new TextDecoder().decode(bytes);
+    sniffed = detectFormatFromContent(head);
+    if (sniffed === 'xyz' && bytes.length === file.size && isSmallSingleXyz(head)) smallXyz = bytes;
   } catch {
     // non-text / unreadable head — fall back to the extension below
+  }
+  if (smallXyz) {
+    // Same parser and per-frame statistics as parse.worker. XYZ identity is
+    // synthetic, so a single frame has no source-ID displacement to derive.
+    const { frames, stats } = parseXyzBytes(smallXyz);
+    return { trajectory: { frames, totalFrames: frames.length, ...summarizeFrames(frames, [{ stats: stats[0] }]) } };
   }
   const type = sniffed ?? detectFileType(file.name);
 

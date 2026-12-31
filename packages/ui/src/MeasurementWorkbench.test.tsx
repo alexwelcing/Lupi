@@ -30,6 +30,10 @@ function DataPanel() {
   const activePanel = useStore(s => s.activePanel);
   return <ViewerPanelBody activePanel={activePanel} studioDeck={null} />;
 }
+async function renderDataPanel() {
+  render(<DataPanel />);
+  await act(() => vi.dynamicImportSettled());
+}
 function choose(letter: string, label: RegExp) {
   fireEvent.click(screen.getByRole('button', { name: `Choose atom ${letter}` }));
   fireEvent.click(screen.getByRole('button', { name: label }));
@@ -49,7 +53,7 @@ describe('Data measurement workspace', () => {
         activeCardId: 'water', activePanel: 'telemetry', playing: false,
         measurement: captureMeasurement(frames[0], 0, 'angle', [1, 0, 2]),
       });
-      render(<DataPanel />);
+      await renderDataPanel();
       const action = await screen.findByRole('link', { name: 'Download JSON' });
       expect(action.getAttribute('download')).toBe('lupi-water-measurement.json');
       const [mime, data] = action.getAttribute('href')!.split(',');
@@ -64,13 +68,13 @@ describe('Data measurement workspace', () => {
       vi.unstubAllGlobals();
     }
   });
-  it('preserves ordinary atom selection when leaving Data without measuring', () => {
-    load(); useStore.setState({ selectedAtoms: [1] }); render(<DataPanel />);
+  it('preserves ordinary atom selection when leaving Data without measuring', async () => {
+    load(); useStore.setState({ selectedAtoms: [1] }); await renderDataPanel();
     act(() => useStore.setState({ activePanel: null }));
     expect(useStore.getState().selectedAtoms).toEqual([1]);
   });
-  it('has no measurement controls outside Data and disarms when Data closes or changes', () => {
-    load(); render(<DataPanel />);
+  it('has no measurement controls outside Data and disarms when Data closes or changes', async () => {
+    load(); await renderDataPanel();
     expect(screen.queryByRole('button', { name: 'Measure', exact: true })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Distance A–B' }));
     choose('A', /C · ID 10/); choose('B', /N · ID 20/);
@@ -86,8 +90,8 @@ describe('Data measurement workspace', () => {
     expect(useStore.getState().measurementTool).toBeNull();
     expect(useStore.getState().measurement).toBe(measurement);
   });
-  it('starts picking A with one visible action and keeps exact selection available', () => {
-    load(); render(<DataPanel />);
+  it('starts picking A with one visible action and keeps exact selection available', async () => {
+    load(); await renderDataPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Distance A–B', exact: true }));
     expect(useStore.getState()).toMatchObject({ playing: false, measurementTool: 'distance', measurementTarget: 0, activePanel: 'telemetry' });
     expect((screen.getByRole('button', { name: 'Choose atom B' }) as HTMLButtonElement).disabled).toBe(true);
@@ -101,11 +105,11 @@ describe('Data measurement workspace', () => {
     expect(useStore.getState().measurement).toBeNull();
     expect(screen.getByRole('button', { name: 'Distance A–B', exact: true })).toBeTruthy();
   });
-  it('pauses at the middle source frame and preserves stable endpoints', () => {
+  it('pauses at the middle source frame and preserves stable endpoints', async () => {
     load(5);
     useStore.getState().file!.trajectory.frames[2].positions[3] = 6;
     useStore.getState().file!.trajectory.frames[2].positions[4] = 8;
-    render(<DataPanel />);
+    await renderDataPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Distance A–B', exact: true }));
     choose('A', /C · ID 10/); choose('B', /N · ID 20/);
     fireEvent.click(screen.getByRole('button', { name: 'Middle frame' }));
@@ -127,7 +131,7 @@ describe('Data measurement workspace', () => {
       { label: 'measurement', initialLookahead: 0 },
     );
     try {
-      render(<DataPanel />);
+      await renderDataPanel();
       expect(screen.getByText('10.00 Å')).toBeTruthy();
       expect(screen.queryByText(/Δ/)).toBeNull();
       await act(async () => { requestStreamingFrame(1); });
@@ -138,13 +142,13 @@ describe('Data measurement workspace', () => {
     }
   });
 
-  it('does not pretend row-only references track a trajectory or unknown units are Å', () => {
+  it('does not pretend row-only references track a trajectory or unknown units are Å', async () => {
     load(3);
     for (const frame of useStore.getState().file!.trajectory.frames) {
       frame.identity = undefined;
       frame.distanceSemantics = undefined;
     }
-    render(<DataPanel />);
+    await renderDataPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Distance A–B', exact: true }));
     choose('A', /C · row 1/); choose('B', /N · row 2/);
     expect(screen.getByText('5.000 source units')).toBeTruthy();
@@ -155,12 +159,12 @@ describe('Data measurement workspace', () => {
     expect(screen.getByText('5.000 source units')).toBeTruthy();
   });
 
-  it('finds oxygen without matching cobalt or the word row, and distinguishes source IDs from rows', () => {
+  it('finds oxygen without matching cobalt or the word row, and distinguishes source IDs from rows', async () => {
     load();
     const frame = useStore.getState().file!.trajectory.frames[0];
     frame.ids.set([20, 2, -5]);
     frame.typeSemantics = { kind: 'explicit-element-map', provenance: 'catalog-element-map', elementMap: { 6: 27, 7: 53, 8: 8 } };
-    render(<DataPanel />);
+    await renderDataPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Distance A–B' }));
     fireEvent.click(screen.getByRole('button', { name: 'Choose atom A' }));
     const find = (value: string) => fireEvent.change(screen.getByRole('textbox', { name: 'Find atom' }), { target: { value } });
@@ -179,7 +183,7 @@ describe('Data measurement workspace', () => {
     expect(useStore.getState().measurement?.atoms).toMatchObject([{ id: 2 }, { id: -5 }]);
   });
 
-  it('finds a one-based row beyond the first 30 results without promoting synthetic IDs or raw types', () => {
+  it('finds a one-based row beyond the first 30 results without promoting synthetic IDs or raw types', async () => {
     const trajectory = createMockTrajectory(1, 120);
     const frame = trajectory.frames[0];
     frame.identity = { kind: 'synthetic-row', unique: true };
@@ -187,7 +191,7 @@ describe('Data measurement workspace', () => {
     frame.types.fill(8);
     useStore.getState().setFile({ name: 'types', size: 0, thermo: null, trajectory });
     useStore.setState({ activePanel: 'telemetry' });
-    render(<DataPanel />);
+    await renderDataPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Distance A–B' }));
     fireEvent.click(screen.getByRole('button', { name: 'Choose atom A' }));
     const field = screen.getByRole('textbox', { name: 'Find atom' });
@@ -202,9 +206,9 @@ describe('Data measurement workspace', () => {
     expect(useStore.getState().measurement?.atoms).toEqual([{ identity: 'frame-row', frame: 0, row: 119 }]);
   });
 
-  it('reveals an explicitly chosen hidden atom and restores picking when rearming', () => {
+  it('reveals an explicitly chosen hidden atom and restores picking when rearming', async () => {
     load(); useStore.setState({ hiddenAtomTypes: new Set([7, 8]) });
-    render(<DataPanel />);
+    await renderDataPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Distance A–B', exact: true }));
     choose('A', /C · ID 10/);
     choose('B', /N · ID 20.*hidden: reveal/);
