@@ -133,7 +133,8 @@ viewport at device scale 3 using Chromium's WebGL2 fallback. Pass
 `--backend=webgpu` for the alternate software adapter. Compare changed
 camera renders per second to the input rate. Drag, pan and pinch send
 60 updates per second, discrete wheel zoom sends eight. Strict mode
-requires the grouped path and rejects a jump over 25% of gesture travel.
+requires the grouped path and rejects a jump over 25% of gesture travel
+or more than 250 ms of queued motion after the last input.
 The harness checks for drift and verifies that the viewer stops drawing.
 Use a physical device to evaluate thermal throttling and screen latency.
 

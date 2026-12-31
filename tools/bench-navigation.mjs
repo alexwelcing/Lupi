@@ -380,6 +380,7 @@ async function run(browser, base, profile) {
         errors.push(gesture + ' invalid motion paint');
       if (result.reversePct > 3 || result.driftPct > 1) errors.push(gesture + ' reversed or drifted off axis');
       if (values.strict && !trace.paints.length) errors.push(gesture + ' did not use navigation layer');
+      if (values.strict && result.lastMotionAfterInputMs > 250) errors.push(gesture + ' input queue exceeded 250 ms');
       if (values.strict && result.jumpsOver25Pct) errors.push(gesture + ' moved >25% in one step');
       await capture(gesture);
     }

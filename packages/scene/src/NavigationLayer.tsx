@@ -91,14 +91,20 @@ export function NavigationLayer({
   useLayoutEffect(() => {
     if (!surface) return;
     const lock = () => { surface.locked++; return () => { surface.locked--; }; };
+    // Wheel notches can be farther apart than a pointer stream. Avoid
+    // queuing a costly full draw between them when delivery is jittery.
+    const canvas = store.getState().gl.domElement;
+    const wheel = () => { surface.until = performance.now() + 360; };
+    canvas.addEventListener('wheel', wheel, { passive: true });
     const release = registerCaptureGuard({ prepare: () => { surface.until = 0; }, begin: lock });
     const stop = registerRecordingGuard(lock);
     return () => {
+      canvas.removeEventListener('wheel', wheel);
       release();
       stop();
       surface.hide();
     };
-  }, [surface]);
+  }, [surface, store]);
 
   useFrame(({ gl, camera, internal }) => {
     if (!surface) return;
@@ -115,7 +121,7 @@ export function NavigationLayer({
     // current image for that short interval. A stationary finger must not
     // hide selections, field changes or a finished refinement indefinitely.
     const busy = active();
-    if (busy && (changed || !surface.busy)) surface.until = now + 165;
+    if (busy && (changed || !surface.busy)) surface.until = Math.max(surface.until, now + 165);
     surface.busy = busy;
     if (!prepared.levels || surface.locked || now >= surface.until) return;
     // Keep the old presentation on a press. No visual jump before a drag.

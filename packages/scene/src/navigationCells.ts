@@ -105,7 +105,13 @@ export function drawNavigation(
   rgba.fill(0);
   let closest = Infinity, deepest = -Infinity;
   const lx = -.42*m[0]+.55*m[1]+.71*m[2], ly = -.42*m[4]+.55*m[5]+.71*m[6], lz = -.42*m[8]+.55*m[9]+.71*m[10];
-  for (let j = 0, n = 0; j < sites.length; j += STRIDE, n += 3) {
+  // Walk the compacted grid from the camera side. A depth test still
+  // decides every pixel, but a front-to-back traversal avoids most stores.
+  const reverse = m[2] + m[6] + m[10] > 0;
+  const stride = reverse ? -STRIDE : STRIDE;
+  const step = reverse ? -3 : 3;
+  let n = reverse ? normals.length-3 : 0;
+  for (let j = reverse ? sites.length-STRIDE : 0; j >= 0 && j < sites.length; j += stride, n += step) {
     const x = sites[j], y = sites[j+1], z = sites[j+2], r = sites[j+3];
     const d = -(x*m[2] + y*m[6] + z*m[10] + m[14]);
     if (d+r < near || d-r > far || d <= 0) continue;
