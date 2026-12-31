@@ -32,6 +32,48 @@ describe('AtomInfoHUD chemistry truth', () => {
     delete window.matchMedia;
   });
 
+  it('skips card setup and empty highlight writes without a valid selection', () => {
+    stubMatchMedia(false);
+    const frame = createMockFrame({ natoms: 1, types: [6] });
+    const empty = useStore.getState().highlightedNeighbors;
+    const { rerender } = render(<AtomInfoHUD frame={frame} selectedAtoms={[]} />);
+    for (const index of [-1, 1, 0.5]) {
+      rerender(<AtomInfoHUD frame={frame} selectedAtoms={[index]} />);
+    }
+    expect(window.matchMedia).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('atom-info-card')).toBeNull();
+    expect(useStore.getState().highlightedNeighbors).toBe(empty);
+  });
+
+  it('keeps highlights with the visible card across toggles, frame changes and reselection', () => {
+    const frame = createMockFrame({ natoms: 2, types: [6, 8] });
+    const smaller = createMockFrame({ natoms: 1, types: [6] });
+    useStore.getState().setKnowledgeLabels([
+      { id: 'node', kind: 'node', text: 'Node', atomIndex: 1, neighbors: [0], position: [0, 0, 0] },
+    ]);
+    const highlights = () => useStore.getState().highlightedNeighbors;
+    const empty = highlights();
+    const card = <AtomInfoHUD frame={frame} selectedAtoms={[1]} />;
+    const { rerender, unmount } = render(card);
+    expect(highlights()).toBe(empty);
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    expect(highlights()).toEqual(new Set([0]));
+    fireEvent.click(screen.getByRole('button', { name: 'On' }));
+    expect(highlights().size).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    rerender(<AtomInfoHUD frame={smaller} selectedAtoms={[1]} />);
+    expect(screen.queryByTestId('atom-info-card')).toBeNull();
+    expect(highlights().size).toBe(0);
+    rerender(card);
+    expect(highlights()).toEqual(new Set([0]));
+    rerender(<AtomInfoHUD frame={frame} selectedAtoms={[0]} />);
+    expect(highlights().size).toBe(0);
+    rerender(card);
+    expect(highlights()).toEqual(new Set([0]));
+    unmount();
+    expect(highlights().size).toBe(0);
+  });
+
   it('shows opaque raw types without element roles or Ångström labels', () => {
     const frame = createMockFrame({ natoms: 1, types: [6] });
     frame.typeSemantics = { kind: 'opaque', provenance: 'legacy-unknown' };

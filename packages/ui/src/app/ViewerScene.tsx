@@ -225,6 +225,31 @@ const reportBonds: NonNullable<ComponentProps<typeof Bonds>['onBondsUpdate']> = 
 const reportGpuStatus: NonNullable<ComponentProps<typeof Bonds>['onGpuStatusChange']> = status =>
   useStore.getState().setGpuBondsStatus(status);
 
+function atomIsVisible(frame: Frame | undefined, hidden: ReadonlySet<number>, index: number) {
+  return frame != null && index >= 0 && index < frame.natoms && !hidden.has(frame.types[index]);
+}
+
+// Crossing an atom boundary only changes the ring and glow. Keep hover out
+// of the scene's geometry, lighting, camera and measurement subscriptions.
+function AtomFeedback({
+  hiddenTypes, showHoverRing, ...markers
+}: Omit<ComponentProps<typeof SelectionMarkers>, 'hoveredAtom' | 'showHoverRing'> & {
+  hiddenTypes: ReadonlySet<number>;
+  showHoverRing: boolean;
+}) {
+  const hoveredAtom = useStore(({ hoveredAtom: index }) =>
+    index != null && atomIsVisible(markers.frame, hiddenTypes, index) ? index : null,
+  );
+  const showMarkers = markers.selectedAtoms.length > 0 || (hoveredAtom != null &&
+    (showHoverRing || (markers.dimNonNeighbors && !!markers.highlightedNeighbors?.size)));
+  return (
+    <>
+      {showMarkers && <SelectionMarkers {...markers} showHoverRing={showHoverRing} hoveredAtom={hoveredAtom} />}
+      <AtomGlowDriver hoveredAtom={hoveredAtom} selectedAtoms={markers.selectedAtoms} enabled={!showHoverRing} />
+    </>
+  );
+}
+
 export function ViewerScene({
   file,
   currentFrame,
@@ -319,7 +344,6 @@ export function ViewerScene({
   const knowledgeLabels = useStore(s => s.knowledgeLabels);
   const knowledgeLabelKinds = useStore(s => s.knowledgeLabelKinds);
   const showKnowledgeLabels = useStore(s => s.showKnowledgeLabels);
-  const hoveredAtom = useStore(s => s.hoveredAtom);
   const selectedAtoms = useStore(s => s.selectedAtoms);
   const frameIndex = useStore(s => s.frame);
   const measurementTool = useStore(s => s.measurementTool);
@@ -367,13 +391,9 @@ export function ViewerScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [hiddenAtomTypesKey],
   );
-  const atomIsVisible = (frame: Frame | undefined, atomIndex: number): boolean => (
-    Boolean(frame) && atomIndex >= 0 && atomIndex < frame!.natoms && !hiddenTypeSet.has(frame!.types[atomIndex])
-  );
   const visibleAnnotations = useMemo(
-    () => annotations.filter((annotation) => atomIsVisible(currentFrame, annotation.atomIndex)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [annotations, currentFrame, hiddenAtomTypesKey],
+    () => annotations.filter((annotation) => atomIsVisible(currentFrame, hiddenTypeSet, annotation.atomIndex)),
+    [annotations, currentFrame, hiddenTypeSet],
   );
   const trackedAtomIndices = useMemo(() => {
     const set = new Set<number>();
@@ -381,15 +401,12 @@ export function ViewerScene({
     return Array.from(set);
   }, [visibleAnnotations]);
   const visibleSelectedAtoms = useMemo(
-    () => selectedAtoms.filter((atomIndex) => atomIsVisible(currentFrame, atomIndex)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedAtoms, currentFrame, hiddenAtomTypesKey],
+    () => selectedAtoms.filter((atomIndex) => atomIsVisible(currentFrame, hiddenTypeSet, atomIndex)),
+    [selectedAtoms, currentFrame, hiddenTypeSet],
   );
-  const visibleHoveredAtom = atomIsVisible(currentFrame, hoveredAtom ?? -1) ? hoveredAtom : null;
   const visibleHighlightedNeighbors = useMemo(
-    () => new Set(Array.from(highlightedNeighbors).filter((atomIndex) => atomIsVisible(currentFrame, atomIndex))),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [highlightedNeighbors, currentFrame, hiddenAtomTypesKey],
+    () => new Set(Array.from(highlightedNeighbors).filter((atomIndex) => atomIsVisible(currentFrame, hiddenTypeSet, atomIndex))),
+    [highlightedNeighbors, currentFrame, hiddenTypeSet],
   );
 
   const { etchTexture, etchAtomId } = useMemo<{
@@ -910,10 +927,10 @@ export function ViewerScene({
             visible={showKnowledgeLabels}
             frame={currentFrame}
           />
-          <SelectionMarkers
+          <AtomFeedback
+            hiddenTypes={hiddenTypeSet}
             frame={currentFrame}
             selectedAtoms={visibleSelectedAtoms}
-            hoveredAtom={visibleHoveredAtom}
             atomScale={atomScale}
             atomTypeScales={atomTypeScales}
             // A renderer without the impostor glow keeps the hover ring.
@@ -945,11 +962,6 @@ export function ViewerScene({
           />
           {/* Labels, rings, the card anchor, measurements and trails ride display motion. */}
           <DisplayFollowDriver enabled={!transmissionActive && !software} />
-          <AtomGlowDriver
-            hoveredAtom={visibleHoveredAtom}
-            selectedAtoms={visibleSelectedAtoms}
-            enabled={!transmissionActive && !software}
-          />
           <FoilDriver />
           <InkLookDriver />
           <CameraToys frame={currentFrame} />

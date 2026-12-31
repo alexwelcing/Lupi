@@ -53,11 +53,16 @@ function followLabel(frame: Frame | undefined, label: KnowledgeLabel, key: strin
   );
 }
 
-export function KnowledgeLabelsLayer({
+export function KnowledgeLabelsLayer(props: KnowledgeLabelsLayerProps) {
+  // Keep empty scenes out of the frame loop and off the hover subscription.
+  if (props.visible === false || props.labels.length === 0 || props.visibleKinds.size === 0) return null;
+  return <ActiveKnowledgeLabels {...props} />;
+}
+
+function ActiveKnowledgeLabels({
   labels,
   visibleKinds,
   style = 'card',
-  visible = true,
   frame,
 }: KnowledgeLabelsLayerProps) {
   const hoveredAtom = useStore((s) => s.hoveredAtom);
@@ -69,15 +74,14 @@ export function KnowledgeLabelsLayer({
   const pinnedIds = useStore((s) => s.pinnedKnowledgeLabelIds);
   const herdrTaskNodeIds = useStore((s) => s.herdrTaskNodeIds);
 
-  const { camera } = useThree();
+  const camera = useThree((state) => state.camera);
   const camPosRef = useRef(new THREE.Vector3());
   const lastCamRef = useRef(new THREE.Vector3());
   const lastHoverRef = useRef<number | null>(null);
   const frameRef = useRef(0);
   const [visibleLabels, setVisibleLabels] = useState<KnowledgeLabel[]>([]);
   const [hoverLabelToRender, setHoverLabelToRender] = useState<KnowledgeLabel | undefined>();
-  const [renderedCount, setRenderedCount] = useState(0);
-  const lastReportRef = useRef(0);
+  const lastReport = useRef<{ renderedLabels: number; timestamp: number } | null>(null);
 
   // Memoized on their inputs, so the effect below reruns exactly when one changes.
   const computeVisible = useCallback(
@@ -85,14 +89,14 @@ export function KnowledgeLabelsLayer({
       selectVisibleLabels({
         labels,
         visibleKinds,
-        visible,
+        visible: true,
         threshold,
         maxCount,
         cullDistance,
         cameraPosition: [camPos.x, camPos.y, camPos.z],
         hoveredAtom,
       }),
-    [labels, visibleKinds, visible, threshold, maxCount, cullDistance, hoveredAtom],
+    [labels, visibleKinds, threshold, maxCount, cullDistance, hoveredAtom],
   );
 
   const reportLabelPerf = useCallback(
@@ -100,16 +104,25 @@ export function KnowledgeLabelsLayer({
       if (typeof window !== 'undefined') {
         const w = window as any;
         w.__atlas = w.__atlas ?? {};
-        w.__atlas.labelPerf = {
+        const report = {
           renderedLabels: count,
           maxCount,
           cullDistance,
           timestamp: performance.now(),
         };
+        w.__atlas.labelPerf = report;
+        lastReport.current = report;
       }
     },
     [maxCount, cullDistance],
   );
+
+  // The HUD reads a missing report as zero. Leave other viewers' reports alone.
+  useEffect(() => () => {
+    if (!lastReport.current) return;
+    const atlas = (window as any).__atlas;
+    if (atlas?.labelPerf === lastReport.current) delete atlas.labelPerf;
+  }, []);
 
   // Recompute immediately when non-camera dependencies change.
   useEffect(() => {
@@ -118,7 +131,6 @@ export function KnowledgeLabelsLayer({
     setVisibleLabels(result.visibleLabels);
     setHoverLabelToRender(result.hoverLabelToRender);
     const count = result.visibleLabels.length + (result.hoverLabelToRender ? 1 : 0);
-    setRenderedCount(count);
     reportLabelPerf(count);
     lastCamRef.current.copy(camPosRef.current);
     lastHoverRef.current = hoveredAtom;
@@ -141,17 +153,12 @@ export function KnowledgeLabelsLayer({
     setVisibleLabels(result.visibleLabels);
     setHoverLabelToRender(result.hoverLabelToRender);
 
-    const now = performance.now();
     const count = result.visibleLabels.length + (result.hoverLabelToRender ? 1 : 0);
-    if (count !== renderedCount) setRenderedCount(count);
-
-    if (now - lastReportRef.current > 500) {
-      lastReportRef.current = now;
+    const previous = lastReport.current;
+    if (!previous || count !== previous.renderedLabels || performance.now() - previous.timestamp > 500) {
       reportLabelPerf(count);
     }
   });
-
-  if (!visible || labels.length === 0) return null;
 
   const handleSelectAtom = (atomIndex: number) => {
     useStore.getState().setSelectedAtoms([atomIndex]);
