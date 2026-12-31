@@ -537,8 +537,9 @@ export default defineConfig(({ command }) => ({
           // an App-only dependency.
           if (id.includes('vite/preload-helper')) return 'vendor-preload';
           // Keep the reusable camera and raster code in one network request.
+          // The homepage also needs fitSphere, so leave that helper independent.
           // The broad city match below would also match releaseVelocity.ts.
-          if (/\/(gestureArbiter|gestureTokens|releaseVelocity|isotropicCoast|fitSphere|moleculeRaster|scaleReading|webglProbe)\.ts$/.test(id)) {
+          if (/\/(gestureArbiter|gestureTokens|releaseVelocity|isotropicCoast|moleculeRaster|scaleReading|webglProbe)\.ts$/.test(id)) {
             return 'navigation';
           }
           if (id.includes('music_room')) return 'env-music-room';
