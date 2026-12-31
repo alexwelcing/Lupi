@@ -62,6 +62,8 @@ import type { Frame } from '@atlas/core/types';
 import type { PointerKind } from './intents';
 import type { SpatialHash3D } from './SpatialHash';
 import { resolveSlotRadius } from './typeRenderTable';
+import { bondFade } from './bondFade';
+export { bondFade } from './bondFade';
 
 // ─── Public constants ────────────────────────────────────────────────
 
@@ -765,15 +767,6 @@ function testAtom(i: number): void {
   if (!(t > 0) || t > S.bestT) return;
   if (S.quad > 0 && !insideQuad(x, y, z, r)) return;
   offer(t, i, KIND_ATOM);
-}
-
-/** 1 − smoothstep(start, end, depth): the bond shader's distance fade. */
-export function bondFade(depth: number, start: number, end: number): number {
-  if (end === Infinity) return 1;
-  const span = end - start;
-  let u = span > 0 ? (depth - start) / span : depth >= end ? 1 : 0;
-  u = u < 0 ? 0 : u > 1 ? 1 : u;
-  return 1 - u * u * (3 - 2 * u);
 }
 
 /**

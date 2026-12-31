@@ -58,6 +58,7 @@ import { isIncomingActive, replayStore, useReplayStore } from '../replay/replayS
 import { openRemixSheet, rollRemix } from '../remix/actions';
 import { FOIL_LABEL } from '../remix/code';
 import { shownFinish, useRemixStore } from '../remix/remixStore';
+import './pillBase.css';
 import './playPill.css';
 
 export interface PlayPillProps {

@@ -1,11 +1,13 @@
-import { defineConfig } from 'vite';
+import { directControls } from './directControls';
+import { defineConfig, transformWithEsbuild, type Plugin } from 'vite';
+import { TRACKER_SOURCE } from '../mcp-worker/src/audience-tracker';
+import { tsImport } from 'tsx/esm/api';
 import react from '@vitejs/plugin-react';
 import { wgslVitePlugin } from 'vgpu/client';
 import wasm from 'vite-plugin-wasm';
 import topLevelAwait from 'vite-plugin-top-level-await';
 import path from 'path';
 import fs from 'fs';
-import http from 'http';
 import { execFileSync } from 'node:child_process';
 
 const FULL_GIT_SHA_PATTERN = /^[0-9a-f]{40}$/i;
@@ -65,8 +67,14 @@ export function audienceScriptPlugin() {
   return {
     name: 'lupi-cookieless-audience',
     apply: 'build' as const,
+    async generateBundle() {
+      const { code } = await transformWithEsbuild(TRACKER_SOURCE, 'audience.js', {
+        loader: 'js', target: 'es2015', minify: true, sourcemap: false,
+      });
+      this.emitFile({ type: 'asset', fileName: 'audience.js', source: code });
+    },
     transformIndexHtml: {
-      // The Worker serves this classic script; Vite must not try to bundle it.
+      // Keep this a deferred classic script so document.currentScript names the endpoint.
       order: 'post' as const,
       handler() {
         return [{
@@ -81,7 +89,7 @@ export function audienceScriptPlugin() {
         }];
       },
     },
-  };
+  } satisfies Plugin;
 }
 
 /** Resolve the exact identity Vite will compile into browser renderer code. */
@@ -131,7 +139,7 @@ function galleryAssetUploadPlugin() {
   return {
     name: 'gallery-asset-upload',
     configureServer(server: any) {
-      server.middlewares.use('/api/gallery-assets/upload', async (req: any, res: any, next: any) => {
+      server.middlewares.use('/api/gallery-assets/upload', async (req: any, res: any) => {
         if (req.method !== 'POST') {
           res.statusCode = 405;
           res.end('Method not allowed');
@@ -247,9 +255,36 @@ function pruneExternalHostedAssets() {
         }
       }
       if (removed > 0) {
-        // eslint-disable-next-line no-console
         console.log(`[prune-external-hosted-assets] excluded ${removed} files from dist (served from object storage at runtime)`);
       }
+    },
+  };
+}
+
+// Use the actual workspace parser and bond graph in Node, outside the
+// browser module graph. The same files are available under Vite dev.
+function directModelsPlugin(): Plugin {
+  const files = new Map<string, string>();
+  return {
+    name: 'lupi-direct-models',
+    async config() {
+      const script = path.resolve(__dirname, '../../scripts/direct-models.mts');
+      const { directModels } = await tsImport(script, import.meta.url) as typeof import('../../scripts/direct-models.mts');
+      const { models, hash } = directModels(path.resolve(__dirname, 'public'));
+      for (const [id, json] of models) files.set(`direct/${id}-${hash}.json`, json);
+      const index = [hash, ...models.keys()].join(' ');
+      return { define: { __LUPI_DIRECT_INDEX__: JSON.stringify(index) } };
+    },
+    generateBundle() {
+      for (const [fileName, source] of files) this.emitFile({ type: 'asset', fileName, source });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const source = files.get(req.url?.slice(1) ?? '');
+        if (!source) return next();
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(source);
+      });
     },
   };
 }
@@ -418,6 +453,7 @@ function parseMultipart(buffer: Buffer, boundary: string): any[] {
 
 export default defineConfig(({ command }) => ({
   define: {
+    __LUPI_DIRECT_CONTROLS__: JSON.stringify(directControls()),
     // Never let an unpinned production bundle fall back to a mutable module
     // URL. Development intentionally receives an empty value unless pinned.
     'import.meta.env.VITE_LUPI_BUILD_SHA': JSON.stringify(
@@ -439,6 +475,7 @@ export default defineConfig(({ command }) => ({
     react(),
     wgslVitePlugin({ minify: true }),
     galleryAssetUploadPlugin(),
+    directModelsPlugin(),
     moleculePagesDevPlugin(),
     dailyDevPlugin(),
     pruneExternalHostedAssets(),
@@ -499,6 +536,11 @@ export default defineConfig(({ command }) => ({
           // tiny dedicated chunk so the entry imports ~nothing and three stays
           // an App-only dependency.
           if (id.includes('vite/preload-helper')) return 'vendor-preload';
+          // Keep the reusable camera and raster code in one network request.
+          // The broad city match below would also match releaseVelocity.ts.
+          if (/\/(gestureArbiter|gestureTokens|releaseVelocity|isotropicCoast|fitSphere|moleculeRaster|scaleReading|webglProbe)\.ts$/.test(id)) {
+            return 'navigation';
+          }
           if (id.includes('music_room')) return 'env-music-room';
           if (id.includes('living_room')) return 'env-living-room';
           if (id.includes('city')) return 'env-city';

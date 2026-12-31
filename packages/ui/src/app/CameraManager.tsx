@@ -7,6 +7,7 @@ import { useStore } from '../store';
 import { viewportAspectFromSize } from '../cameraFit';
 import { consumeCameraGlideRequest, getCameraRig } from '../camera/rigApi';
 import { glidesAnimate } from '../motion/comfort';
+import { isDirectPose } from '../direct/handoff';
 
 type Vec3 = [number, number, number];
 
@@ -153,7 +154,8 @@ export function CameraManager({
     // beside it. (Phone sheets float over a full-bleed canvas and never resize
     // it; the display-only view inset makes their room.) Unrelated free-camera
     // viewport changes remain untouched.
-    const styleLayoutChanged = aspectChanged && (state.activePanel === 'studio' || previousLayoutHadStyle.current);
+    const styleLayoutChanged = aspectChanged && !isDirectPose(state.cameraPosition)
+      && (state.activePanel === 'studio' || previousLayoutHadStyle.current);
     if (file && (!hadViewportAspect || styleLayoutChanged || (aspectChanged && state.cameraPreset !== 'free'))) {
       useStore.getState().fitCameraView();
     }

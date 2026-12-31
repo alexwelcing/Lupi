@@ -76,8 +76,9 @@ function openSharePopup(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer,width=760,height=760');
 }
 
-export function SavedViewButton({ compact = false }: { compact?: boolean }) {
+export function SavedViewButton({ compact = false, requestOpen }: { compact?: boolean; requestOpen?: boolean }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (requestOpen) setOpen(true); }, [requestOpen]);
   const file = useStore(state => state.file);
   const loadedAtomCount = useStore(state => open ? state.loadedAtomCount : 0);
   const frame = useStore(state => open ? state.frame : 0);

@@ -5,8 +5,11 @@ import { LupiButton, LupiPanelHeader, LupiSheet, panelBodyStyle } from '../user/
 
 /** The public page is safe to share without disclosing the current URL,
  * uploaded file, view settings or account. Save separately retains a pose. */
-export function ShareMolecule({ pageId, title, compact }: { pageId: string; title: string; compact: boolean }) {
+export function ShareMolecule({ pageId, title, compact, requestOpen }: {
+  pageId: string; title: string; compact: boolean; requestOpen?: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (requestOpen) setOpen(true); }, [requestOpen]);
   const [status, setStatus] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);

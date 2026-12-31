@@ -1,3 +1,5 @@
+import { formatScaleBarLabel, scaleReading } from './scaleReading';
+export { formatScaleBarLabel } from './scaleReading';
 import { useImperativeHandle, useState, type Ref, type RefObject } from 'react';
 import { useFrame } from '@react-three/fiber/webgpu';
 import type { Camera, Vector3 } from 'three';
@@ -17,11 +19,6 @@ interface ScaleBarProps {
   color?: string;
 }
 
-export function formatScaleBarLabel(length: number, angstrom: boolean): string {
-  if (!angstrom) return `${length} source units`;
-  return length >= 1000 ? `${(length / 10).toFixed(1)} nm` : `${length} \u00c5`;
-}
-
 /** One screen-parallel length at the camera target's depth. Use the live
  * projection, including FOV, zoom and view offsets, in CSS pixels. */
 export function scaleAtTarget(camera: Camera, target: Target, width: number, height: number): Reading | null {
@@ -31,11 +28,7 @@ export function scaleAtTarget(camera: Camera, target: Target, width: number, hei
   // Clip w is −viewZ in perspective and 1 for an orthographic camera.
   const clipW = projection[11]*viewZ + projection[15];
   const unitsPerPixel = 2 * clipW / (height * Math.abs(projection[5]));
-  const goal = Math.min(width * 0.24, 160) * unitsPerPixel;
-  if (!(goal > 0) || !Number.isFinite(goal)) return null;
-  const decade = 10 ** Math.floor(Math.log10(goal));
-  const length = Number(((goal >= 5*decade ? 5 : goal >= 2*decade ? 2 : 1) * decade).toPrecision(1));
-  return { length, pixels: Math.round(100 * length / unitsPerPixel) / 100 };
+  return scaleReading(width, unitsPerPixel);
 }
 
 /** Read the camera after controls and rendering, only on already drawn frames. */

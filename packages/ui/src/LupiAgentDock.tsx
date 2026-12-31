@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useStore } from './store';
 import { AccountTrigger } from './user/AccountTrigger';
 
@@ -18,8 +18,9 @@ function SavedViewsLibraryHost() {
 }
 
 /** Authentication and saved-view clients are fetched only when Account is opened. */
-export function LupiAgentDock({ compact = false }: { compact?: boolean }) {
+export function LupiAgentDock({ compact = false, requestOpen }: { compact?: boolean; requestOpen?: boolean }) {
   const [activated, setActivated] = useState(false);
+  useEffect(() => { if (requestOpen) setActivated(true); }, [requestOpen]);
   return (
     <>
       {activated ? (

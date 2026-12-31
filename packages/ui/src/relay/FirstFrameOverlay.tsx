@@ -15,6 +15,11 @@ import { isRelayActive } from './baton';
 import { hasFirstFrame, onFirstFrame } from './firstFrame';
 import { RelayPlate } from './RelayPlate';
 
+// A direct opening already has an interactive frame covering this canvas.
+function covered() {
+  return isRelayActive() || (typeof document !== 'undefined' && !!document.querySelector('.direct-view'));
+}
+
 const SWITCH_DELAY_MS = 250;
 const FADE_MS = 120;
 
@@ -25,7 +30,7 @@ export function FirstFrameOverlay() {
   const galleryId = useStore((state) => state.activeCardId);
   const seen = useRef(false);
   const [phase, setPhase] = useState<Phase>(() => {
-    if (!trajectory || hasFirstFrame(trajectory) || isRelayActive()) return 'hidden';
+    if (!trajectory || hasFirstFrame(trajectory) || covered()) return 'hidden';
     seen.current = true;
     return 'shown';
   });
@@ -44,7 +49,7 @@ export function FirstFrameOverlay() {
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
     const cover = () => {
-      if (!hasFirstFrame(trajectory) && !isRelayActive()) setPhase('shown');
+      if (!hasFirstFrame(trajectory) && !covered()) setPhase('shown');
     };
     if (first) cover();
     else timer = setTimeout(cover, SWITCH_DELAY_MS);

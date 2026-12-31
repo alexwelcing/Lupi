@@ -1,22 +1,23 @@
-import { BOND_KIND_DASH, BOND_KIND_RADIUS_SCALE } from '@atlas/core/bonds';
-import type { Matrix4 } from 'three';
-import { bondFade, type PickBonds } from './atomPick';
+import { BOND_KIND_DASH, BOND_KIND_RADIUS_SCALE } from '@atlas/core/bonds/types';
+import type { PickBonds } from './atomPick';
+import { bondFade } from './bondFade';
 import type { SphereStyle } from './sphereRaster';
 
+type Matrix = { elements: ArrayLike<number> };
+
 /**
- * Small static molecules on software adapters. The same atoms and drawn
- * sticks as the picker, with a cheaper light during a gesture. No other
- * topology, worker or render context. The stationary image, exports and
- * measurements all use the normal scene.
+ * Shared software ray caster for the direct view and camera gestures.
+ * Optional picking over a small view offset records the frontmost atom
+ * (or the owner of that half of a stick) plus one. Zero means background.
  */
-export function moleculeRaster(image: ImageData, atomCount: number) {
+export function moleculeRaster(image: ImageData, atomCount: number, hits?: Uint32Array) {
   const { width, height, data } = image;
   const depth = new Float32Array(width * height);
   const centers = new Float64Array(3 * atomCount);
 
   return function draw(
     positions: Float32Array, slots: Uint8Array, styles: SphereStyle[], bonds: PickBonds | null,
-    view: Matrix4, projection: Matrix4, near: number, far: number,
+    view: Matrix, projection: Matrix, near: number, far: number,
   ) {
     const m = view.elements, p = projection.elements;
     const perspective = p[15] === 0;
@@ -24,8 +25,13 @@ export function moleculeRaster(image: ImageData, atomCount: number) {
     const ox = width/2*(1 + (perspective ? -p[8] : p[12])) - .5;
     const oy = height/2*(1 - (perspective ? -p[9] : p[13])) - .5;
     const fadeStart = bonds?.fadeStart ?? Infinity, fadeEnd = bonds?.fadeEnd ?? Infinity;
+    // A stick crossing the eye plane projects to an unbounded box. Reject
+    // whole shapes against the four side planes before visiting any pixels.
+    const lo = -ox/sx, hi = (width-1-ox)/sx, low = (oy-height+1)/sy, high = oy/sy;
+    const l = Math.hypot(1,lo), h = Math.hypot(1,hi), d = Math.hypot(1,low), u = Math.hypot(1,high);
     depth.fill(far);
     data.fill(0);
+    hits?.fill(0);
 
     // Right, up, positive depth. Project both kinds of surface with the
     // same ray parameter so either can occlude the other at each pixel.
@@ -43,6 +49,10 @@ export function moleculeRaster(image: ImageData, atomCount: number) {
       const front = Math.min(az,bz)-r;
       if (front >= far || Math.max(az,bz)+r < near) return;
       if (stick ? (az+bz)*.5 > fadeEnd : front <= near) return;
+      if (perspective && (
+        Math.max(ax-lo*az,bx-lo*bz) < -l*r || Math.min(ax-hi*az,bx-hi*bz) > h*r ||
+        Math.max(ay-low*az,by-low*bz) < -d*r || Math.min(ay-high*az,by-high*bz) > u*r
+      )) return;
       const length = stick ? Math.sqrt((bx-ax)**2+(by-ay)**2+(bz-az)**2) : 0;
       if (stick && length < 1e-6) return;
       const inv = length ? 1/length : 0;
@@ -55,20 +65,25 @@ export function moleculeRaster(image: ImageData, atomCount: number) {
       // convex hull. If it crosses the eye plane, test the full viewport.
       const fa = perspective ? 1/az : 1, fb = perspective ? 1/bz : 1;
       const ua = ax*fa, va = ay*fa, ub = bx*fb, vb = by*fb;
-      const extent = perspective
-        ? r * (1 + Math.max(Math.abs(ua),Math.abs(va),Math.abs(ub),Math.abs(vb))) / front
-        : r;
+      const ra = perspective ? r * (1 + Math.max(Math.abs(ua), Math.abs(va))) / (az-r) : r;
+      const rb = perspective ? r * (1 + Math.max(Math.abs(ub), Math.abs(vb))) / (bz-r) : r;
       const full = perspective && front <= 0;
-      const left = full ? 0 : Math.max(0, Math.ceil(ox+sx*(Math.min(ua,ub)-extent)));
-      const right = full ? width-1 : Math.min(width-1, Math.floor(ox+sx*(Math.max(ua,ub)+extent)));
-      const top = full ? 0 : Math.max(0, Math.ceil(oy-sy*(Math.max(va,vb)+extent)));
-      const bottom = full ? height-1 : Math.min(height-1, Math.floor(oy-sy*(Math.min(va,vb)-extent)));
+      const left = full ? 0 : Math.max(0, Math.ceil(ox+sx*Math.min(ua-ra,ub-rb)));
+      const right = full ? width-1 : Math.min(width-1, Math.floor(ox+sx*Math.max(ua+ra,ub+rb)));
+      const top = full ? 0 : Math.max(0, Math.ceil(oy-sy*Math.max(va+ra,vb+rb)));
+      const bottom = full ? height-1 : Math.min(height-1, Math.floor(oy-sy*Math.min(va-ra,vb-rb)));
       if (left > right || top > bottom) return;
 
+      // A long, oblique stick occupies only a thin strip of its rectangle.
+      const slope = stick && !full && vb !== va ? (ub-ua)/(vb-va) : 0;
+      const strip = (1 + Math.abs(slope)) * Math.max(ra,rb);
       for (let row = top; row <= bottom; row++) {
         const v = (oy-row)/sy;
         const dy = perspective ? v : 0, y = perspective ? ay : ay-v;
-        for (let col = left, k = row*width+left; col <= right; col++, k++) {
+        const mid = ox + sx * (ua + slope * (v-va));
+        const start = slope ? Math.max(left, Math.ceil(mid-sx*strip)) : left;
+        const end = slope ? Math.min(right, Math.floor(mid+sx*strip)) : right;
+        for (let col = start, k = row*width+start; col <= end; col++, k++) {
           if (depth[k] <= front) continue;
           const u = (col-ox)/sx;
           const dx = perspective ? u : 0, x = perspective ? ax : ax-u;
@@ -98,6 +113,7 @@ export function moleculeRaster(image: ImageData, atomCount: number) {
           const lx = cap ? cap*nx : (dx*t-x-h*nx)/r;
           const ly = cap ? cap*ny : (dy*t-y-h*ny)/r;
           const lz = cap ? -cap*nz : (az+h*nz-t)/r;
+          if (hits) hits[k] = 1 + (h < length*.5 ? a : b);
           const color = h < length*.5 ? ca : cb;
           const light = (stick ? .72 : 1) * (.56 + .42*ly + .21*lz);
           const spec = Math.max(0, .21*lx + .34*ly + .916*lz);

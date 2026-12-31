@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
 
-/**
- * The viewer's single phone/landscape-phone breakpoint. Every surface that
- * switches between a desktop popover and a mobile sheet reads this constant so
- * the header, command deck and menus flip together.
- */
-export const MOBILE_MEDIA_QUERY = '(max-width: 640px), (max-height: 500px) and (max-width: 900px)';
+import { MOBILE_MEDIA_QUERY } from './mobile';
+export { MOBILE_MEDIA_QUERY };
 
 /** The query's answer right now; false where there is no matchMedia (jsdom, some webviews). */
 export function matchesMediaQuery(query: string): boolean {

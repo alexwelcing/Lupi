@@ -9,6 +9,8 @@
     ".": "./src/index.ts",
     "./Atoms": "./src/Atoms.tsx",
     "./sphereRaster": "./src/sphereRaster.ts",
+    "./moleculeRaster": "./src/moleculeRaster.ts",
+    "./scaleReading": "./src/scaleReading.ts",
     "./SoftwareAtoms": "./src/SoftwareAtoms.tsx",
     "./Bonds": "./src/Bonds.tsx",
     "./bondDetectCpu": "./src/bondDetectCpu.ts",

@@ -33,6 +33,7 @@ function oversizeMessage(title: string, atomCount: number, ceiling: number, suff
 
 interface GalleryLoadOptions {
   isCurrent?: ViewerLoadGuard;
+  source?: Blob;
   expectedAtoms?: number;
   maxAtoms?: number;
   includeScience?: boolean;
@@ -435,9 +436,9 @@ export async function loadGalleryExample(
     const STREAMING_BYTES_THRESHOLD = 5 * 1024 * 1024;
     const STREAMING_ATOM_THRESHOLD = 100_000;
     const looksDumpExt = /\.(lammpstrj|dump)$/i.test(example.file);
-    let blob: Blob | undefined;
+    let blob = options.source;
 
-    if (looksDumpExt) {
+    if (!blob && looksDumpExt) {
       const probe = await fetch(url, { headers: { Range: 'bytes=0-4095' } });
       if (!probe.ok && probe.status !== 206) {
         throw new Error(`Failed to fetch: ${probe.status}`);

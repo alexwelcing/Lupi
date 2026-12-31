@@ -3,6 +3,9 @@ export type ViewerOpenRequest =
       kind: 'gallery';
       id: string;
       history?: 'push' | 'replace' | 'none';
+      /** Reuse the original gallery response already fetched by the direct viewer. */
+      source?: Blob;
+      isCurrent?: () => boolean;
       expectedAtoms?: number;
       maxAtoms?: number;
       includeScience?: boolean;

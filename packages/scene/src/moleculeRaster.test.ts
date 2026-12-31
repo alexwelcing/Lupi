@@ -10,30 +10,35 @@ const stick: PickBonds = { pairs: Int32Array.of(0,1), radius: .16 };
 const side = 201;
 function target(n: number) {
   const data = new Uint8ClampedArray(4*side*side);
-  const draw = moleculeRaster({ width: side, height: side, data, colorSpace: 'srgb' }, n);
+  const hits = new Uint32Array(side * side);
+  const draw = moleculeRaster({ width: side, height: side, data, colorSpace: 'srgb' }, n, hits);
   const pixel = (x: number,y: number) => {
     const offset = 4*(y*side+x);
     return data.slice(offset,offset+4);
   };
-  return { draw, pixel };
+  return { draw, pixel, owner: (x: number, y: number) => hits[y*side+x] - 1 };
 }
 
 describe('individual atoms in motion', () => {
   for (const camera of [new PerspectiveCamera(50,1,.1,80), new OrthographicCamera(-2,2,2,-2,.1,80)]) {
     const p = camera.projectionMatrix;
     it('depth-tests atoms against both halves of a stick in ' + camera.type, () => {
-      const { draw, pixel } = target(3);
+      const { draw, pixel, owner } = target(3);
       const xyz = Float32Array.of(-1.4,0,-4, 1.4,0,-4, 0,0,-7);
       const slots = Uint8Array.of(0,1,0);
       const paint = (bonds: PickBonds | null) => draw(xyz,slots,[red,blue],bonds,new Matrix4(),p,.1,80);
       paint(stick);
       expect(pixel(78,100)[0]).toBeGreaterThan(pixel(78,100)[2]);
       expect(pixel(122,100)[0]).toBeLessThan(pixel(122,100)[2]);
+      expect(owner(78,100)).toBe(0);
+      expect(owner(122,100)).toBe(1);
       xyz[8] = -3;
       paint(stick);
+      expect(owner(107,100)).toBe(2);
       expect(pixel(107,100)[0]).toBeGreaterThan(pixel(107,100)[2]);
       paint(null);
       expect(pixel(140,100)[3]).toBe(0);
+      expect(owner(140,100)).toBe(-1);
     });
   }
 

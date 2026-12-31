@@ -60,13 +60,21 @@ export async function openMolecule(request: ViewerOpenRequest): Promise<ViewerOp
     }
 
     syncHistory(request);
+    const galleryCurrent = () => isCurrent() && (request.isCurrent?.() ?? true);
     const result = await loadGalleryExample(example, {
-      isCurrent,
+      isCurrent: galleryCurrent,
+      source: request.source,
       expectedAtoms: request.expectedAtoms,
       maxAtoms: request.maxAtoms,
       includeScience: request.includeScience,
     });
-    if (!isCurrent()) return { ok: false, message: 'Viewer load was superseded by newer navigation.' };
+    if (!galleryCurrent()) {
+      // An opening canvas can abort before another viewer load starts. Drop
+      // its loading marker so the regular viewer can retry even the same id.
+      const state = useStore.getState();
+      if (isCurrent() && state.activeCardId === request.id) state.clearFile();
+      return { ok: false, message: 'Viewer load was superseded by newer navigation.' };
+    }
     if (!result.ok && request.history !== 'none') clearFailedGalleryUrl(request.id);
     return result;
   }

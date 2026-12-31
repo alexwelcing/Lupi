@@ -1,19 +1,24 @@
+import { LayerActions } from './LayerActions';
 import { memo, useContext } from 'react';
 import { BrowseReturn } from '../viewer/browseHistory';
 import { ShareMolecule } from './ShareMolecule';
 import './header.css';
+import './headerPanels.css';
 import { useStore } from '../store';
 import { SavedViewButton } from '../SavedViewButton';
 import { LupiAgentDock } from '../LupiAgentDock';
 import { moleculePageIdFor, moleculePagePath } from '../moleculePage/pages';
+import type { HeaderCommand } from '../direct/handoff';
 
 export const AppHeader = memo(function AppHeader({
+  request,
   isMobile,
   clearLoadedFile,
   inspect,
   fieldsOpen,
   toggleFields,
 }: {
+  request?: HeaderCommand;
   isMobile: boolean;
   clearLoadedFile: () => void;
   inspect: () => void;
@@ -59,29 +64,11 @@ export const AppHeader = memo(function AppHeader({
         </a>
       ) : <div className="viewer-identity">{identity}</div>}
       {atomCount > 0 && (
-        <div className="viewer-layers">
-          <button className="viewer-action" type="button" onClick={toggleFields} title="Density and potential"
-            aria-pressed={fieldsOpen} aria-controls={fieldsOpen ? 'viewer-fields' : undefined} aria-label="Fields">
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
-              <path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5" />
-            </svg>
-            <span>Fields</span>
-          </button>
-          <button className="viewer-action" type="button" onClick={inspect} title="Subatomic view"
-            aria-haspopup="dialog" aria-label="Subatomic view">
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <circle cx="12" cy="12" r="9.5" strokeDasharray="1.8 2" />
-              <circle cx="9" cy="10" r="2.4" fill="currentColor" />
-              <circle cx="15.3" cy="11" r="2.6" />
-              <circle cx="11" cy="16" r="2.2" />
-            </svg>
-            <span>Subatomic</span>
-          </button>
-        </div>
+        <LayerActions fieldsOpen={fieldsOpen} inspect={inspect} toggleFields={toggleFields} />
       )}
-      {pageId && fileName && <ShareMolecule key={pageId} pageId={pageId} title={fileName} compact={isMobile} />}
-      {fileName && <SavedViewButton compact={isMobile} />}
-      <LupiAgentDock compact={isMobile} />
+      {pageId && fileName && <ShareMolecule key={pageId} pageId={pageId} title={fileName} compact={isMobile} requestOpen={request === 'share'} />}
+      {fileName && <SavedViewButton compact={isMobile} requestOpen={request === 'save'} />}
+      <LupiAgentDock compact={isMobile} requestOpen={request === 'account'} />
     </header>
   );
 });
