@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { fieldHandler } from './fields.mjs';
 import { createServer } from 'node:http';
 import {
   BrowserRenderError,
@@ -143,14 +144,17 @@ export function createRenderHttpServer({
   renderDeadlineMs: suppliedDeadlineMs = DEFAULT_RENDER_DEADLINE_MS,
   renderJob = enqueueRender,
   readLaneState = rendererLaneState,
+  fieldPython,
 } = {}) {
   const token = requireRendererToken({ RENDERER_TOKEN: suppliedToken });
   const renderDeadlineMs = parseDeadline(suppliedDeadlineMs);
+  const fields = fieldPython && fieldHandler(token, fieldPython);
   const server = createServer(async (request, response) => {
     if (request.method === 'GET' && request.url === '/health') {
       sendJson(response, 200, {
         ok: true,
         service: 'lupi-render-backend',
+        ...(fields && { fields: 'lupine.fields.v1' }),
         requestProtocol: RENDERER_REQUEST_PROTOCOL,
         responseProtocol: RENDERER_RESPONSE_PROTOCOL,
         profile: {
@@ -163,7 +167,8 @@ export function createRenderHttpServer({
       });
       return;
     }
-    if (request.url !== '/render') {
+    const fieldRequest = fields && request.url === '/v1/subatomic';
+    if (!fieldRequest && request.url !== '/render') {
       sendJson(response, 404, { error: { code: 'NOT_FOUND', message: 'Not found.' } });
       return;
     }
@@ -171,7 +176,7 @@ export function createRenderHttpServer({
       sendJson(
         response,
         405,
-        { error: { code: 'METHOD_NOT_ALLOWED', message: 'POST /render is required.' } },
+        { error: { code: 'METHOD_NOT_ALLOWED', message: 'POST is required.' } },
         { allow: 'POST' },
       );
       return;
@@ -192,6 +197,8 @@ export function createRenderHttpServer({
       request.resume();
       return;
     }
+
+    if (fieldRequest) return fields(request, response);
 
     try {
       const deadlineAt = Date.now() + renderDeadlineMs;
@@ -229,7 +236,7 @@ export async function startRenderServer(environment = process.env) {
   const token = requireRendererToken(environment);
   const port = parsePort(environment.PORT, 8080, 'PORT');
   const renderDeadlineMs = parseDeadline(environment.RENDER_DEADLINE_MS);
-  const server = createRenderHttpServer({ token, renderDeadlineMs });
+  const server = createRenderHttpServer({ token, renderDeadlineMs, fieldPython: environment.RHIZO_PYTHON });
   await new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
     server.once('error', onError);

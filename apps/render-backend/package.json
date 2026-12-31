@@ -9,7 +9,7 @@
   "scripts": {
     "lint": "eslint .",
     "start": "node src/supervisor.mjs",
-    "test": "node --test src/protocol.test.mjs src/server.test.mjs"
+    "test": "node --test src/protocol.test.mjs src/server.test.mjs src/fields.test.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
