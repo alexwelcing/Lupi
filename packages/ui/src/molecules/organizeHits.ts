@@ -1,6 +1,5 @@
 import { MEASURED_PROPERTIES, facetMatch, isFacetId, molarMass, type FacetId } from '@atlas/core';
-import { facetsOf, factsFor } from '../library/libraryFacts';
-import { galleryEvidence } from '../switcher/switchIndex';
+import { facetsOf, factsFor, galleryEvidence } from '../library/libraryFacts';
 import type { MoleculeHit } from './types';
 
 /**

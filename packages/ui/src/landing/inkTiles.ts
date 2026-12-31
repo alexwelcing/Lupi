@@ -1,26 +1,6 @@
-/**
- * inkTiles.ts — the ink tiles: molecule wall tiles and finder rows drawn as
- * the molecule's own ink drawing (`/og/m/<id>-ink.svg`, the /m page's
- * drawing at its opening pose), which light up into the 3D molecule on tap.
- *
- * What the hand-off needs, per molecule with a page, comes from the
- * molecule-pages manifest (`/m/manifest.json`, scripts/molecule-pages):
- * the drawing's opening pose (the baton's view direction, so the 3D view
- * opens at the angle the tile shows), its drawn radius and the viewer's fit
- * radius (so the relay stage draws it at the size the 3D view will).
- * Fetched once, at idle; a tap before it arrives still opens in ink, from
- * the viewer's own angle.
- *
- * The drawing's model (`/og/m/<id>-ink.json`, a couple of kB) is fetched as
- * a finger or pointer reaches a tile, so the relay can hand the visitor a
- * drawing they can keep turning while the 3D view loads (the hero's relay,
- * for every molecule with a page); the pose they leave is where 3D opens.
- *
- * Imports only the gallery page list, the ink drawing's pure math and the
- * element table: safe for the landing chunk (no three).
- */
+/** Gallery drawings and the geometry used to turn them while the viewer loads. */
 import { getElementSpecBySymbol } from '@atlas/core';
-import { hasMoleculePage, moleculeInkPath } from '../moleculePage/pages';
+import { hasMoleculePage, MOLECULE_PAGE_IDS, moleculeInkPath } from '../moleculePage/pages';
 import { inkViewDir, type InkModel, type InkPose } from '../moleculePage/ink';
 
 export interface InkTile {
@@ -32,60 +12,19 @@ export interface InkTile {
   fit: number;
 }
 
-const MANIFEST_URL = '/m/manifest.json';
+// Use the page generator's exact values, even before a tile is visible.
+// Alternate hosts without the web build plugin can use a loaded model.
+declare const __LUPI_INK_TILES__: [number, number, number, number][];
+const tiles = typeof __LUPI_INK_TILES__ === 'undefined' ? undefined : __LUPI_INK_TILES__;
 
-let tiles: Map<string, InkTile> | null = null;
-let pending: Promise<Map<string, InkTile>> | null = null;
-
-function finite(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-function parseManifest(raw: unknown): Map<string, InkTile> {
-  const out = new Map<string, InkTile>();
-  const pages = (raw as { pages?: unknown } | null)?.pages;
-  if (!Array.isArray(pages)) return out;
-  for (const entry of pages) {
-    const page = entry as { id?: unknown; pose?: unknown; inkRadius?: unknown; fit?: unknown };
-    if (typeof page.id !== 'string' || !Array.isArray(page.pose)) continue;
-    const [azimuth, elevation] = page.pose as unknown[];
-    if (!finite(azimuth) || !finite(elevation) || !finite(page.inkRadius) || !finite(page.fit)) continue;
-    out.set(page.id, { pose: { azimuth, elevation }, inkRadius: page.inkRadius, fit: page.fit });
-  }
-  return out;
-}
-
-/** Fetch the manifest once (never rejects; an empty map when it is unavailable). */
-export function loadInkTiles(): Promise<Map<string, InkTile>> {
-  if (tiles) return Promise.resolve(tiles);
-  if (pending) return pending;
-  if (typeof fetch === 'undefined') return Promise.resolve(new Map());
-  pending = fetch(MANIFEST_URL, { credentials: 'same-origin' })
-    .then((response) => (response.ok ? response.json() : null))
-    .then((raw) => {
-      tiles = parseManifest(raw);
-      return tiles;
-    })
-    .catch(() => {
-      // Retry on the next call (an offline blip should not cost the session its poses).
-      pending = null;
-      return new Map<string, InkTile>();
-    });
-  return pending;
-}
-
-/** Warm the shared pose manifest when the browser is idle. */
-export function preloadInkTiles(): void {
-  if (tiles || pending || typeof window === 'undefined') return;
-  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
-    .requestIdleCallback;
-  if (idle) idle(() => void loadInkTiles(), { timeout: 2500 });
-  else setTimeout(() => void loadInkTiles(), 1200);
-}
-
-/** The hand-off data for a molecule, when the manifest has arrived. */
 export function inkTileFor(id: string): InkTile | null {
-  return tiles?.get(id) ?? null;
+  const entry = tiles?.[MOLECULE_PAGE_IDS.indexOf(id)];
+  if (entry) {
+    const [azimuth, elevation, inkRadius, fit] = entry;
+    return { pose: { azimuth, elevation }, inkRadius, fit };
+  }
+  const model = inkModelFor(id);
+  return model ? inkTileFromModel(model) : null;
 }
 
 /** The ink drawing a tile shows, or null when the molecule has no page (and so no drawing). */
@@ -103,6 +42,11 @@ export function inkTileViewDir(tile: InkTile): [number, number, number] {
 const models = new Map<string, InkModel>();
 const modelPending = new Map<string, Promise<InkModel | null>>();
 
+/** Only the homepage imports the question drawings. They are visible on first paint. */
+export function primeInkModels(entries: [string, InkModel][]) {
+  for (const [id, model] of entries) models.set(id, model);
+}
+
 /** `/og/m/<id>-ink.json`: the drawing's model. */
 export function inkModelPath(id: string): string {
   return `/og/m/${encodeURIComponent(id)}-ink.json`;
@@ -110,12 +54,21 @@ export function inkModelPath(id: string): string {
 
 function isInkModel(raw: unknown): raw is InkModel {
   const m = raw as Partial<InkModel> | null;
-  return Boolean(
-    m
-      && Array.isArray(m.p) && Array.isArray(m.k) && Array.isArray(m.b) && Array.isArray(m.kinds)
-      && Array.isArray(m.detents) && m.p.length === m.k.length * 3
-      && finite(m.radius) && m.opening && finite(m.opening.azimuth) && finite(m.opening.elevation),
-  );
+  if (!m || !Array.isArray(m.p) || !Array.isArray(m.k) || !Array.isArray(m.kinds) ||
+      !Array.isArray(m.b) || !Array.isArray(m.detents)) return false;
+  const { p, k, kinds, b, bk, radius, opening } = m;
+  const indices = (values: number[], limit: number) =>
+    values.every(i => Number.isInteger(i) && i >= 0 && i < limit);
+
+  // Both the static image and the turntable dereference these arrays.
+  return k.length > 0 && p.length === k.length * 3 && p.every(Number.isFinite)
+    && indices(k, kinds.length) && b.length % 2 === 0 && indices(b, k.length)
+    && (bk === undefined || (Array.isArray(bk) && bk.length * 2 === b.length && indices(bk, 3)))
+    && kinds.every(kind => /^[A-Z][a-z]?$/.test(kind?.s) && /^#[a-f0-9]{6}$/i.test(kind?.c)
+      && Number.isFinite(kind.r) && kind.r > 0)
+    && typeof radius === 'number' && Number.isFinite(radius) && radius > 0
+    && Number.isFinite(opening?.azimuth) && Number.isFinite(opening?.elevation)
+    && m.detents.every(d => Number.isFinite(d?.azimuth) && Number.isFinite(d?.elevation) && typeof d.label === 'string');
 }
 
 /** Fetch a molecule's drawing model once (null when it has no page or the fetch fails). */
@@ -149,8 +102,7 @@ export function inkModelFor(id: string): InkModel | null {
 }
 
 /**
- * The hand-off data from the model itself (when the manifest has not
- * arrived): its opening pose, drawn radius, and the viewer's fit radius
+ * The model also carries its opening pose, drawn radius, and fit radius
  * (bounds half-diagonal plus the largest ball-and-stick radius present).
  */
 export function inkTileFromModel(model: InkModel): InkTile {

@@ -1,4 +1,6 @@
 import { directControls } from './directControls';
+import { MOLECULE_PAGE_IDS } from '../../packages/ui/src/moleculePage/pages';
+import { HOME_QUESTIONS } from '../../packages/ui/src/viewer/homeGuide';
 import { defineConfig, normalizePath, transformWithEsbuild, type Plugin } from 'vite';
 import { TRACKER_SOURCE } from '../mcp-worker/src/audience-tracker';
 import { tsImport } from 'tsx/esm/api';
@@ -308,7 +310,7 @@ function directModelsPlugin(): Plugin {
 }
 
 /**
- * Molecule pages in development.
+ * Molecule pages and gallery opening poses.
  *
  * The build writes the zero-canvas pages (/m/<id>), their cards and desk
  * models into dist after `vite build` (scripts/generate-molecule-pages.mts).
@@ -316,12 +318,27 @@ function directModelsPlugin(): Plugin {
  * so /m/caffeine works under `pnpm dev` too, with the page script hot from
  * src/molecule.ts.
  */
-function moleculePagesDevPlugin() {
+function moleculePagesPlugin() {
   const repoRoot = path.resolve(__dirname, '../..');
   const buildModule = path.resolve(repoRoot, 'scripts/molecule-pages/build.mts');
   return {
-    name: 'lupi-molecule-pages-dev',
-    apply: 'serve' as const,
+    name: 'lupi-molecule-pages',
+    async config() {
+      // An immediate keyboard pick needs the pose before any art has loaded.
+      // Keep the full public manifest for the Worker and external clients.
+      const mod = await tsImport(buildModule, import.meta.url) as typeof import('../../scripts/molecule-pages/build.mts');
+      const site = mod.loadMoleculeSite(repoRoot);
+      const { pages } = mod.moleculeManifest(site, false);
+      if (pages.length !== MOLECULE_PAGE_IDS.length || pages.some((p, i) => p.id !== MOLECULE_PAGE_IDS[i])) {
+        throw new Error('Molecule poses must match the gallery page order.');
+      }
+      const poses = pages.map(p => [...p.pose, p.inkRadius, p.fit]);
+      const questions = Object.keys(HOME_QUESTIONS).map(id => [id, site.byId.get(id)!.model]);
+      return { define: {
+        __LUPI_INK_TILES__: JSON.stringify(poses),
+        __LUPI_QUESTION_MODELS__: JSON.stringify(questions),
+      } };
+    },
     configureServer(server: any) {
       let site: any = null;
       const load = async () => {
@@ -495,7 +512,7 @@ export default defineConfig(({ command }) => ({
     galleryAssetUploadPlugin(),
     directModelsPlugin(),
     finderChipsPlugin(),
-    moleculePagesDevPlugin(),
+    moleculePagesPlugin(),
     dailyDevPlugin(),
     pruneExternalHostedAssets(),
   ],

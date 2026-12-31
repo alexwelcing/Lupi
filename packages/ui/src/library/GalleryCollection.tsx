@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { InkImage } from '../landing/InkImage';
 import { ALL_DOMAINS, SOURCE_FILTERS, type Domain, type GalleryExample, type SourceFilter } from '../gallery/catalog';
 import { useGalleryFilters } from '../gallery/useGalleryFilters';
 import { galleryNomenclatureTags, nomenclatureForGalleryId } from '../galleryNomenclature';
 import { LOCAL_MOLECULES } from '../landing/moleculeIndex';
 import { lightInkTile, openLocalMolecule, previewRectIn } from '../landing/MoleculeFinder';
-import { inkTileSrc, prefetchInkModel, preloadInkTiles } from '../landing/inkTiles';
+import { inkTileSrc, prefetchInkModel } from '../landing/inkTiles';
 import type { FunctionalGroupId } from '../organicFunctionalGroups';
 import { useLibraryQuery } from './useLibraryQuery';
 import { hasMoleculePage, moleculePagePath } from '../moleculePage/pages';
@@ -32,7 +33,6 @@ export function GalleryCollection() {
   useEffect(() => {
     setSearch(query.q);
   }, [query.q, setSearch]);
-  useEffect(() => preloadInkTiles(), []);
 
   const open = (event: React.MouseEvent<HTMLAnchorElement>, example: GalleryExample) => {
     if (example.route || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
@@ -140,7 +140,7 @@ export function GalleryCollection() {
                 >
                   <span className="library-card-head">
                     {ink ? (
-                      <img className="ink-tile" src={ink} alt="" width="44" height="44" loading="lazy" decoding="async" />
+                      <InkImage className="ink-tile" id={example.id} size={44} />
                     ) : image ? (
                       <img src={image} alt="" width="44" height="44" loading="lazy" decoding="async" />
                     ) : (

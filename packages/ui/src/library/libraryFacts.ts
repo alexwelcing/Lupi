@@ -12,13 +12,19 @@ import rawFacts from './library-facts.json';
 const FILE = rawFacts as unknown as LibraryFactsFile;
 
 const SHEET: Record<string, unknown> = propertySheet.entries;
+
+/** The switcher and search tools use the same reference values as the derived facts. */
+export function galleryEvidence(id: string) {
+  return parsePropertyEvidence(SHEET[id]);
+}
+
 const FACTS = new Map<string, Partial<Record<FacetId, number>>>();
 const DERIVED = new Map<string, ReadonlySet<string>>();
 for (const entry of gallery) {
   const key = `gallery:${entry.id}`;
   const stored = FILE.entries[key];
   if (!stored) continue;
-  const { facts, derived } = galleryFacts(entry, stored, parsePropertyEvidence(SHEET[entry.id]));
+  const { facts, derived } = galleryFacts(entry, stored, galleryEvidence(entry.id));
   FACTS.set(key, facts);
   DERIVED.set(key, new Set(derived));
 }

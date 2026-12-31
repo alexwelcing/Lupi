@@ -217,7 +217,7 @@ function layout(relay: Relay): void {
   } else if (relay.inkSrc) {
     // The drawing at the size the viewer will fit the molecule (its widest
     // turn fills 88 % of the square), in the viewer's perspective, or a
-    // plate-sized square before the manifest has said.
+    // plate-sized square if this host lacks the opening pose.
     const short = Math.min(width, height);
     const tile = relay.inkTile;
     const fit = tile ? viewerFitFor(width, height, tile.fit) : null;

@@ -11,10 +11,7 @@ const { openMolecule, openPubChemMolecule } = vi.hoisted(() => ({
   openPubChemMolecule: vi.fn(async () => ({ name: 'x', atomCount: 1, cid: 1 })),
 }));
 vi.mock('../viewer/openMolecule', () => ({ openMolecule }));
-vi.mock('../molecules/pubchemLoad', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../molecules/pubchemLoad')>();
-  return { ...actual, openPubChemMolecule };
-});
+vi.mock('../molecules/pubchemLoad', () => ({ openPubChemMolecule }));
 
 import { MoleculeFinder, mergeFinderResults } from './MoleculeFinder';
 import { MoleculeWall } from './MoleculeWall';
@@ -83,10 +80,8 @@ describe('MoleculeFinder', () => {
     const input = screen.getByRole('combobox', { name: 'Type a molecule' });
     fireEvent.change(input, { target: { value: 'ibuprofen' } });
     expect(searchLocalMolecules('ibuprofen')).toEqual([]);
-    await act(async () => {
-      fireEvent.click(within(screen.getByRole('option', { name: /Look up on PubChem/ })).getByRole('button'));
-    });
-    expect(openPubChemMolecule).toHaveBeenCalledWith({ name: 'ibuprofen' });
+    fireEvent.click(within(screen.getByRole('option', { name: /Look up on PubChem/ })).getByRole('button'));
+    await waitFor(() => expect(openPubChemMolecule).toHaveBeenCalledWith({ name: 'ibuprofen' }));
     expect(openMolecule).not.toHaveBeenCalled();
   });
 
@@ -112,8 +107,8 @@ describe('MoleculeFinder', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Search molecules' }));
     await waitFor(() => expect(openMolecule).toHaveBeenCalledWith({ kind: 'gallery', id: 'alanine_dipeptide', history: 'push' }));
     fireEvent.change(input, { target: { value: '548' } });
-    await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
-    expect(openPubChemMolecule).toHaveBeenCalledWith({ cid: 548 });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(openPubChemMolecule).toHaveBeenCalledWith({ cid: 548 }));
   });
 
   it('uses reviewed filters across the whole gallery and clears the choices on Escape', () => {
