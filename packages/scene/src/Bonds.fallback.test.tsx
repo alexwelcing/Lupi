@@ -103,6 +103,64 @@ describe('bond inference backend fallback', () => {
     } finally { await renderer.unmount(); }
   });
 
+  it.each([false, true])('draws and reports complete single-frame distance pairs immediately (GPU %s)', async (useGpu) => {
+    const frame = { ...inferableFrame(), periodic: false };
+    frame.positions[3] = 1.65;
+    const onBondsUpdate = vi.fn();
+    const props = {
+      frame, singleFrame: true, useGpu, inferenceAllowed: true, onBondsUpdate,
+      recipe: 'lupi-bonds.distance.v1' as const, tolerance: 0.45,
+    };
+    const renderer = await ReactThreeTestRenderer.create(React.createElement(Bonds, props));
+    const expectPairs = (pairs: number[], hidden = '') => {
+      const mesh = renderer.scene.children[0].instance as THREE.Mesh<THREE.InstancedBufferGeometry>;
+      expect(mesh.geometry.instanceCount).toBe(pairs.length / 2);
+      expect(Array.from(mesh.geometry.attributes[BOND_ATTR.pair].array).slice(0, pairs.length)).toEqual(pairs);
+      const report = onBondsUpdate.mock.calls.at(-1)?.[0];
+      expect(report).toMatchObject({ source: 'cpu', count: pairs.length / 2, detail: {
+        recipe: props.recipe, distance: { hidden, pairs: new Int32Array(pairs) },
+      } });
+      expect(report.detail.coverage).toBeUndefined();
+    };
+    try {
+      expectPairs([0, 1]);
+      await renderer.update(React.createElement(Bonds, { ...props, hiddenAtomTypes: new Set([8]) }));
+      expectPairs([], '8');
+      await renderer.update(React.createElement(Bonds, { ...props, tolerance: 0.05 }));
+      expectPairs([]);
+      await renderer.update(React.createElement(Bonds, { ...props, frame: { ...inferableFrame(), periodic: false }, tolerance: 0.05 }));
+      expectPairs([0, 1]);
+      expect(fallbackMocks.deliverWorkerMessage).toBeNull();
+      expect(fallbackMocks.workerPostMessage).not.toHaveBeenCalled();
+      expect(fallbackMocks.gpuCompute).not.toHaveBeenCalled();
+    } finally { await renderer.unmount(); }
+  });
+
+  it('keeps 128 atoms synchronous and resumes worker inference at 129', async () => {
+    const makeFrame = (natoms: number): Frame => {
+      const positions = new Float32Array(natoms * 3);
+      for (let i = 0; i < natoms; i++) positions[3 * i] = Math.floor(i / 2) * 4 + (i % 2) * 1.2;
+      return {
+        ...inferableFrame(), periodic: false, natoms, positions,
+        ids: Int32Array.from({ length: natoms }, (_, i) => i + 1), types: new Int32Array(natoms).fill(6),
+      };
+    };
+    const onBondsUpdate = vi.fn();
+    const render = (natoms: number) => React.createElement(Bonds, {
+      frame: makeFrame(natoms), singleFrame: true, useGpu: false, inferenceAllowed: true,
+      recipe: 'lupi-bonds.distance.v1', onBondsUpdate,
+    });
+    const renderer = await ReactThreeTestRenderer.create(render(128));
+    try {
+      const report = onBondsUpdate.mock.calls.at(-1)?.[0];
+      expect(report).toMatchObject({ source: 'cpu', count: 64 });
+      expect(sameArtifactBondPairs(report.detail.distance.pairs, Int32Array.from({ length: 128 }, (_, i) => i), 128)).toBe(true);
+      expect(fallbackMocks.deliverWorkerMessage).toBeNull();
+      await renderer.update(render(129));
+      await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(1));
+    } finally { await renderer.unmount(); }
+  });
+
   it('commits the complete bounded distance snapshot while the live worker is pending', async () => {
     const frame = { ...inferableFrame(), periodic: false };
     const snapshot = artifactDistanceBondSnapshot(frame, 0.45);

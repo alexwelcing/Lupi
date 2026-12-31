@@ -295,6 +295,8 @@ interface BondsProps {
    *  object). Frames of one trajectory share it; a new value is a different
    *  molecule even when its atom count and types match the previous one. */
   sourceKey?: object | null;
+  /** The owner has a single, complete, static frame. */
+  singleFrame?: boolean;
   /** The frame's bond rule (the owner's resolveFrameRecipe). With the
    *  molecular recipe the layer draws `perceivedBonds` and never posts to the
    *  worker or the GPU. */
@@ -372,6 +374,7 @@ export function Bonds({
   atomColorSource = 'colormap',
   hiddenAtomTypes = new Set<number>(),
   sourceKey,
+  singleFrame = false,
   recipe = null,
   perceivedBonds = null,
   showBondContacts = true,
@@ -411,8 +414,19 @@ export function Bonds({
   const inferenceAllowed = topologyMode === 'infer';
   // The molecular graph is computed for exactly this frame on the main thread.
   const molecular = inferenceAllowed && recipe === MOLECULAR_RECIPE_ID && perceivedBonds !== null;
+  // Avoid a worker round trip and a second shader compilation after first
+  // paint. At most 8,128 candidate pairs. Use the existing distance kernel,
+  // and leave any unsupported or incomplete result to normal dispatch.
+  const smallStill = singleFrame && visible && frame.natoms >= 2 && frame.natoms <= 128;
+  const distanceSnapshot = useMemo(
+    () => (smallStill || artifactSpecId) && inferenceAllowed && recipe === DISTANCE_RECIPE_ID
+      ? artifactDistanceBondSnapshot(frame, tolerance, artifactSpecId ? undefined : maxBondLength)
+      : null,
+    [smallStill, artifactSpecId, inferenceAllowed, recipe, frame, tolerance, maxBondLength],
+  );
+  const synchronous = molecular || (smallStill && distanceSnapshot !== null);
   const forceGpu = !hasSourceTopology && inferenceAllowed && !molecular && (frame?.natoms ?? 0) > FORCE_GPU_ATOM_THRESHOLD;
-  const wantGpu = inferenceAllowed && shouldUseGpuBondInference(
+  const wantGpu = inferenceAllowed && !synchronous && shouldUseGpuBondInference(
     frame?.natoms ?? 0,
     frame?.bonds,
     useGpu,
@@ -444,7 +458,8 @@ export function Bonds({
   const [detectedBondPairs, setBondPairs] = useState<Int32Array>(EMPTY_BOND_PAIRS);
   const [detectedBondDistances, setBondDistances] = useState<Float32Array>(EMPTY_BOND_DISTANCES);
   const [detectedBondSource, setDetectedBondSource] = useState<'cpu' | 'gpu' | 'none'>('none');
-  const [coverage, setCoverage] = useState<BondsUpdateDetail['coverage']>();
+  const [dispatchCoverage, setCoverage] = useState<BondsUpdateDetail['coverage']>();
+  const coverage = synchronous ? undefined : dispatchCoverage;
   // Molecular: the same filter as the atom card, MCP and exports.
   const drawnMolecular = useMemo(
     () => (molecular && perceivedBonds
@@ -462,22 +477,16 @@ export function Bonds({
       : null,
     [artifactSpecId, hasSourceTopology, frame],
   );
-  const artifactDistanceBonds = useMemo(
-    () => artifactSpecId && inferenceAllowed && recipe === DISTANCE_RECIPE_ID
-      ? artifactDistanceBondSnapshot(frame, tolerance)
-      : null,
-    [artifactSpecId, inferenceAllowed, recipe, frame, tolerance],
-  );
-  const artifactBonds = artifactSourceBonds ?? artifactDistanceBonds;
+  const snapshot = artifactSourceBonds ?? distanceSnapshot;
   const { pairs: bondPairs, distances: bondDistances } = useMemo(
-    () => drawnMolecular ?? filterHiddenTypeBonds(frame, artifactBonds?.pairs ?? detectedBondPairs, artifactBonds?.distances ?? detectedBondDistances, hiddenAtomTypes),
+    () => drawnMolecular ?? filterHiddenTypeBonds(frame, snapshot?.pairs ?? detectedBondPairs, snapshot?.distances ?? detectedBondDistances, hiddenAtomTypes),
     // The key binds contents even if the store reuses its hidden-types array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drawnMolecular, artifactBonds, frame, detectedBondPairs, detectedBondDistances, hiddenAtomTypesKey],
+    [drawnMolecular, snapshot, frame, detectedBondPairs, detectedBondDistances, hiddenAtomTypesKey],
   );
   const bondKinds = drawnMolecular?.kinds ?? null;
   const bondCount = bondPairs.length / 2;
-  const bondSource: 'cpu' | 'gpu' | 'none' = drawnMolecular || artifactBonds ? 'cpu' : detectedBondSource;
+  const bondSource: 'cpu' | 'gpu' | 'none' = drawnMolecular || snapshot ? 'cpu' : detectedBondSource;
   const onBondsUpdateRef = useRef(onBondsUpdate);
 
   useEffect(() => {
@@ -500,7 +509,7 @@ export function Bonds({
 
   // ─── Web Worker lifecycle ──────────────────────────────────────────
   useEffect(() => {
-    if (!inferenceAllowed || forceGpu || molecular) return;
+    if (!inferenceAllowed || forceGpu || synchronous) return;
     let worker: Worker | null = null;
     let active: number | null = null;
 
@@ -578,7 +587,7 @@ export function Bonds({
       workerRef.current = null;
       invalidateWorker();
     };
-  }, [inferenceAllowed, forceGpu, molecular, clearBondState, invalidateWorker]);
+  }, [inferenceAllowed, forceGpu, synchronous, clearBondState, invalidateWorker]);
 
   // ─── Dispatch bond detection to worker (debounced) ─────────────────
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -607,8 +616,8 @@ export function Bonds({
     // Switching to CPU invalidates a previous GPU recovery.
     if (gpuActive) return;
     if (recoveryRef.current) invalidateWorker();
-    if (molecular) {
-      // Drawn from the synchronous molecular graph; nothing to detect. Forget
+    if (synchronous) {
+      // Drawn from the synchronous graph; nothing to detect. Forget
       // the last dispatch so a switch back to distance detects afresh.
       cpuDispatchGenRef.current += 1;
       cpuAcceptFromRef.current = cpuDispatchGenRef.current + 1;
@@ -789,7 +798,7 @@ export function Bonds({
         debounceRef.current = null;
       }
     };
-  }, [frame, maxBondLength, tolerance, gpuActive, molecular, visible, skipDetection, clearBondState, hasSourceTopology, inferenceAllowed, typeSemanticsKey, sourceKey, forceGpu, invalidateWorker]);
+  }, [frame, maxBondLength, tolerance, gpuActive, synchronous, visible, skipDetection, clearBondState, hasSourceTopology, inferenceAllowed, typeSemanticsKey, sourceKey, forceGpu, invalidateWorker]);
 
   // ─── GPU dispatch ──────────────────────────────────────────────────
   // Runs only when gpuActive is true. Mirrors the worker effect's contract:
@@ -1417,12 +1426,12 @@ export function Bonds({
   // This receipt follows the endpoint, colour and radius layout effects.
   // A partial capacity or asynchronous inference result may never acknowledge it.
   useLayoutEffect(() => {
-    const receipt = (artifactBonds || drawnMolecular) && geometry.instanceCount === bondCount
+    const receipt = (snapshot || drawnMolecular) && geometry.instanceCount === bondCount
       ? artifactSpecId ?? null : null;
     for (const tierMaterial of resources.materials.values()) {
       tierMaterial.userData[LUPI_APPLIED_ARTIFACT_SPEC_ID_KEY] = receipt;
     }
-  }, [artifactBonds, drawnMolecular, artifactSpecId, geometry, material, resources, bondCount]);
+  }, [snapshot, drawnMolecular, artifactSpecId, geometry, material, resources, bondCount]);
 
   // ─── The drawn bonds, for the picker ─────────────────────────────
   // Per-bond radius where it is not simply radius × the kind's scale:
