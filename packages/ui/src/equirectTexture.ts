@@ -123,6 +123,19 @@ export function createGradientEquirectTexture(
   style: BackgroundGradientStyle = 'linear',
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
+  // Solid plates have no directional detail. A regular one-texel texture
+  // also avoids converting a 2K panorama to six 1024² cube faces.
+  if (top === bottom) {
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = top;
+    ctx.fillRect(0, 0, 1, 1);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+    return texture;
+  }
   canvas.height = height;
   canvas.width = height * EQUIRECT_ASPECT;
   const ctx = canvas.getContext('2d')!;

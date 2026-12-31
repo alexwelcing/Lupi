@@ -11,6 +11,7 @@ import {
   AtomsTransmission,
   MAX_TRANSMISSION_ATOMS,
   transmissionQuality,
+  resolveAtomQualityTier,
   suggestOcclusionRadius,
   suggestContactRange,
   useAtomClusters,
@@ -660,7 +661,8 @@ export function ViewerScene({
         backdropRadius={backdropRadius}
       />
       <RemixBackdropFade />
-      <SceneLighting />
+      <SceneLighting samplesEnvironment={transmissionActive ||
+        Boolean(renderedFrame && !software && resolveAtomQualityTier(atomQualityTier, renderedFrame.natoms) > 0)} />
 
       {currentFrame && (
         <group>
