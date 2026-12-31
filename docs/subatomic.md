@@ -14,9 +14,12 @@ the molecular orientation unchanged. Escape returns to the viewer.
 
 The first view runs in the browser. To calculate molecular fields, check
 the total charge and spin multiplicity (2S + 1) and choose **Calculate with
-Rhizo**. Only that action sends the current elements and coordinates,
-including hidden atoms, and those two numbers to the configured solver.
-Measuring an axis sends a temporary calculation ID and the requested points.
+Rhizo**. This sends the current elements and coordinates, including hidden
+atoms, and those two numbers to the solver. On [Lupi Live](https://lupi.live/?sim=water),
+exact public examples such as gallery water work anonymously. Sign in under
+Account for other inputs, including edited structures and electronic states.
+Measuring a new axis sends a temporary calculation ID and the requested points.
+On Lupi Live it also returns the encrypted calculation state to the solver.
 Closing the view or cancelling stops the request. Changing the electronic
 state discards the result. See [privacy](privacy.md).
 
@@ -85,17 +88,18 @@ In **Density change** or **Potential** after a successful solve, choose
 other nucleus defaults to A. Use the dropdown to change A. **Align slice**
 places the A → B line in the section without moving the probe. The probe
 is fixed to the input geometry even if the camera rotates. Its marker is
-hidden when outside the section. An older server without direct probe
+hidden when outside the section. If it lies in the section beyond the edge
+of the screen, **Fit probe** adjusts zoom to reveal it. An older server without direct probe
 support only supplies the grid.
 
 - **Between** covers 10–90% of A → B in 5% steps, opening at the midpoint.
 - **Beyond B** continues along that direction, 1.0–3.5 Å past B at 0.1 Å
   intervals. It opens at 1.8 Å. These ranges are separate.
-- One request evaluates all 43 points and both quantities from the cached
+- One request evaluates all 43 points and both quantities from the solved
   density matrices. Dragging the slider, changing the quantity and returning
   to an already measured axis in the same solution require no new solver
-  work. Selecting a different A requests that axis. An evicted state requires
-  another explicit solve. Closing a pending profile cancels it.
+  work. Selecting a different A requests that axis. An expired or evicted
+  state requires another explicit solve. Closing a pending profile cancels it.
 - The plot uses a linear vertical axis fitted to the current range. Compare
   the numbers when changing ranges. Grid colours use fixed symmetric log
   scales clipped at ±24 V and ±0.2 e/Å³. Hatching marks missing samples.
@@ -109,7 +113,7 @@ support only supplies the grid.
 
 ## Local setup
 
-The usual Lupi build works independently. With the two feature branches in
+The usual Lupi build works independently. With Lupi and Lupine Rhizo in
 sibling checkouts, follow [development](development.md) for Node and pnpm.
 From the Lupi root, use a Python environment with a supported PySCF wheel.
 
@@ -134,8 +138,9 @@ wire format, resource limits and verification against direct integrals.
 After setup, run `pnpm check:subatomic` from Lupi. It finds the sibling
 Rhizo checkout and uses the active Python environment. Override with
 `--rhizo PATH --python PATH` if needed. No running viewer is required.
-The checks use the gallery files, exercise the real preview worker and
-test the numerical service, cache and failure cases.
+Install Rhizo into that interpreter as shown above. The checks use the
+gallery files, verify anonymous access fingerprints, exercise the preview
+worker, run numerical controls and test real local and hosted solver jobs.
 
 | Example | Observation to verify |
 | --- | --- |
@@ -149,17 +154,31 @@ while basis dependence and the limitations of Hartree–Fock remain.
 
 ## Deployment and checks
 
-The Worker route is optional. Without a private `RHIZO_FIELDS` service
-binding, the viewer keeps the local layers available and reports the solver
-offline. The Worker does not implement a solver or send inputs to a public
-fallback. A shared installation needs an authenticated adapter with workload
-quotas, isolated caches, cancellation propagation and no body logging before
-enabling the binding. The adapter must set the local Host and Content-Length.
-The Worker strips credentials and forwards only the bounded request body,
-so enforce access before forwarding and keep each solver in one trust domain.
+Deploy the [compute backend](../apps/render-backend/README.md) first. Its
+image pins and verifies the Rhizo sources and exercises a solve and profile.
+Lupi Live's Worker uses the existing renderer endpoint and service credential
+for a separate `/v1/subatomic` route. The Worker requires same-origin requests
+and four quota bindings. Per minute, each Cloudflare location allows about
+3 solves and 20 profiles per IP, with shared limits of 10 and 60. Hosted
+jobs have 80 s for a solve and 30 s for a profile. The browser holds sealed
+state in memory for reuse across instances. It expires after 30 minutes.
+
+Anonymous eligibility matches the element order, coordinates, charge and
+multiplicity of the public examples. After changes to the gallery or state
+defaults, run `pnpm exec tsx tools/public-fields.mts` and review the diff.
+Eligibility does not guarantee convergence within resource limits.
+Other deployments keep the local layers. An optional private `RHIZO_FIELDS`
+binding takes precedence. Only use it inside a single trust domain with
+its own access controls, workload limits and cache isolation.
+
+GET reports configuration. The browser check below verifies the full path
+with one anonymous water solve and one 43-point measurement. It also checks
+that moving the slider reuses the measurement and idle views stop drawing.
+Add `--evidence=PATH` to save the water CSV and screenshot in a directory.
 
 ```sh
 pnpm --filter @atlas/ui exec vitest run src/mcpViewerBridge.test.tsx src/molecules/pubchemLoad.test.ts
 pnpm --filter @atlas/mcp-worker test
 pnpm --filter @atlas/web build
+pnpm verify:subatomic --url=https://lupi.live
 ```

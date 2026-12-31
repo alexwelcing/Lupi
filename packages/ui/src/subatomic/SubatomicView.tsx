@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ELEMENT_DATA, type Frame } from '@atlas/core';
 import { MAX_FIELD_ATOMS, particleTotals } from '@atlas/core/subatomic';
+import { useFirebaseAuth } from '../auth/useFirebaseAuth';
 import { useStore, type LoadedFile } from '../store';
 import { AxisProfile } from './AxisProfile';
 import { EnvironmentControls } from './EnvironmentControls';
 import { FieldStage, Legend } from './FieldStage';
 import { regionFor, type Fields, type Layer, type Region, type Site, type Vec3 } from './data';
-import { calculate, fieldRequest, orbitalCount, rhizoAvailable, spinFits, suggestedSpin } from './rhizo';
+import { calculate, eligibility, fieldRequest, orbitalCount, rhizoAvailable, spinFits, suggestedSpin, type Service } from './rhizo';
 import './subatomic.css';
 
 const layers = [
@@ -56,27 +57,6 @@ function useReference(region: Region | null, charge: number, mode: 'auto' | 'neu
   return result?.region === region && result?.charge === charge && result.mode === mode ? result : undefined;
 }
 
-function eligibility(region: Region) {
-  if (!region.angstrom) return 'Fields require coordinates in ångströms.';
-  if (region.isolationUnknown) return 'This trajectory has unverified boundary conditions. Rhizo requires an isolated molecule.';
-  if (region.periodic) return 'This calculation requires an isolated molecule. The reference omits periodic copies.';
-  if (region.cropped || region.sites.length > 96) return 'Rhizo accepts whole molecules up to 96 atoms.';
-  if (region.sites.some(site => site.protons > 53)) return 'The orbital basis covers hydrogen through iodine.';
-  if (orbitalCount(region) > 300) return 'Rhizo supports up to 300 STO-3G orbitals per calculation.';
-  for (const [i, { at }] of region.sites.entries()) {
-    if (at.some(v => Math.abs(v) > 10_000)) return 'Coordinates must be within ±10,000 Å.';
-    for (let j = 0; j < i; j++) {
-      const [x,y,z] = region.sites[j].at;
-      if (Math.hypot(at[0]-x, at[1]-y, at[2]-z) < .25) return 'Nuclei must be at least 0.25 Å apart.';
-    }
-  }
-  for (const axis of [0,1,2]) {
-    const values = region.sites.map(s => s.at[axis]);
-    if (Math.max(...values) - Math.min(...values) > 24) return 'Rhizo supports structures spanning up to 24 Å per axis.';
-  }
-  return null;
-}
-
 function PendingCalculation() {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -88,6 +68,7 @@ function PendingCalculation() {
 }
 
 function Inspector({ frame }: { frame: Frame }) {
+  const auth = useFirebaseAuth();
   const [index, select] = useState(() => {
     const chosen = useStore.getState().selectedAtoms[0];
     return chosen >= 0 && chosen < frame.natoms ? chosen : 0;
@@ -103,7 +84,8 @@ function Inspector({ frame }: { frame: Frame }) {
   const multiplicity = spin ?? assumed.value;
   const calculation = useRef<HTMLElement>(null);
   const [requested, setRequested] = useState<Layer>('cloud');
-  const [online, setOnline] = useState<boolean>();
+  const [online, setOnline] = useState<Service | false>();
+  const hosted = online === 'hosted';
   const [attempt, retry] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -118,7 +100,9 @@ function Inspector({ frame }: { frame: Frame }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    rhizoAvailable(controller.signal).then(setOnline, () => setOnline(false));
+    rhizoAvailable(controller.signal).catch(() => false as const).then(service => {
+      if (!controller.signal.aborted) setOnline(service);
+    });
     return () => {
       controller.abort();
       inFlight.current?.abort();
@@ -152,19 +136,22 @@ function Inspector({ frame }: { frame: Frame }) {
   }
 
   async function solve() {
-    if (!region || blocked || invalid || pending) return;
+    if (!region || !online || blocked || invalid || pending) return;
     const abort = new AbortController();
     inFlight.current = abort;
     setPending(true);
     setError('');
     try {
-      const result = await calculate(fieldRequest(region, charge, multiplicity), abort.signal);
+      const result = await calculate(fieldRequest(region, charge, multiplicity), abort.signal, online, auth);
       if (abort.signal.aborted) return;
       setSolution(result);
       setCompare(false);
       setRequested('deformation');
     } catch (e) {
-      if (!abort.signal.aborted) setError(e instanceof Error ? e.message : 'Calculation failed.');
+      if (abort.signal.aborted) return;
+      if (hosted && e instanceof Error && e.name === 'TimeoutError') {
+        setError('Calculation exceeded the 80 s hosted limit. Try a smaller molecule.');
+      } else setError(e instanceof Error ? e.message : 'Calculation failed.');
     } finally {
       if (!abort.signal.aborted) setPending(false);
     }
@@ -241,7 +228,7 @@ function Inspector({ frame }: { frame: Frame }) {
         </section>
         <section className="sub-section" ref={calculation} tabIndex={-1} aria-label="Molecular fields">
           <div className="sub-method">Molecular fields
-            <span>{solution ? 'SCF converged' : 'Lupine Rhizo'}</span>
+            <span>{solution ? 'SCF converged' : hosted ? 'Hosted Rhizo' : 'Lupine Rhizo'}</span>
           </div>
           {blocked ? <p>{blocked}</p> : (
             <>
@@ -258,6 +245,10 @@ function Inspector({ frame }: { frame: Frame }) {
                   </select>
                 </label>
               </div>
+              {hosted && <p>
+                {(!auth.user || auth.isOverride) && 'Only selected gallery structures work without sign-in. '}
+                This tab keeps encrypted state in memory and sends it back with probe positions. It expires after 30 min. Hosted limits are 80 s per solve and 30 s per measurement.
+              </p>}
               {solution ? (
                 <>
                   <p>Electronic + nuclear energy {solution.energyHartree?.toFixed(6)} Eₕ{solution.cached && ' · cached'}</p>
@@ -269,13 +260,13 @@ function Inspector({ frame }: { frame: Frame }) {
                 </>
               ) : (
                 <>
-                  {pending ? <p role="status">Rhizo is solving this geometry. Larger structures can take several minutes. You can keep exploring the reference.</p> :
+                  {pending ? <p role="status">Rhizo is solving this geometry. {!hosted && 'Larger structures can take several minutes. '}You can keep exploring the reference.</p> :
                     online === false ? <p role="status">Rhizo is offline. Connect the field service to calculate molecular density changes.</p> :
-                    <p>Send elements, positions, charge and spin to Rhizo for a fixed-geometry Hartree–Fock calculation (STO-3G).
+                    <p>Send elements, positions, charge and spin to {hosted ? 'hosted Rhizo' : 'Rhizo'} for a fixed-geometry Hartree–Fock calculation (STO-3G).
                       {spin === null && ' ' + assumed.note + ' Check before running.'}</p>}
                   {invalid && <p role="alert">Check charge, spin and orbital capacity.</p>}
                   {error && <p role="alert">{error}</p>}
-                  <button type="button" className="sub-run" aria-label={pending ? 'Cancel calculation' : undefined} disabled={!pending && (invalid || online === undefined)}
+                  <button type="button" className="sub-run" aria-label={pending ? 'Cancel calculation' : undefined} disabled={!pending && (invalid || online === undefined || (hosted && auth.loading))}
                     onClick={pending ? resetResult : online === false ? () => {
                       setOnline(undefined);
                       retry(n => n+1);

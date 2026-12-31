@@ -76,7 +76,7 @@ export function AxisProfile({ selected, region, fields, layer, charge, spin, onP
     const abort = new AbortController();
     request.current = abort;
     try {
-      const readings = await measure(fields.calculationId, next.probes, abort.signal);
+      const readings = await measure(fields, next.probes, abort.signal);
       if (abort.signal.aborted) return;
       profiles.set(key, readings);
       cache.set(fields, profiles);
@@ -84,6 +84,7 @@ export function AxisProfile({ selected, region, fields, layer, charge, spin, onP
     } catch (e) {
       if (abort.signal.aborted) return;
       if (e instanceof ExpiredCalculation) onExpired();
+      else if (e instanceof Error && e.name === 'TimeoutError') setError('Measurement exceeded the 30 s hosted limit.');
       else setError(e instanceof Error ? e.message : 'Measurement unavailable.');
     }
   }

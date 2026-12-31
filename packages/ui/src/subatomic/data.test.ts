@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMockFrame } from '@atlas/core/test-utils';
 import { MAX_FIELD_ATOMS } from '@atlas/core/subatomic';
-import { interpolate, regionFor, type Grid } from './data';
+import { interpolate, regionFor, type Grid, type Vec3 } from './data';
 import { alignSlice, cluster, initialView, pickSite, probe, probeReadout, project, rotate } from './projection';
 import { fieldColor, FIELD_STYLES } from './paint';
-import { decodeFields, fieldRequest, orbitalCount, spinFits, suggestedSpin } from './rhizo';
+import { calculate, decodeFields, fieldRequest, orbitalCount, rhizoAvailable, spinFits, suggestedSpin } from './rhizo';
+import { measure } from './profile';
 
 function frame(natoms = 2) {
   const frame = createMockFrame({ natoms, types: Array(natoms).fill(1) });
@@ -152,17 +153,21 @@ describe('subatomic view', () => {
 });
 
 describe('Rhizo response binding', () => {
+  afterEach(() => vi.unstubAllGlobals());
   const input = fieldRequest(regionFor(frame(), 0)!, 0, 1);
-  function response() {
+  const calculationId = 'ab'.repeat(16);
+  const signal = new AbortController().signal;
+  function response(extra = {}, tail = new Uint8Array()) {
     const header = new TextEncoder().encode(JSON.stringify({
       schema: input.schema, input, method: 'test', energyHartree: -1, origin: [-1,-1,-1],
-      step: 1, shape: [2,2,2], pointCount: 1, cached: true,
+      step: 1, shape: [2,2,2], pointCount: 1, cached: true, ...extra,
     }));
-    const bytes = new ArrayBuffer(4 + header.length + (3 + 8 + 8) * 4);
+    const bytes = new ArrayBuffer(4 + header.length + (3 + 8 + 8) * 4 + tail.byteLength);
     const data = new DataView(bytes);
     data.setUint32(0, header.length, true);
     new Uint8Array(bytes, 4).set(header);
     for (let i = 0; i < 19; i++) data.setFloat32(4 + header.length + 4*i, i, true);
+    new Uint8Array(bytes, bytes.byteLength - tail.length).set(tail);
     return bytes;
   }
   it('separates unaligned point and grid buffers, including cached calculations', () => {
@@ -180,5 +185,70 @@ describe('Rhizo response binding', () => {
     expect(() => decodeFields(bytes.slice(0, -1), input)).toThrow();
     new DataView(bytes).setFloat32(bytes.byteLength - 4, NaN, true);
     expect(() => decodeFields(bytes, input)).toThrow();
+  });
+
+  it('rejects invalid, unbound, local or mis-sized continuations', () => {
+    const tail = new Uint8Array(3);
+    for (const continuationBytes of [null, 0, -1, 2, 4, 2.5, '3']) {
+      const bytes = response({ calculationId, continuationBytes }, tail);
+      expect(() => decodeFields(bytes, input, 'hosted')).toThrow();
+    }
+    const oversized = response({ calculationId, continuationBytes: 1_505_601 }, new Uint8Array(1_505_601));
+    expect(() => decodeFields(oversized, input, 'hosted')).toThrow();
+    expect(() => decodeFields(response({ continuationBytes: 3 }, tail), input, 'hosted')).toThrow();
+    expect(() => decodeFields(response({ calculationId, continuationBytes: 3 }, tail), input)).toThrow();
+    expect(() => decodeFields(response({ calculationId }, tail), input, 'hosted')).toThrow();
+    expect(() => decodeFields(new ArrayBuffer(5_000_001), input, 'hosted')).toThrow();
+  });
+
+  it('uses the real Firebase token only for a hosted solve and sends the opaque state only with its probes', async () => {
+    const tail = new Uint8Array(1_505_600).fill(255);
+    tail[0] = 251;
+    const continuation = Buffer.from(tail).toString('base64url');
+    const bytes = response({ calculationId, continuationBytes: tail.length }, tail);
+    const probes: Vec3[] = [[.5,0,0]];
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ schema: input.schema, hosted: true }))
+      .mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream' } }))
+      .mockResolvedValueOnce(Response.json({ schema: 'lupine.probes.v1', calculationId, probes, potential: [1], deformation: [2] }));
+    vi.stubGlobal('fetch', fetch);
+    const service = await rhizoAvailable(signal);
+    expect(service).toBe('hosted');
+    if (!service) throw new Error('Service unavailable');
+    const user = { getIdToken: vi.fn(async () => 'fresh') };
+    const fields = await calculate(input, signal, service, { user, isOverride: false });
+    expect(fields.grid?.deformation).toHaveLength(8);
+    expect(fields.grid?.deformation?.[7]).toBe(18);
+    expect(JSON.stringify(fields)).not.toContain('continuation');
+    const readings = await measure(fields, probes, signal);
+    expect(readings.potential).toEqual([1]);
+    const [status, solve, profile] = fetch.mock.calls.map(call => call[1]!);
+    expect(new Headers(status.headers).has('authorization')).toBe(false);
+    expect(new Headers(solve.headers).get('authorization')).toBe('Bearer fresh');
+    expect(new Headers(profile.headers).has('authorization')).toBe(false);
+    expect(JSON.parse(profile.body as string)).toEqual({ schema: 'lupine.probes.v1', calculationId, probes, continuation });
+    fields.calculationId = 'cd'.repeat(16);
+    await expect(measure(fields, probes, signal)).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps local solves and probes anonymous and never sends override tokens', async () => {
+    const probes: Vec3[] = [[.5,0,0]];
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ schema: input.schema }))
+      .mockResolvedValueOnce(new Response(response({ calculationId }), { headers: { 'Content-Type': 'application/octet-stream' } }))
+      .mockResolvedValueOnce(Response.json({ schema: 'lupine.probes.v1', calculationId, probes, potential: [1], deformation: [2] }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    vi.stubGlobal('fetch', fetch);
+    const user = { getIdToken: vi.fn(async () => 'private') };
+    expect(await rhizoAvailable(signal)).toBe('local');
+    const fields = await calculate(input, signal, 'local', { user, isOverride: false });
+    await measure(fields, probes, signal);
+    expect(JSON.parse(fetch.mock.calls[2][1]!.body as string)).toEqual({ schema: 'lupine.probes.v1', calculationId, probes });
+    await expect(calculate(input, signal, 'hosted', { user, isOverride: true })).rejects.toThrow(/sign in under Account/);
+    await expect(calculate(input, signal, 'hosted', { user: null, isOverride: false })).rejects.toThrow(/sign in under Account/);
+    expect(user.getIdToken).not.toHaveBeenCalled();
+    for (const [, init] of fetch.mock.calls) expect(new Headers(init?.headers).has('authorization')).toBe(false);
   });
 });

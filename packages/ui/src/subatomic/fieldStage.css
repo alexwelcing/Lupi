@@ -62,4 +62,11 @@
   bottom: calc(67px + env(safe-area-inset-bottom));
   right: 20px;
 }
+.subatomic button.sub-pin-hint {
+  pointer-events: auto;
+  background: #132822;
+  border-color: #62846f;
+  color: var(--sub-lime);
+  font-size: 13px;
+}
 .sub-caption output:not(:empty) { margin-top: 4px; }

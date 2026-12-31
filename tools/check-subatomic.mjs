@@ -23,10 +23,20 @@ function run(cmd, args, cwd = root) {
 
 // A missing scientific dependency must fail this check, even if an
 // individual test normally skips on viewer-only developer machines.
-run(values.python, ['-c', 'import pyscf, pytest, lupine_distill.fields']);
+const python = spawnSync(values.python, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
+if (python.error) throw python.error;
+if (python.status !== 0 || !python.stdout.trim()) throw new Error('Could not locate Python');
+env.RHIZO_PYTHON = python.stdout.trim();
+run(env.RHIZO_PYTHON, ['-c', 'import pyscf, pytest, lupine_distill.fields']);
+run(process.execPath, ['--import', 'tsx', 'tools/public-fields.mts', '--check']);
 const vitest = resolve(root, 'node_modules/vitest/vitest.mjs');
 for (const pkg of ['packages/core', 'packages/ui', 'apps/mcp-worker']) {
   run(process.execPath, [vitest, 'run', 'subatomic'], resolve(root, pkg));
 }
 run(values.python, ['-m', 'pytest', '-q', '-s', ...['fields', 'field_server', 'field_basis']
   .map(name => resolve(rhizo, 'python/tests/test_' + name + '.py'))]);
+// The production child starts with a clean environment. Install the same
+// Rhizo checkout in this interpreter as described in docs/subatomic.md.
+const backend = resolve(root, 'apps/render-backend');
+run(env.RHIZO_PYTHON, ['-B', '-m', 'unittest', 'test_field_job'], backend);
+run(process.execPath, ['--test', 'src/fields.test.mjs'], backend);

@@ -1,6 +1,7 @@
 name = "lupi-edge"
 main = "src/index.ts"
 compatibility_date = "2026-07-09"
+compatibility_flags = ["enable_request_signal"]
 workers_dev = true
 preview_urls = true
 keep_vars = true
@@ -22,13 +23,33 @@ binding = "CF_VERSION_METADATA"
 binding = "AUDIENCE_COLLECTOR"
 service = "audience-events"
 
-# Optional private adapter for GET/POST /v1/subatomic. Leave unbound until
-# the service has a compute quota and concurrency limits. The route accepts
-# anonymous requests. The adapter must forward to Rhizo on loopback with the
-# correct local Host and reject redirects. No public fallback or API token.
+# An explicit private adapter overrides the hosted path and must provide
+# its own access policy, quotas and isolated caches. No fallback on failure.
 # [[services]]
 # binding = "RHIZO_FIELDS"
 # service = "rhizo-fields"
+
+# Hosted /v1/subatomic uses per-client and shared keys. Cloudflare counters
+# are approximate per location. The backend also bounds concurrent work.
+[[ratelimits]]
+name = "FIELD_SOLVES_IP"
+namespace_id = "75482001"
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "FIELD_SOLVES_TOTAL"
+namespace_id = "75482002"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "FIELD_PROBES_IP"
+namespace_id = "75482003"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "FIELD_PROBES_TOTAL"
+namespace_id = "75482004"
+simple = { limit = 60, period = 60 }
 
 [vars]
 ASSET_BASE_URL = "https://assets.lupi.live"
@@ -65,7 +86,7 @@ preview_bucket_name = "lupi-render-artifacts-preview"
 # Required before enabling the authenticated legacy-v0 execution lane:
 # - RENDERER_ENDPOINT          non-secret HTTPS endpoint for the co-built renderer
 # - LUPI_MCP_SHARED_SECRET     caller bearer secret for render/job/artifact routes
-# - RENDERER_TOKEN             independent bearer secret sent only to RENDERER_ENDPOINT
+# - RENDERER_TOKEN             backend bearer for /render and /v1/subatomic on the configured renderer
 #
 # Optional:
 # - FIREBASE_WEB_API_KEY        optional public Firebase web key, only if Firestore REST rules ever require it

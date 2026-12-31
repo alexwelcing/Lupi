@@ -1,5 +1,5 @@
-import type { Site, Vec3 } from './data';
-import { ENDPOINT } from './rhizo';
+import type { Fields, Site, Vec3 } from './data';
+import { ENDPOINT, hostedProfile } from './rhizo';
 
 export interface Readings {
   potential: (number | null)[];
@@ -26,11 +26,16 @@ export type Axis = ReturnType<typeof axis>;
 
 export class ExpiredCalculation extends Error {}
 
-export async function measure(calculationId: string, probes: Vec3[], signal: AbortSignal): Promise<Readings> {
+export async function measure(fields: Fields, probes: Vec3[], signal: AbortSignal): Promise<Readings> {
   const schema = 'lupine.probes.v1';
+  const { calculationId } = fields;
+  if (!calculationId) throw new ExpiredCalculation('The solved density is unavailable.');
+  const hosted = hostedProfile(fields);
+  if (hosted) signal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
   const response = await fetch(ENDPOINT, {
-    method: 'POST', signal, redirect: 'error', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schema, calculationId, probes }),
+    method: 'POST', signal, redirect: 'error', cache: 'no-store', credentials: 'omit', mode: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ schema, calculationId, probes, continuation: hosted?.continuation }),
   });
   if (response.status === 410) throw new ExpiredCalculation('The solved density expired.');
   if (response.status === 429) throw new Error('Rhizo is busy. Try the measurement again shortly.');

@@ -34,10 +34,11 @@
 
   <h2>Files you open</h2>
   <p>Your browser reads local structures and LAMMPS files. Saving a view can store coordinates (below). The Subatomic view builds its atomic reference in your browser.</p>
-  <p>When available, <strong>Calculate with Rhizo</strong> sends the current frame’s elements and positions, charge and spin multiplicity to the configured solver. This includes hidden atoms. Lupi omits the file name and other frames. The solver keeps up to eight recent inputs and results in memory until eviction or shutdown.</p>
+  <p><strong>Calculate with Rhizo</strong> sends elements and positions for the current frame, including hidden atoms, plus charge and spin multiplicity to Lupi’s calculation service. Lupi omits the file name and other frames. Selected public examples work anonymously. Other calculations require sign-in. Lupi checks your sign-in token at the edge and keeps it out of the solver.</p>
+  <p>Your tab keeps an encrypted copy of the calculation state in memory. <strong>Measure axis</strong> sends it back with a temporary ID and sample positions for each new axis. The service accepts that state for 30 minutes. Anyone with the state and ID can request measurements during that time. The solver retains no shared cache. Moving the slider stays in your browser. <strong>Save CSV</strong> saves the measurements and sample coordinates on your device without the ID or encrypted state.</p>
 
   <h2>Signing in is optional</h2>
-  <p>You can explore, open files and export without an account. Signing in is needed to save views. It uses Google or GitHub through Google's Firebase Authentication, which receives the basic profile your provider shares. Firebase keeps your signed-in session in your browser's storage, and we set one first-party cookie, <code>lupi_viewer_auth=1</code>, for 30 days; it records only that you are signed in.</p>
+  <p>You can explore, open files and export without an account. Signing in is needed to save views and calculate molecular fields outside the public examples. It uses Google or GitHub through Google's Firebase Authentication, which receives the basic profile your provider shares. Firebase keeps your signed-in session in your browser's storage, and we set one first-party cookie, <code>lupi_viewer_auth=1</code>, for 30 days. It records only that you are signed in.</p>
 
   <h2>Saved views</h2>
   <p>A saved view is stored in Google Cloud Firestore with your account ID. Anyone with its link can open it. Public views can also appear in listings; unlisted views open only from their link. If the structure came from a file on your computer and has 5,000 atoms or fewer, its coordinates are stored inside the view. You can delete your own views.</p>

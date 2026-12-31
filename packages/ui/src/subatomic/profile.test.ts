@@ -14,6 +14,7 @@ const water = gallery('popular/water');
 const [o, h] = water.sites;
 const pair = axis(h, o);
 const id = 'ab'.repeat(16);
+const fields = { calculationId: id, points: new Float32Array(), method: 'test' };
 const response = {
   schema: 'lupine.probes.v1', calculationId: id, probes: pair.probes,
   potential: pair.probes.map(() => 2), deformation: pair.probes.map(() => -0.1),
@@ -38,7 +39,7 @@ describe('atom-defined direct measurements', () => {
   it('requests both properties together and excludes the cache ID from the exported data', async () => {
     const fetch = vi.fn(async () => Response.json(response));
     vi.stubGlobal('fetch', fetch);
-    const data = await measure(id, pair.probes, new AbortController().signal);
+    const data = await measure(fields, pair.probes, new AbortController().signal);
     expect(data.potential[pair.midpoint]).toBe(2);
     expect(data.deformation[pair.midpoint]).toBe(-0.1);
     const csv = profileCsv(pair, data, 'DF-RHF/STO-3G (aux, fit)', 0, 1);
@@ -54,7 +55,7 @@ describe('atom-defined direct measurements', () => {
       { probes: [...pair.probes].reverse() }, { potential: [3] },
       { deformation: pair.probes.map(() => null) }, { potential: pair.probes.map(() => 'NaN') }]) {
       vi.stubGlobal('fetch', async () => Response.json({ ...response, ...change }));
-      await expect(measure(id, pair.probes, new AbortController().signal)).rejects.toThrow();
+      await expect(measure(fields, pair.probes, new AbortController().signal)).rejects.toThrow();
     }
   });
 });

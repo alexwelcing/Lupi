@@ -15,44 +15,8 @@ transparent matting, and DOM-selector automation were intentionally excluded.
 
 The only render route is authenticated `POST /render`. `GET /health` is
 unauthenticated and reports only the public protocol/capability and lane state.
-The image also includes the authenticated molecular field route below.
+The [Rhizo fields](#rhizo-fields) route requires the same service credential.
 Every other route is rejected.
-
-## Rhizo fields
-
-When `RHIZO_PYTHON` is set, authenticated POST `/v1/subatomic` runs
-a single bounded numerical job outside Chromium. The edge checks user
-access, public geometry identity and rate limits before adding the backend
-bearer. The backend accepts only that machine credential. Keep the existing
-Cloud Run ingress, concurrency of one, two-instance ceiling and 90-second
-request deadline. A field job has 80 seconds for a solve or 30 for a
-profile. Closing the upstream response cancels the child process.
-
-The image pins the two MIT-licensed Lupine Rhizo modules at a reviewed
-revision and verifies both hashes. Before publishing it runs an H₂ solve
-and profile as the runtime user. See the pinned revision’s
-`docs/molecular-fields.md` for units, approximations and input bounds.
-
-A hosted solve returns the usual little-endian binary envelope with
-`calculationId` and `continuationBytes` in its header. After the three
-arrays it appends that many opaque bytes. They contain the original
-geometry and density matrices sealed using AES-256-GCM, a fresh nonce,
-the calculation ID and expiry as associated data, and a dedicated key
-derived from the service credential via HKDF. The browser holds these
-bytes in memory. Send them as unpadded base64url in `continuation` on
-a probe request. Treat them as a private bearer capability. A different
-instance can honor the same probe without a shared geometry cache.
-Invalid, expired (30 minutes) or superseded-key continuations yield 410.
-Do not log request bodies or copy them into renderer jobs or artifacts.
-The child receives only pipe data and a minimal environment.
-
-For a local HTTP integration test use an absolute path to the Python
-interpreter with Rhizo’s fields extra installed. Run in this directory.
-
-```sh
-RHIZO_PYTHON="$(command -v python)" node --test src/*.test.mjs
-python -B -m unittest test_field_job
-```
 
 The request body is capped at 256 KiB and must have exactly this envelope:
 
@@ -200,8 +164,15 @@ only removes Cloud Run's platform-level Invoker challenge; it does **not** make
 the render application anonymous. The container refuses to start without
 `RENDERER_TOKEN`, exposes only `GET /health` without credentials, and compares
 the `Authorization: Bearer ...` value before reading or executing any
-`POST /render` request. The image also includes the authenticated molecular field route below.
+`POST /render` or `POST /v1/subatomic` request.
 Every other route is rejected.
+
+The production workflow binds `RENDERER_TOKEN` from Google Secret Manager
+secret `lupi-renderer-token:latest`. This renderer credential is independent of
+the caller-to-Worker `LUPI_MCP_SHARED_SECRET` and must never be returned to an
+agent. Candidate promotion deliberately probes only unauthenticated
+`GET /health`; Cloudflare-to-renderer authenticated execution is proven in the
+separate Worker live-evidence lane.
 
 ## Rhizo fields
 
@@ -238,10 +209,3 @@ interpreter with Rhizo’s fields extra installed. Run in this directory.
 RHIZO_PYTHON="$(command -v python)" node --test src/*.test.mjs
 python -B -m unittest test_field_job
 ```
-
-The production workflow binds `RENDERER_TOKEN` from Google Secret Manager
-secret `lupi-renderer-token:latest`. This renderer credential is independent of
-the caller-to-Worker `LUPI_MCP_SHARED_SECRET` and must never be returned to an
-agent. Candidate promotion deliberately probes only unauthenticated
-`GET /health`; Cloudflare-to-renderer authenticated execution is proven in the
-separate Worker live-evidence lane.

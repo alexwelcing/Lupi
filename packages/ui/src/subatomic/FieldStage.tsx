@@ -25,7 +25,7 @@ interface StageProps {
 }
 
 /** A moving profile cursor should never resample the field image. */
-function PinGuide({ projection, pin }: { projection: Projection; pin: Pin }) {
+function PinGuide({ projection, pin, onFit }: { projection: Projection; pin: Pin; onFit: () => void }) {
   const { anchor, screen, inPlane, w, h } = projection;
   const from = screen(pin.from.at), point = screen(pin.at);
   if (!inPlane(from) || !inPlane(point)) return (
@@ -36,7 +36,7 @@ function PinGuide({ projection, pin }: { projection: Projection; pin: Pin }) {
   const distance = Math.hypot(dx, dy);
   const ux = dx/(distance || 1), uy = dy/(distance || 1);
   const beyond = (point.x-anchor.x)*ux + (point.y-anchor.y)*uy;
-  const outside = point.x < 0 || point.y < 0 || point.x > w || point.y > h;
+  const outside = point.x < 8 || point.y < 8 || point.x > w-8 || point.y > h-8;
   return (
     <>
       <svg className="sub-pin-guide" aria-hidden="true">
@@ -44,7 +44,7 @@ function PinGuide({ projection, pin }: { projection: Projection; pin: Pin }) {
         {beyond > 22 && <line x1={anchor.x+16*ux} y1={anchor.y+16*uy} x2={point.x-6*ux} y2={point.y-6*uy} />}
         <circle cx={point.x} cy={point.y} r="6" />
       </svg>
-      {outside && <span className="sub-pin-hint">Probe off screen · zoom out</span>}
+      {outside && <button type="button" className="sub-pin-hint" onClick={onFit}>Fit probe</button>}
     </>
   );
 }
@@ -53,7 +53,7 @@ export function FieldStage({ region, selected, select, fields, layer, pin }: Sta
   const canvas = useRef<HTMLCanvasElement>(null);
   const scaleBar = useRef<HTMLSpanElement>(null);
   const readout = useRef<HTMLOutputElement>(null);
-  const controls = useRef({ zoom: (_factor: number) => {}, reset: () => {}, align: (_partner?: Site) => {} });
+  const controls = useRef({ zoom: (_factor: number) => {}, reset: () => {}, align: (_partner?: Site) => {}, fit: (_at: Vec3) => {} });
   const [start] = useState(() => {
     const state = useStore.getState();
     return initialView(state.cameraPosition, state.cameraTarget);
@@ -111,12 +111,23 @@ export function FieldStage({ region, selected, select, fields, layer, pin }: Sta
     }
     function magnify(factor: number) {
       if (layer === 'nucleus') return;
-      zoom.current = Math.max(.55, Math.min(6, zoom.current*factor));
+      zoom.current = Math.max(Math.min(.55, zoom.current), Math.min(6, zoom.current*factor));
       refreshDuringMotion();
     }
     controls.current = {
       zoom: magnify,
       align: partner => { alignSlice(region, selected, view, partner); invalidate(); },
+      fit: at => {
+        // At zoom ≤ 1 the camera stays centered on the region. Reserve room
+        // for the caption, controls and marker without rotating the slice.
+        const w = el.clientWidth, h = el.clientHeight;
+        if (!w || !h) return;
+        const point = project(region, selected, view, 1, w, h).screen(at);
+        zoom.current = Math.min(1,
+          (w/2 - Math.min(24, w/4)) / Math.max(1, Math.abs(point.x-w/2)),
+          (h/2 - Math.min(84, h/4)) / Math.max(1, Math.abs(point.y-h/2)));
+        invalidate();
+      },
       reset: () => {
         if (layer === 'nucleus') view.identity();
         else { view.copy(start); zoom.current = 1; }
@@ -200,7 +211,7 @@ export function FieldStage({ region, selected, select, fields, layer, pin }: Sta
     <div className="sub-stage">
       <canvas tabIndex={0} ref={canvas} className={sliced && fields?.grid ? 'sub-outside-grid' : undefined}
         aria-label={labels[layer] + '. Drag or use the arrow keys to rotate. Home resets the view.'} />
-      {sliced && pin && guideView && <PinGuide pin={pin} projection={guideView} />}
+      {sliced && pin && guideView && <PinGuide pin={pin} projection={guideView} onFit={() => controls.current.fit(pin.at)} />}
       <div className="sub-caption">
         <h2>{labels[layer]}</h2>
         {layer === 'nucleus' ? 'Enlarged schematic · positions illustrative'
