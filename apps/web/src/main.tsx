@@ -1,6 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { Suspense, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { loadApp } from '@atlas/ui/App';
 import {
   currentHashRoute,
   currentPathRoute,
@@ -26,7 +26,7 @@ import { deepLinkGalleryId, opensMolecule } from '@atlas/ui/relay/preview';
  *
  *   - LandingShell  — plain marketing visit; imports ZERO three/R3F/drei, so
  *                     the ~1MB-gzip viewer stack stays off the critical path.
- *   - App           — the full viewer; loaded on demand the moment a molecule
+ *   - ViewerApp     — the full viewer; loaded on demand the moment a molecule
  *                     is requested (deep link, or LandingShell hand-off).
  * Retired research URLs get an explicit handoff, never a synthetic demo.
  *
@@ -52,9 +52,8 @@ const scanRoute = isScanRoute(currentPathRoute());
 const scaleRoute = isScaleRoute(currentPathRoute());
 
 /**
- * URL-only signals that the viewer (App) should load immediately instead of the
- * landing shell: an explicit molecule/state to restore, or any non-landing
- * route (saved view, scene, SEO study page, MLIP, MCP, emoji).
+ * URL-only signals to open a molecule, saved state, tool or standalone demo.
+ * Retired routes and the scale page have already been handled.
  */
 function wantsViewerImmediately(): boolean {
   if (params.has('load') || params.has('sim') || params.has('molecule') || params.has('s') || params.has('fly')) {
@@ -63,24 +62,11 @@ function wantsViewerImmediately(): boolean {
   if (isEmojiRoute() || isBillionAtomsRoute()) return true;
   if (isScienceDemoRoute()) return true;
   const hashPath = currentHashRoute().split('?')[0] || '/';
-  if (hashPath === '/system/mlip-flywheel') return true;
   if (isEmbeddedMobileViewerRoute(hashPath)) return true;
   if (isMcpViewerRoute(hashPath)) return true;
   if (savedViewSlugFromRoute(hashPath)) return true;
-  const normalizedPath = normalizedPathRoute(currentPathRoute());
-  if (savedViewSlugFromRoute(normalizedPath)) return true;
-  if (normalizedPath === '/scenes/1m-copper-lattice') return true;
-  return false;
+  return Boolean(savedViewSlugFromRoute(normalizedPathRoute(currentPathRoute())));
 }
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 min
-      retry: 1,
-    },
-  },
-});
 
 declare global {
   interface Window {
@@ -92,12 +78,8 @@ declare global {
 const rootElement = document.getElementById('root')!;
 const root = (window.__lupiReactRoot ??= createRoot(rootElement));
 
-function withProviders(node: ReactNode) {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <Suspense fallback={<Splash />}>{node}</Suspense>
-    </QueryClientProvider>
-  );
+function withSplash(node: ReactNode) {
+  return <Suspense fallback={<Splash />}>{node}</Suspense>;
 }
 
 /**
@@ -126,8 +108,8 @@ function prefetchViewer() {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (connection?.saveData || /2g/.test(connection?.effectiveType ?? '')) return;
   viewerPrefetched = true;
-  void import('@atlas/ui/App').catch(() => undefined);
-  void import('@atlas/ui/viewer/openMolecule').catch(() => undefined);
+  // ViewerApp statically imports openMolecule, so this warms the loader too.
+  void loadApp().catch(() => undefined);
 }
 
 function renderError(stage: string, err: any) {
@@ -159,8 +141,8 @@ function renderError(stage: string, err: any) {
 async function mountViewer(render: (node: ReactNode) => void = node => root.render(node)) {
   if (!document.querySelector(RELAY_SELECTOR)) render(<Splash />);
   try {
-    const mod = await import('@atlas/ui/App');
-    render(withProviders(<mod.default />));
+    const mod = await loadApp();
+    render(withSplash(<mod.default />));
   } catch (err) {
     document.querySelector('[data-lupi-relay]')?.remove();
     renderError('Viewer import', err);
@@ -173,11 +155,7 @@ async function mountLanding() {
     const LandingShell = mod.LandingShell;
     // No Suspense fallback needed here: LandingShell and its closure are static
     // imports in this chunk, so the landing paints as soon as the module loads.
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <LandingShell onEnterViewer={mountViewer} onPrefetchViewer={prefetchViewer} />
-      </QueryClientProvider>,
-    );
+    root.render(<LandingShell onEnterViewer={mountViewer} onPrefetchViewer={prefetchViewer} />);
   } catch (err) {
     renderError('Landing import', err);
   }
@@ -192,11 +170,7 @@ async function mountLibrary(collection: NonNullable<typeof libraryCollection>) {
         : { collection },
       import('@atlas/ui/library/LibraryShell'),
     ]);
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <mod.LibraryShell {...page} onEnterViewer={mountViewer} />
-      </QueryClientProvider>,
-    );
+    root.render(<mod.LibraryShell {...page} onEnterViewer={mountViewer} />);
   } catch (err) {
     renderError('Library import', err);
   }
@@ -205,11 +179,7 @@ async function mountLibrary(collection: NonNullable<typeof libraryCollection>) {
 async function mountScan() {
   try {
     const mod = await import('@atlas/ui/scan/ScanShell');
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <mod.ScanShell onEnterViewer={mountViewer} />
-      </QueryClientProvider>,
-    );
+    root.render(<mod.ScanShell onEnterViewer={mountViewer} />);
   } catch (err) {
     renderError('Scanner import', err);
   }
@@ -219,7 +189,7 @@ async function mountScan() {
 async function mountScale() {
   try {
     const mod = await import('@atlas/ui/scale/ScaleShell');
-    root.render(withProviders(<mod.ScaleShell />));
+    root.render(withSplash(<mod.ScaleShell />));
   } catch (err) {
     renderError('Scale page import', err);
   }
@@ -228,7 +198,7 @@ async function mountScale() {
 async function mountEducation(kind: NonNullable<typeof educationKind>) {
   try {
     const mod = await import('@atlas/ui/landing/SeoEducationShell');
-    root.render(withProviders(<mod.SeoEducationShell kind={kind} />));
+    root.render(withSplash(<mod.SeoEducationShell kind={kind} />));
   } catch (err) {
     renderError('Education page import', err);
   }

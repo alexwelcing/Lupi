@@ -4,7 +4,8 @@ import { savedViewsProvider } from './savedViews';
 
 vi.mock('../../auth/firebase', () => ({
   firebaseAuth: { currentUser: { uid: 'viewer' } },
-  firebaseDb: {},
+  firebaseApp: {},
+  firebaseConfigured: true,
 }));
 
 vi.mock('firebase/firestore', () => {
@@ -13,6 +14,7 @@ vi.mock('firebase/firestore', () => {
     get: (key: string) => key === 'title' ? (i === 49 ? 'Copper' : 'Water') : undefined,
   }));
   return {
+    initializeFirestore: () => ({}),
     collection: (_db: unknown, name: string) => name,
     where: (...predicate: unknown[]) => predicate,
     limit: (count: number) => count,

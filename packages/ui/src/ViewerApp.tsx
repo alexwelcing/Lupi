@@ -10,6 +10,7 @@
  */
 
 import { lazy, Suspense, useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { withQueryClient } from './app/withQueryClient';
 import { useStore, initSettingsPersistence, type LoadedFile } from './store';
 import {
   getMaxSafeAtomCount,
@@ -1225,3 +1226,5 @@ export function ViewerApp() {
     </div>
   );
 }
+
+export default withQueryClient(ViewerApp);

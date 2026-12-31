@@ -5,12 +5,18 @@
  * not flash before the molecule arrives. Anything else gets the landing page.
  * (A failed deep link is ViewerApp's RemoteMoleculeLoadError, not this.)
  */
-import { LandingPage } from '../LandingPage';
+import { lazy, Suspense } from 'react';
 import { RelayPlate } from './RelayPlate';
 import { deepLinkGalleryId, opensMolecule } from './preview';
+
+const LandingPage = lazy(() => import('../LandingPage').then(({ LandingPage }) => ({ default: LandingPage })));
 
 export function LandingFallback() {
   const search = typeof window === 'undefined' ? '' : window.location.search;
   if (opensMolecule(search)) return <RelayPlate galleryId={deepLinkGalleryId(search)} copy="Opening…" />;
-  return <LandingPage />;
+  return (
+    <Suspense fallback={<RelayPlate label="Loading Lupi" />}>
+      <LandingPage />
+    </Suspense>
+  );
 }

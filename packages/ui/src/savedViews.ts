@@ -1,18 +1,5 @@
 import type { User } from 'firebase/auth';
-import {
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  collection,
-  type Timestamp,
-} from 'firebase/firestore';
+import type { Timestamp } from 'firebase/firestore';
 import {
   ELEMENT_DATA,
   hasAngstromDistances,
@@ -20,7 +7,7 @@ import {
   resolveAtomicNumber,
 } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
-import { firebaseDb } from './auth/firebase';
+import { firebaseConfigured } from './auth/firebase';
 import { slugifySavedViewTitle } from './savedViewSlug';
 import { loadInlineMolecule, loadMoleculeSource } from './loadMoleculeSource';
 import { assertAllowedRemoteMoleculeUrl } from './remoteMoleculeUrlPolicy';
@@ -200,7 +187,7 @@ export async function saveCurrentMolecularView({
   user: User;
   visibility?: SavedViewVisibility;
 }): Promise<{ url: string; view: SavedMolecularView }> {
-  if (!firebaseDb) throw new Error('Firebase database is not configured.');
+  const { firebaseDb, doc, getDoc, setDoc, serverTimestamp } = await import('./auth/firestore');
 
   // Ensure the Firebase ID token is fresh before Firestore writes. Stale or
   // expired tokens are the most common cause of "insufficient privilege" errors
@@ -288,7 +275,8 @@ export async function loadSavedMolecularView(
   options: { isCurrent?: ViewerLoadGuard } = {},
 ): Promise<SavedMolecularView> {
   assertViewerLoadCurrent(options.isCurrent);
-  if (!firebaseDb) throw new Error('Firebase database is not configured.');
+  const { firebaseDb, doc, getDoc } = await import('./auth/firestore');
+  assertViewerLoadCurrent(options.isCurrent);
   const cleanSlug = slugifySavedViewTitle(slug);
   const snap = await getDoc(doc(firebaseDb, VIEW_COLLECTION, cleanSlug));
   assertViewerLoadCurrent(options.isCurrent);
@@ -313,7 +301,8 @@ export async function loadSavedMolecularView(
 /** Every view the user owns, newest update first. Sorted client-side so no
  *  composite index is needed; the collection is small per owner. */
 export async function listUserSavedViews(uid: string, max = SAVED_VIEW_LIST_LIMIT): Promise<SavedMolecularView[]> {
-  if (!firebaseDb) return [];
+  if (!firebaseConfigured) return [];
+  const { firebaseDb, collection, getDocs, limit, query, where } = await import('./auth/firestore');
   const viewsQuery = query(collection(firebaseDb, VIEW_COLLECTION), where('ownerId', '==', uid), limit(max));
   const snaps = await getDocs(viewsQuery);
   return snaps.docs
@@ -326,7 +315,7 @@ export function savedViewMillis(stamp: Timestamp | undefined): number {
 }
 
 export async function renameSavedView(slug: string, title: string): Promise<void> {
-  if (!firebaseDb) throw new Error('Firebase database is not configured.');
+  const { firebaseDb, doc, serverTimestamp, updateDoc } = await import('./auth/firestore');
   const clean = title.trim();
   if (!clean) throw new Error('Give the view a name.');
   await updateDoc(doc(firebaseDb, VIEW_COLLECTION, slug), { title: clean, updatedAt: serverTimestamp() });
@@ -335,14 +324,14 @@ export async function renameSavedView(slug: string, title: string): Promise<void
 }
 
 export async function updateSavedViewVisibility(slug: string, visibility: SavedViewVisibility): Promise<void> {
-  if (!firebaseDb) throw new Error('Firebase database is not configured.');
+  const { firebaseDb, doc, serverTimestamp, updateDoc } = await import('./auth/firestore');
   await updateDoc(doc(firebaseDb, VIEW_COLLECTION, slug), { visibility, updatedAt: serverTimestamp() });
   const active = useStore.getState().activeSavedView;
   if (active?.slug === slug) useStore.getState().setActiveSavedView({ ...active, visibility });
 }
 
 export async function deleteSavedView(slug: string): Promise<void> {
-  if (!firebaseDb) throw new Error('Firebase database is not configured.');
+  const { firebaseDb, doc, deleteDoc } = await import('./auth/firestore');
   await deleteDoc(doc(firebaseDb, VIEW_COLLECTION, slug));
   if (useStore.getState().activeSavedView?.slug === slug) useStore.getState().setActiveSavedView(null);
 }
@@ -612,7 +601,7 @@ function isFirestorePermissionDenied(error: unknown): boolean {
 }
 
 async function findUniqueSlug(baseSlug: string, uid: string, forceNew = false): Promise<string> {
-  if (!firebaseDb) return baseSlug;
+  const { firebaseDb, doc, getDoc } = await import('./auth/firestore');
   const baseRef = doc(firebaseDb, VIEW_COLLECTION, baseSlug);
   const baseSnap = await getDoc(baseRef);
   if (!baseSnap.exists()) return baseSlug;
