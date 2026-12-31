@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INK_LOOK_COLORS, INK_LOOK_TUNING } from '@atlas/scene';
+import { mountMoleculePage } from './page';
 import {
   INK_CAP_FULL,
   INK_DRAWING_STYLE,
@@ -214,5 +215,53 @@ describe('ink markup', () => {
     const svg = inkSvgMarkup(model, model.opening, { idPrefix: 'a', attrs: { width: '400', height: '400' } });
     expect(svg.length).toBeLessThan(60_000);
     expect(svg.length / (model.k.length + model.b.length / 2)).toBeLessThan(400);
+  });
+});
+
+describe('molecule page handoff', () => {
+  const hints = () => document.head.querySelectorAll('link[rel="modulepreload"], link[rel="prefetch"]');
+
+  afterEach(() => {
+    vi.useRealTimers();
+    hints().forEach((node) => node.remove());
+    document.body.replaceChildren();
+    document.documentElement.classList.remove('mp-js');
+    delete document.documentElement.dataset.opening;
+    sessionStorage.removeItem('lupi.relay.baton');
+  });
+
+  it.each(['press', 'keyboard'])('waits for a 3D %s and carries the turned pose', (activation) => {
+    vi.useFakeTimers();
+    document.body.innerHTML = '<div id="ink-stage"></div><a id="open-3d" href="#">Open in 3D</a>'
+      + '<script type="application/json" id="lupi-molecule-data"></script>';
+    document.getElementById('lupi-molecule-data')!.textContent = JSON.stringify({
+      id: 'water', model: MODEL, open: location.href, appEntry: '/entry.js', warm: ['/vendor-three.js'],
+    });
+    mountMoleculePage();
+    const stage = document.getElementById('ink-stage')!;
+    const link = document.getElementById('open-3d')!;
+    link.focus();
+    link.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    link.dispatchEvent(new PointerEvent('pointerdown', { ctrlKey: true }));
+    vi.advanceTimersByTime(500);
+    stage.getBoundingClientRect = () => new DOMRect(0, 0, 300, 300);
+    stage.dispatchEvent(new PointerEvent('pointerdown', { clientX: 75 }));
+    stage.dispatchEvent(new PointerEvent('pointermove', { clientX: 225 }));
+    stage.dispatchEvent(new PointerEvent('pointerup', { clientX: 225 }));
+    expect(hints()).toHaveLength(0);
+    expect(sessionStorage.getItem('lupi.relay.baton')).toBeNull();
+
+    if (activation === 'press') {
+      link.dispatchEvent(new PointerEvent('pointerdown'));
+      expect(hints()).toHaveLength(2);
+      link.click();
+    } else {
+      stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    }
+    expect(Array.from(hints(), (node) => node.getAttribute('href'))).toEqual(['/entry.js', '/vendor-three.js']);
+    const { baton } = JSON.parse(sessionStorage.getItem('lupi.relay.baton')!);
+    expect(baton).toMatchObject({ source: 'page', galleryId: 'water' });
+    const { azimuth, elevation } = MODEL.opening;
+    expect(baton.viewDir[0]).toBeCloseTo(Math.cos(elevation) * Math.sin(azimuth - Math.PI / 2));
   });
 });
