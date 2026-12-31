@@ -2,7 +2,9 @@
 /**
  * Full-position viewer benchmark. Build @atlas/web first, then run
  * node tools/bench-million.mjs [--sizes=1000000,4000000] [--executable=/path/to/chromium]
- * [--out=directory] [--url=http://127.0.0.1:3000] [--timeout=60000]
+ * [--out=directory] [--url=http://127.0.0.1:3000] [--timeout=60000] [--picker]
+ * --picker clicks the real button and chooses immediately, without a sleep.
+ * Default: populate the file input directly for a cold import.
  * Results are single-run latency measurements, one JSON line per frame.
  * Each fresh browser page uses the ordinary XYZ import and the actual viewer.
  * No simulation service, external files, saved state or network access required.
@@ -38,6 +40,7 @@ import {
 
 const { values } = parseArgs({
   options: {
+    picker: { type: 'boolean', default: false },
     sizes: { type: 'string', default: '1000000,4000000' },
     executable: { type: 'string' },
     timeout: { type: 'string', default: '60000' },
@@ -218,6 +221,7 @@ function instrument(atoms) {
   window.addEventListener(
     'click',
     (e) => {
+      if (e.target.closest('#dropzone button')) report.picker = now();
       if (e.target.closest('button[aria-label="Subatomic view"]')) report.open ??= now();
       if (e.target.closest('.sub-measure')) report.resolve ??= now();
       const layer = e.target.closest('.sub-tabs button');
@@ -337,7 +341,13 @@ async function run(browser, origin, dir, atoms) {
     });
     await page.goto(origin + '/?renderer=webgl2', { waitUntil: 'domcontentloaded' });
     console.error(atoms, 'selecting', statSync(file).size, 'XYZ bytes');
-    await page.locator('#dropzone input[type=file]').setInputFiles(file);
+    if (values.picker) {
+      const pending = page.waitForEvent('filechooser');
+      await button('Choose molecular data files').click();
+      await (await pending).setFiles(file);
+    } else {
+      await page.locator('#dropzone input[type=file]').setInputFiles(file);
+    }
     await page.waitForFunction(() => window.bench.frame, null, { polling: 100 });
     const received = await read();
     assert.deepEqual(received.source, {
@@ -451,6 +461,9 @@ async function run(browser, origin, dir, atoms) {
       quadsPerInstance: b.quadsPerInstance,
       draws: b.draws,
       fileBytes: statSync(file).size,
+      importMode: values.picker ? 'picker' : 'cold',
+      pickerToFileMs: values.picker ? ms(b.file, b.picker) : undefined,
+      pickerToDiagramPresentMs: values.picker ? ms(b.diagram.present, b.picker) : undefined,
       fileToDataMs: ms(b.frame, b.file),
       fileToDiagramMs: ms(b.diagram.time, b.file),
       fileToDiagramPresentMs: ms(b.diagram.present, b.file),

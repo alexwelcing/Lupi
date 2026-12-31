@@ -5,6 +5,7 @@
  * Handles drag-drop, file input, and URL-loaded example files.
  */
 
+import { discardParserWorker, parserWorker } from './parserWorker';
 import { hasUsableSourceIds } from '@atlas/core';
 import type { Frame, Trajectory, ThermoData } from '@atlas/core/types';
 import {
@@ -20,16 +21,17 @@ import {
   frameProvenanceFields,
 } from './workers/frameTransfer';
 
-let worker: Worker | null = null;
 let messageId = 0;
 const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>();
 
 function getWorker(): Worker {
-  if (!worker) {
-    worker = new Worker(
-      new URL('./workers/parse.worker.ts', import.meta.url),
-      { type: 'module' }
-    );
+  const worker = parserWorker();
+  if (!worker.onmessage) {
+    worker.onerror = event => {
+      discardParserWorker(worker);
+      for (const job of pending.values()) job.reject(new Error(event.message || 'Parser worker failed to start.'));
+      pending.clear();
+    };
     worker.onmessage = (e) => {
       const { type, id } = e.data;
       if (type === 'progress') {
@@ -55,8 +57,14 @@ function getWorker(): Worker {
 function send(type: string, payload: any): Promise<any> {
   return new Promise((resolve, reject) => {
     const id = ++messageId;
+    const worker = getWorker();
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ type, payload, id });
+    try {
+      worker.postMessage({ type, payload, id });
+    } catch (error) {
+      pending.delete(id);
+      reject(error);
+    }
   });
 }
 
