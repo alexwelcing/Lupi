@@ -1,6 +1,6 @@
 import { scaleReading, formatScaleBarLabel } from '@atlas/scene/scaleReading';
 import { unpack, type DirectModel } from '@atlas/ui/direct/model';
-import type { AtomAction, DirectCommand, DirectViewRequest } from '@atlas/ui/direct/handoff';
+import type { DirectCommand, DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { createSurface } from '@atlas/ui/direct/surface';
 import { cameraPreferences } from '@atlas/ui/settingsStorage';
 import { MOBILE_MEDIA_QUERY } from '@atlas/ui/hooks/mobile';
@@ -38,7 +38,9 @@ export function openDirect(
   const media = matchMedia(MOBILE_MEDIA_QUERY);
   const count = structure.slots.length;
   let starting = false;
-  let picked: AtomAction | undefined;
+  let selectedAtom: number | null = null;
+  let card: ReturnType<typeof import('./inspectAtom').inspectAtom> | undefined;
+  let closeInspector: (() => void) | undefined;
   let frozen = false;
   identity.querySelector('.viewer-name')!.textContent = model.title;
   identity.querySelector('.viewer-count span')!.textContent = count.toLocaleString() + (count === 1 ? ' atom' : ' atoms');
@@ -62,34 +64,84 @@ export function openDirect(
     const hidden = pill.dataset.stowed !== 'true';
     pill.dataset.stowed = host.dataset.uiStowed = String(hidden);
     stow.setAttribute('aria-label', hidden ? 'Restore viewer controls' : 'Stow viewer controls');
+    card?.resize();
     stow.querySelector('span')!.textContent = hidden ? 'Restore' : 'Clear view';
   }
   stow.addEventListener('click', toggleChrome);
+  function pose() { return { ...surface.pose(), selectedAtom }; }
+
+  async function select(atom: number | null) {
+    selectedAtom = atom;
+    if (atom !== null && !card) {
+      try {
+        const { inspectAtom } = await import('./inspectAtom');
+        if (starting || frozen || selectedAtom === null) return;
+        card ??= inspectAtom(host, structure, media, surface, () => select(null));
+      } catch {
+        if (!frozen && !closeInspector && selectedAtom !== null) run({ atom: selectedAtom });
+        return;
+      }
+    }
+    card?.show(selectedAtom);
+  }
+
+  async function inspect() {
+    if (closeInspector || starting) return;
+    surface.pause(true);
+    function close() {
+      dispose?.();
+      closeInspector = undefined;
+      surface.pause(false);
+      host.removeAttribute('aria-busy');
+      display();
+    }
+    let dispose: (() => void) | undefined;
+    closeInspector = close;
+    host.setAttribute('aria-busy', 'true');
+    status.textContent = 'Opening Subatomic…';
+    try {
+      const { openInspector } = await import('./directInspector');
+      if (closeInspector === close) dispose = openInspector(model, pose(), close);
+    } catch {
+      if (closeInspector !== close) return;
+      close();
+      run('subatomic');
+    }
+  }
+
   function run(command?: DirectCommand) {
     if (starting) return;
+    closeInspector?.();
     starting = true;
     host.setAttribute('aria-busy', 'true');
-    const atom = picked && structure.styles[structure.slots[picked.atom]];
-    status.textContent = atom ? atom.symbol + ' · Opening atom…' : 'Opening…';
+    status.textContent = 'Opening…';
     activate({
       id: model.id, source: new Blob([model.source], { type: 'text/plain' }), command,
       pose() {
         // Navigation stays live through the download. Sample only once the
         // renderer is ready to adopt this exact frame.
-        const pose = surface.pose();
+        const view = pose();
         freeze();
-        return pose;
+        return view;
       },
     });
   }
   host.addEventListener('click', event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('button[data-command]');
-    if (button) run(button.dataset.command as DirectCommand);
+    if (!button) return;
+    if (button.dataset.command === 'subatomic') void inspect();
+    else run(button.dataset.command as DirectCommand);
   });
 
   function keydown(event: KeyboardEvent) {
     if (starting || event.defaultPrevented || event.repeat) return;
     const { key, metaKey, ctrlKey, shiftKey, altKey } = event;
+    if (key === 'Escape') {
+      if (closeInspector) closeInspector();
+      else void select(null);
+      return;
+    }
+    if (closeInspector) return;
     const palette = (metaKey || ctrlKey) && key.toLowerCase() === 'k';
     if (!palette && (metaKey || ctrlKey || altKey || (event.target as Element).closest?.('button,a'))) return;
     if (key === 'Home') {
@@ -111,14 +163,13 @@ export function openDirect(
   let surface: ReturnType<typeof createSurface>;
   try {
     surface = createSurface(canvas, structure, (atom, shift, double) => {
+      if (starting || closeInspector) return;
       if (atom === 'play') return run(atom);
-      if (picked && !frozen) {
-        picked.focus = double && atom === picked.atom;
-        picked.atom = atom;
-      } else if (!starting) {
-        picked = { atom, annotate: shift };
-        run(picked);
+      // Escape or the card's close button can break a rapid pair of taps.
+      if (atom !== null && (shift || (double && atom === selectedAtom))) {
+        return run({ atom, annotate: shift, focus: double });
       }
+      void select(atom);
     }, updateScale, cameraPreferences(delta));
   } catch (error) {
     host.remove();
@@ -137,6 +188,8 @@ export function openDirect(
     host.classList.remove('lupine-main-viewport');
     window.removeEventListener('keydown', keydown);
     surface.dispose();
+    closeInspector?.();
+    card?.dispose();
   }
   return {
     upgrade: () => run(),

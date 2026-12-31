@@ -26,7 +26,7 @@ dialog.subatomic {
   grid-template-columns: minmax(0, 1fr) clamp(316px, 26vw, 370px);
 }
 .subatomic::backdrop { background: #091412; }
-.subatomic * { box-sizing: border-box; }
+:where(.subatomic *) { box-sizing: border-box; margin: 0; padding: 0; }
 .subatomic button {
   display: inline-flex;
   align-items: center;

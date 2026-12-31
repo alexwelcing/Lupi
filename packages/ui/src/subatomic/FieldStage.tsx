@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Quaternion } from 'three';
-import { useStore } from '../store';
-import type { Fields, Layer, Region, Site, Vec3 } from './data';
+import { Quaternion } from './math';
+import type { Fields, InspectionPose, Layer, Region, Site, Vec3 } from './data';
 import { createPainter, FIELD_STYLES } from './paint';
 import { alignSlice, initialView, pickSite, probeReadout, project, rotate, sectionPoint, SLICE_TOLERANCE, type Projection } from './projection';
 import './fieldStage.css';
@@ -18,6 +17,7 @@ const labels = {
 interface Pin { from: Site; at: Vec3 }
 
 interface StageProps {
+  pose: InspectionPose;
   region: Region;
   selected: Site;
   select: (index: number) => void;
@@ -54,15 +54,12 @@ function PinGuide({ projection, pin, onFit }: { projection: Projection; pin: Pin
   );
 }
 
-export function FieldStage({ region, selected, select, fields, layer, pin, inspect, measurement, refine }: StageProps) {
+export function FieldStage({ pose, region, selected, select, fields, layer, pin, inspect, measurement, refine }: StageProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scaleBar = useRef<HTMLSpanElement>(null);
   const readout = useRef<HTMLOutputElement>(null);
   const controls = useRef({ zoom: (_factor: number) => {}, reset: () => {}, align: (_partner?: Site) => {}, fit: (_at: Vec3) => {} });
-  const [start] = useState(() => {
-    const state = useStore.getState();
-    return initialView(state.cameraPosition, state.cameraTarget);
-  });
+  const [start] = useState(() => initialView(pose.cameraPosition, pose.cameraTarget));
   const [moleculeView] = useState(() => start.clone());
   const [nucleusView] = useState(() => new Quaternion());
   const view = layer === 'nucleus' ? nucleusView : moleculeView;

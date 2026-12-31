@@ -1,4 +1,4 @@
-import { Matrix4, Quaternion, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from './math';
 import { interpolate, type Fields, type Layer, type Region, type Site, type Vec3 } from './data';
 
 // Distances in Å, independent of screen zoom and the sampled grid.

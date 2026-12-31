@@ -3,6 +3,7 @@ import { fitSphere } from '../camera/fitSphere';
 import { attachGestureArbiter, createGestureMachine } from '../camera/gestureArbiter';
 import { GESTURE } from '../camera/gestureTokens';
 import { createIsotropicCoast } from '../camera/isotropicCoast';
+import type { ViewFraming } from '../camera/viewInset';
 import type { DirectStructure } from './model';
 
 type Vec3 = [number, number, number];
@@ -26,7 +27,7 @@ function allowCoast() {
 
 /** A perspective canvas in source Å. Keep input in CSS pixels even when changing sample density. */
 export function createSurface(
-  canvas: HTMLCanvasElement, model: DirectStructure, onTap: (atom: number | 'play', shift?: boolean, double?: boolean) => void,
+  canvas: HTMLCanvasElement, model: DirectStructure, onTap: (atom: number | null | 'play', shift?: boolean, double?: boolean) => void,
   onScale: (pixelsPerAngstrom: number) => void,
   { cameraPosition = [0, 0, 50], cameraTarget = [0, 0, 0], cameraFov = 50 }: Initial = {},
 ) {
@@ -51,7 +52,11 @@ export function createSurface(
   let az = initialAz, el = initialEl;
   let width = 0, height = 0, left = 0, top = 0;
   let distance = 0, fit = 0, edited = false;
-  const units = () => 2 * distance * tangent / height;
+  let inset = { x: 0, y: 0, scale: 1 };
+  let selected: number | null = null;
+  let reframe: (() => void) | undefined;
+  let anchor: ((x: number, y: number, r: number) => void) | undefined;
+  const units = () => 2 * distance * tangent / (height * inset.scale);
 
   // Columns of the inverse camera transform, matching Three's +Y lookAt.
   const view = { elements: new Float64Array(16) };
@@ -68,16 +73,17 @@ export function createSurface(
   // The rasterizer only reads perspective scales and view offsets.
   function projection(w: number, h: number, dx = 0, dy = 0) {
     const p = new Float64Array(16);
-    p[0] = height / (w * tangent);
-    p[5] = height / (h * tangent);
-    p[8] = 2 * dx / w;
-    p[9] = -2 * dy / h;
+    p[0] = height * inset.scale / (w * tangent);
+    p[5] = height * inset.scale / (h * tangent);
+    p[8] = 2 * (dx - inset.x) / w;
+    p[9] = -2 * (dy - inset.y) / h;
     return { elements: p };
   }
 
   // Render the same front surfaces just around the pointer. No full-screen
   // ID texture, Three raycaster or readback, even on high-DPR screens.
-  function pick(clientX: number, clientY: number, tolerance: number) {
+  let first: number | null = null;
+  function pick(clientX: number, clientY: number, tolerance: number, double: boolean) {
     updateView();
     const side = tolerance * 2 + 1;
     const hits = new Uint32Array(side * side);
@@ -88,29 +94,48 @@ export function createSurface(
     for (let i = 0; i < hits.length; i++) {
       if (!hits[i]) continue;
       const d = (i % side - tolerance) ** 2 + (Math.floor(i / side) - tolerance) ** 2;
+      // A second tap can graze the same atom even over a neighbour.
+      if (double && hits[i] - 1 === first && d <= tolerance ** 2) return first;
       if (d < nearest) { nearest = d; atom = hits[i] - 1; }
     }
     return atom;
   }
 
+  // Measure the unframed subject once while projecting the floor shadow.
+  // A phone sheet can then move the projection without changing the pose.
+  const bounds = { left: 0, top: 0, right: 0, bottom: 0 };
   function shadow() {
-    let min = Infinity, max = -Infinity, bottom = -Infinity;
+    let min = Infinity, max = -Infinity, upper = Infinity, bottom = -Infinity;
     const f = height / (2 * tangent);
     for (let i = 0, j = 0; i < slots.length; i++, j += 3) {
       const x = positions[j], y = positions[j + 1], z = positions[j + 2];
       const depth = -(x*m[2] + y*m[6] + z*m[10] + m[14]);
-      if (depth <= near) continue;
+      if (depth <= near) {
+        if (i === selected) anchor?.(0, 0, 0);
+        continue;
+      }
       const scale = f / depth;
       const cx = width/2 + scale * (x*m[0] + z*m[8] + m[12]);
       const cy = height/2 - scale * (x*m[1] + y*m[5] + z*m[9] + m[13]);
       const r = styles[slots[i]].radius * scale;
+      if (i === selected) anchor?.(
+        left + width/2 + inset.x + inset.scale * (cx - width/2),
+        top + height/2 + inset.y + inset.scale * (cy - height/2), inset.scale * r,
+      );
       min = Math.min(min, cx - r);
+      upper = Math.min(upper, cy - r);
       max = Math.max(max, cx + r);
       bottom = Math.max(bottom, cy + r);
     }
-    const span = max - min;
+    bounds.left = left + min;
+    bounds.top = top + upper;
+    bounds.right = left + max;
+    bounds.bottom = top + bottom;
+    const span = (max - min) * inset.scale;
+    const sx = width/2 + inset.x + inset.scale * (min + max - width)/2;
+    const sy = height/2 + inset.y + inset.scale * (bottom - height/2);
     canvas.style.backgroundImage = span > 0
-      ? `radial-gradient(ellipse ${span*.75}px ${span*.055}px at ${(min+max)/2}px ${bottom}px,#0005,transparent)`
+      ? `radial-gradient(ellipse ${span*.75}px ${span*.055}px at ${sx}px ${sy}px,#0005,transparent)`
       : 'none';
   }
 
@@ -138,6 +163,7 @@ export function createSurface(
     draw(positions, slots, styles, bonds, view, projection(width, height), near, far);
     context!.putImageData(image, 0, 0);
     shadow();
+    if (!lastScale) reframe?.();
     const pixels = 1 / units();
     if (lastScale !== pixels) { lastScale = pixels; onScale(pixels); }
   }
@@ -166,6 +192,7 @@ export function createSurface(
       if (y < h) {
         settle = window.setTimeout(strip, 0);
       } else {
+        settle = 0;
         canvas.width = w;
         canvas.height = h;
         context!.putImageData(result, 0, 0);
@@ -177,7 +204,7 @@ export function createSurface(
   const coast = createIsotropicCoast();
   const turn: [number, number, number, number] = [0, 0, 0, 1];
   let spinning = false, lastTime = 0;
-  let raf = 0, settle = 0, disposed = false;
+  let raf = 0, settle = 0, disposed = false, paused = false, dirty = false;
   function stop() {
     spinning = false;
     coast.stop();
@@ -201,6 +228,7 @@ export function createSurface(
   }
   function schedule() {
     if (disposed) return;
+    if (paused) { dirty = true; return; }
     clearTimeout(settle);
     if (!raf) raf = requestAnimationFrame(tick);
   }
@@ -224,11 +252,11 @@ export function createSurface(
     schedule();
   }
   function zoom(factor: number, x: number | null, y: number | null) {
-    if (!(factor > 0) || !Number.isFinite(factor)) return;
+    if (paused || !(factor > 0) || !Number.isFinite(factor)) return;
     const old = units();
     distance = clamp(distance * factor, Math.min(minimum, fit), Math.max(reference * 6, fit));
     if (x !== null && y !== null && Number.isFinite(x) && Number.isFinite(y)) {
-      pan(x - left - width/2, y - top - height/2, units() - old);
+      pan(x - left - width/2 - inset.x, y - top - height/2 - inset.y, units() - old);
     }
     edited = true;
     schedule();
@@ -236,7 +264,7 @@ export function createSurface(
   let pinchUnits = 0;
   const machine = createGestureMachine(GESTURE, {
     verb: () => 'orbit',
-    canManipulate: () => !disposed,
+    canManipulate: () => !disposed && !paused,
     isMoving: () => spinning,
     isIdle: () => !spinning,
     catchMotion: stop,
@@ -272,10 +300,16 @@ export function createSurface(
     emit(event) {
       if (event.type === 'play.toggleTray') onTap('play');
       if (event.type === 'canvas.tap' || event.type === 'canvas.doubleTap') {
-        const atom = pick(event.clientX, event.clientY, event.pointerType === 'touch' ? 14 : event.pointerType === 'pen' ? 8 : 5);
         const double = event.type === 'canvas.doubleTap';
-        if (atom !== null) onTap(atom, !double && event.shiftKey, double);
-        else if (double) zoom(.5, event.clientX, event.clientY);
+        const tolerance = event.pointerType === 'touch' ? 14 : event.pointerType === 'pen' ? 8 : 5;
+        const atom = pick(event.clientX, event.clientY, tolerance, double);
+        if (double && first === atom) {
+          if (atom === null) zoom(.5, event.clientX, event.clientY);
+          else onTap(atom, false, true);
+        } else {
+          first = atom;
+          onTap(atom, !double && event.shiftKey);
+        }
       }
     },
   });
@@ -286,6 +320,32 @@ export function createSurface(
   observer.observe(canvas);
   resize();
   return {
+    allowMotion: allowCoast,
+    bounds,
+    frame(next: ViewFraming) {
+      if (inset.x === next.x && inset.y === next.y && inset.scale === next.scale) return;
+      inset = next;
+      schedule();
+    },
+    select(index: number | null, place: typeof anchor, resize: () => void) {
+      reframe = resize;
+      selected = index;
+      anchor = place;
+      if (index !== null) shadow();
+    },
+    pause(value: boolean) {
+      paused = value;
+      if (paused) {
+        stop();
+        dirty ||= !!(raf || settle);
+        cancelAnimationFrame(raf);
+        clearTimeout(settle);
+        raf = settle = 0;
+      } else if (dirty) {
+        dirty = false;
+        schedule();
+      }
+    },
     pose() {
       updateView();
       const cameraPosition: Vec3 = [target[0] + m[2]*distance, target[1] + m[6]*distance, target[2] + m[10]*distance];

@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { hasAngstromDistances, type Frame } from '@atlas/core';
 import { MAX_FIELD_ATOMS, particleTotals } from '@atlas/core/subatomic';
 import { useFirebaseAuth } from '../auth/useFirebaseAuth';
-import { useStore, type LoadedFile } from '../store';
 import { AtomSummary } from './AtomSummary';
 import { VolumeInspector } from './VolumeInspector';
 import { AxisProfile } from './AxisProfile';
 import { EnvironmentControls } from './EnvironmentControls';
 import { FieldStage, Legend } from './FieldStage';
-import { regionFor, type Fields, type Layer, type Region, type Site, type Vec3 } from './data';
+import { regionFor, type Fields, type InspectionPose, type Layer, type Region, type Site, type Vec3 } from './data';
 import { calculate, eligibility, fieldRequest, orbitalCount, rhizoAvailable, spinFits, suggestedSpin, type Service } from './rhizo';
 import './subatomic.css';
 
@@ -69,9 +68,9 @@ function PendingCalculation() {
   return <>Calculating… {seconds}s · Cancel</>;
 }
 
-function Inspector({ frame }: { frame: Frame }) {
+function Inspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
   const [index, select] = useState(() => {
-    const chosen = useStore.getState().selectedAtoms[0];
+    const chosen = pose.selectedAtom ?? 0;
     return chosen >= 0 && chosen < frame.natoms ? chosen : 0;
   });
   const focus = frame.natoms > MAX_FIELD_ATOMS ? index : 0;
@@ -183,7 +182,7 @@ function Inspector({ frame }: { frame: Frame }) {
             </button>
           ))}
         </div>
-        <FieldStage region={region} selected={selected} select={select} fields={fields ?? null} layer={layer} pin={showProfile ? pin : undefined} />
+        <FieldStage pose={pose} region={region} selected={selected} select={select} fields={fields ?? null} layer={layer} pin={showProfile ? pin : undefined} />
       </div>
       <aside className="sub-panel" aria-label="Subatomic details">
         <AtomSummary frame={frame} selected={selected} select={select} electrons={electrons} charge={charge} />
@@ -275,14 +274,21 @@ function Inspector({ frame }: { frame: Frame }) {
   );
 }
 
-export default function SubatomicView({ file, frameIndex, onClose }: { file: LoadedFile; frameIndex: number; onClose: () => void }) {
+interface SubatomicProps {
+  name: string;
+  frame: Frame | undefined;
+  frameNumber?: number;
+  pose: InspectionPose;
+  onClose: () => void;
+}
+
+export default function SubatomicView({ name, frame, frameNumber, pose, onClose }: SubatomicProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
     return () => el.close();
   }, []);
-  const frame = file.trajectory.frames[frameIndex];
   return (
     <dialog ref={dialog} className="subatomic" aria-label="Subatomic view" onCancel={onClose}
       onKeyDown={e => e.stopPropagation()}>
@@ -294,12 +300,12 @@ export default function SubatomicView({ file, frameIndex, onClose }: { file: Loa
           Molecule
         </button>
         <h1>Subatomic</h1>
-        <span>{file.name}{file.trajectory.totalFrames > 1 && ' · Frame ' + (frameIndex+1)}</span>
+        <span>{name}{frameNumber !== undefined && ' · Frame ' + frameNumber}</span>
       </header>
       {!frame ? <div className="sub-empty">Waiting for this frame…</div>
         : frame.natoms > MAX_FIELD_ATOMS && hasAngstromDistances(frame)
-          ? <VolumeInspector key={frameIndex} frame={frame} />
-          : <Inspector frame={frame} />}
+          ? <VolumeInspector frame={frame} pose={pose} />
+          : <Inspector frame={frame} pose={pose} />}
     </dialog>
   );
 }

@@ -1,4 +1,4 @@
-import { Euler, Quaternion } from 'three';
+import { Euler, Quaternion } from './math';
 import type { Fields, Layer, Site } from './data';
 import { cluster, probe, type Projection } from './projection';
 import { projectDensity } from './projectDensity';

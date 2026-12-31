@@ -150,6 +150,11 @@ const StudyLensPanel = lazy(() => import('./StudyLensPanel').then(m => ({ defaul
 const ReplaySheet = lazy(() => import('./replay/ReplaySheet').then(m => ({ default: m.ReplaySheet })));
 const RemixSheet = lazy(() => import('./remix/RemixSheet').then(m => ({ default: m.RemixSheet })));
 
+function inspectorPose() {
+  const { cameraPosition, cameraTarget, selectedAtoms } = useStore.getState();
+  return { cameraPosition, cameraTarget, selectedAtom: selectedAtoms[0] };
+}
+
 function ViewerSheets() {
   const moment = useReplayStore(s => s.sheet);
   const remix = useRemixStore(s => s.sheetOpen);
@@ -883,8 +888,10 @@ export function ViewerApp() {
           <Suspense fallback={null}>
             <SubatomicView
               key={frame}
-              file={file}
-              frameIndex={frame}
+              name={file.name}
+              frame={rawCurrentFrame}
+              frameNumber={totalFrames > 1 ? frame + 1 : undefined}
+              pose={inspectorPose()}
               onClose={() => setInspection(null)}
             />
           </Suspense>
