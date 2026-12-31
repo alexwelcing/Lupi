@@ -3,18 +3,20 @@ import { ELEMENT_DATA } from './elements';
 import {
   LEGACY_ATOM_TYPE_SEMANTICS,
   LEGACY_DISTANCE_SEMANTICS,
-  NEUTRAL_TYPE_DISPLAY_RADIUS,
   canInferCovalentBonds,
   hasAngstromDistances,
   hasCompleteElementMapping,
   normalizeAtomTypeSemantics,
   normalizeDistanceSemantics,
   resolveAtomicNumber,
+  resolveTypeLabel,
+} from './frameSemantics';
+import {
+  NEUTRAL_TYPE_DISPLAY_RADIUS,
   resolveTypeColor,
   resolveTypeDisplayRadius,
-  resolveTypeLabel,
   stableCategoricalColor,
-} from './frameSemantics';
+} from './frameAppearance';
 import type { AtomTypeSemantics, DistanceSemantics, Frame } from './types';
 
 function frame(

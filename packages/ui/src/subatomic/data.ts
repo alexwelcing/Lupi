@@ -1,4 +1,5 @@
-import { hasAngstromDistances, type Frame } from '@atlas/core';
+import { hasAngstromDistances } from '@atlas/core/frameSemantics';
+import type { Frame } from '@atlas/core/types';
 import { MAX_FIELD_ATOMS, nucleusForAtom, type Nucleus } from '@atlas/core/subatomic';
 
 export type Vec3 = [number, number, number];

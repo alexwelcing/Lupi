@@ -1,4 +1,5 @@
-import { hasAngstromDistances, type Frame } from '@atlas/core';
+import { hasAngstromDistances } from '@atlas/core/frameSemantics';
+import type { Frame } from '@atlas/core/types';
 import { nucleusForAtom, type NeutralGrid, type ParticleTotals } from '@atlas/core/subatomic';
 import type { Region, Site, Vec3 } from './data';
 

@@ -1,9 +1,12 @@
+import { deepStrictEqual } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { directFrame } from '../apps/web/src/directFrame.ts';
 import { BOND_KIND, DEFAULT_BOND_TOLERANCE, DISTANCE_RECIPE_ID, MOLECULAR_RECIPE_MAX_ATOMS } from '../packages/core/src/bonds/index.ts';
 import { ELEMENT_DATA, hexToRgb } from '../packages/core/src/elements.ts';
-import { hasAngstromDistances, resolveAtomicNumber, resolveTypeColor, resolveTypeDisplayRadius } from '../packages/core/src/frameSemantics.ts';
+import { resolveTypeColor, resolveTypeDisplayRadius } from '../packages/core/src/frameAppearance.ts';
+import { hasAngstromDistances, resolveAtomicNumber } from '../packages/core/src/frameSemantics.ts';
 import { parseXyzBytes } from '../packages/parsers/src/xyzParser.ts';
 import { getPerceivedBonds, resolveFrameRecipe } from '../packages/ui/src/bonds/perceivedBonds.ts';
 import { unpack, type DirectModel } from '../packages/ui/src/direct/model.ts';
@@ -52,23 +55,22 @@ export function directModels(publicDir: string) {
     }));
     const model: DirectModel = {
       id, title, source: bytes.toString('utf8'), hasPage: hasMoleculePage(id),
+      timestep: frame.timestep || undefined,
       styles, diagonal, center: [(x0+x1)/2, (y0+y1)/2, (z0+z1)/2],
       radius: diagonal/2 + Math.max(...styles.map(style => style.radius)),
       bonds: Array.from(graph.pairs),
     };
 
-    // Only opt into the compact reader when the same original source bytes
-    // produce bit-identical positions, atom identities and fit bounds.
-    const decoded = unpack(model);
+    // Check the exact representation sent to the browser, including metadata,
+    // typed arrays, source bonds and XYZ box bounds.
+    const json = JSON.stringify(model);
+    const published: DirectModel = JSON.parse(json);
+    const decoded = unpack(published);
     // The raster bounds enclose each stick with the endpoint spheres.
     if (model.styles.some(style => style.radius < decoded.bondRadius)) continue;
-    if (!bytes.equals(Buffer.from(model.source)) || decoded.slots.length !== frame.natoms ||
-        decoded.positions.some((value, i) => !Object.is(value, frame.positions[i])) ||
-        decoded.slots.some((slot, i) => model.styles[slot].z !== frame.types[i])) {
-      throw new Error(`[direct-models] ${id} disagrees with the full XYZ parser`);
-    }
+    if (!bytes.equals(Buffer.from(published.source))) throw new Error(`[direct-models] ${id} changed XYZ bytes`);
+    deepStrictEqual(directFrame(decoded), frame, `[direct-models] ${id} disagrees with the full XYZ parser`);
     for (const { z } of model.styles) elements[z] = ELEMENT_DATA[z];
-    const json = JSON.stringify(model);
     models.set(id, json);
     digest.update(json);
   }

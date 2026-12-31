@@ -1,4 +1,4 @@
-import { ELEMENT_DATA } from '../elements';
+import { ELEMENT_IDENTITY } from '../elementIdentity';
 import { resolveAtomicNumber } from '../frameSemantics';
 import type { Frame } from '../types';
 
@@ -8,7 +8,7 @@ import type { Frame } from '../types';
  * Grouping all 3,352 rows by Z gives contiguous A ranges. These include
  * estimated masses. Inclusion says nothing about stability or sample origin.
  * The optional third entry is the A with highest listed isotopic composition.
- * With no listed abundances we use Lupi's integer example in ELEMENT_DATA.
+ * With no listed abundances we use Lupi's integer example in ELEMENT_IDENTITY.
  * Rounding the mean for bromine would give Br-80, missing both Br-79 and Br-81.
  */
 const ISOTOPES: Record<number, readonly [min: number, max: number, abundant?: number]> = {
@@ -66,7 +66,7 @@ export interface ParticleTotals {
 function massNumberFor(z: number, declared?: number): number | null {
   const range = ISOTOPES[z];
   if (!range) return null;
-  const a = declared ?? range[2] ?? ELEMENT_DATA[z].mass;
+  const a = declared ?? range[2] ?? ELEMENT_IDENTITY[z][1];
   return Number.isInteger(a) && a >= range[0] && a <= range[1] ? a : null;
 }
 
@@ -75,7 +75,7 @@ export function nucleusForElement(z: number, massNumber?: number): Nucleus | nul
   const a = massNumberFor(z, massNumber);
   if (a === null) return null;
   return {
-    symbol: ELEMENT_DATA[z].symbol,
+    symbol: ELEMENT_IDENTITY[z][0],
     protons: z,
     neutrons: a - z,
     massNumber: a,

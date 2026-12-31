@@ -1,12 +1,12 @@
 import { createRoot } from 'react-dom/client';
 import { directFrame } from './directFrame';
 import type { DirectPose } from '@atlas/ui/direct/handoff';
-import type { DirectModel } from '@atlas/ui/direct/model';
+import type { DirectStructure } from '@atlas/ui/direct/model';
 import SubatomicView from '@atlas/ui/subatomic/SubatomicView';
 
 /** Mount the same inspector as ViewerApp, without a second scene or a store file. */
-export function openInspector(model: DirectModel, pose: DirectPose, onClose: () => void): () => void {
-  const frame = directFrame(model);
+export function openInspector(name: string, structure: DirectStructure, pose: DirectPose, onClose: () => void): () => void {
+  const frame = directFrame(structure);
 
   const host = document.createElement('div');
   const opener = document.activeElement;
@@ -30,7 +30,7 @@ export function openInspector(model: DirectModel, pose: DirectPose, onClose: () 
 
   document.body.append(host);
   try {
-    root.render(<SubatomicView name={model.title} frame={frame} pose={pose} onClose={onClose} />);
+    root.render(<SubatomicView name={name} frame={frame} pose={pose} onClose={onClose} />);
   } catch (error) {
     dispose();
     throw error;

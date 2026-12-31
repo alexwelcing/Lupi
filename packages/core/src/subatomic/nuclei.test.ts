@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ELEMENT_DATA } from '../elements';
 import { createMockFrame } from '../test-utils';
 import { nucleusForAtom, nucleusForElement, particleTotals } from './nuclei';
 
@@ -15,6 +16,8 @@ describe('nuclear composition', () => {
   it('gives a labeled, self-consistent example for every element in Lupi', () => {
     for (let z = 1; z <= 118; z++) {
       const nucleus = nucleusForElement(z)!;
+      expect(nucleus.symbol).toBe(ELEMENT_DATA[z].symbol);
+      if (nucleus.isotopeSource === 'representative') expect(nucleus.massNumber).toBe(ELEMENT_DATA[z].mass);
       expect(nucleus.protons).toBe(z);
       expect(nucleus.neutrons).toBeGreaterThanOrEqual(0);
       expect(nucleus.protons + nucleus.neutrons).toBe(nucleus.massNumber);

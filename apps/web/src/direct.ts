@@ -97,7 +97,7 @@ export function openDirect(
     try {
       const { openFields } = await import('./directFields');
       if (starting || frozen || fields || !fieldsOpen) return;
-      fields = openFields(host, model, surface, selectedAtom, closeFields);
+      fields = openFields(host, structure, surface, selectedAtom, closeFields);
     } catch {
       if (!frozen && fieldsOpen) run();
     }
@@ -119,7 +119,7 @@ export function openDirect(
     status.textContent = 'Opening Subatomic…';
     try {
       const { openInspector } = await import('./directInspector');
-      if (closeInspector === close) dispose = openInspector(model, pose(), close);
+      if (closeInspector === close) dispose = openInspector(model.title, structure, pose(), close);
     } catch {
       if (closeInspector !== close) return;
       close();

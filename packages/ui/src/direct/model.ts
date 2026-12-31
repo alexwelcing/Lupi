@@ -7,6 +7,8 @@ export interface DirectStyle {
 }
 
 interface Geometry {
+  /** Single-frame XYZ defaults to step zero unless a comment supplies it. */
+  timestep?: number;
   center: [number, number, number];
   diagonal: number;
   /** Fit sphere before camera padding, in Å. */
@@ -35,7 +37,7 @@ export interface DirectStructure extends Geometry {
  * Decode only the four-column format verified at build time. The build checks
  * every position and element against parseXyzBytes before publishing a URL.
  */
-export function unpack({ source, styles, bonds, center, diagonal, radius }: DirectModel): DirectStructure {
+export function unpack({ source, styles, bonds, center, diagonal, radius, timestep }: DirectModel): DirectStructure {
   const lines = source.trimEnd().split('\n');
   const count = Number(lines[0]);
   if (count <= 0 || count !== lines.length - 2 || styles.length > 256 ||
@@ -56,7 +58,7 @@ export function unpack({ source, styles, bonds, center, diagonal, radius }: Dire
   }
   if (!positions.every(Number.isFinite)) throw new Error('Invalid direct coordinate.');
   return {
-    positions, slots, styles, bonds: Int32Array.from(bonds), center, diagonal, radius,
+    positions, slots, styles, bonds: Int32Array.from(bonds), center, diagonal, radius, timestep,
     bondRadius: 0.12, // ViewerScene BOND_RADIUS
   };
 }

@@ -16,6 +16,7 @@
 !packages/core/package.json
 !packages/core/src
 !packages/core/src/elements.ts
+!packages/core/src/elementIdentity.ts
 
 !apps
 !apps/mobile
