@@ -497,19 +497,18 @@ export function ViewerScene({
   // The ordinary static diagram can use a depth-buffered software raster
   // instead. Explicit effects and deterministic exports keep the full shader.
   const softwareDevice = useSoftwareAtoms();
-  const plainDiagram = useStore(s => s.materialScene === 'blueprint'
-    && s.inkStyle === 'off' && s.exportRequest.type === null);
+  const stillScene = useStore(s => s.inkStyle === 'off' && s.exportRequest.type === null
+    && !s.fullSceneEffects ? s.materialScene : null);
   const motion = usePlayStore(s => s.verb !== 'orbit' || s.displaced);
   const finish = useRemixStore(shownFinish);
-  const staticDiagram = Boolean(
-    currentFrame && currentFrame.natoms >= 100_000
-    && frameCount === 1 && fullyLoaded && !playing && !interpolatedNextFrame
-    && plainDiagram && postprocessPreset === 'diagram' && materialPreset === 'matte'
+  const staticScene = Boolean(
+    currentFrame && frameCount === 1 && fullyLoaded && !playing && !interpolatedNextFrame
     && colorMode !== 'property' && atomTexture === 'none' && !effectOverrides
-    && !bondRenderPlan.available && !activeVectorField && !ghostFile
-    && !etchTexture && !motion && !finish && !isExportingQuickLook
+    && !activeVectorField && !ghostFile && !etchTexture && !motion && !finish && !isExportingQuickLook
     && filterShellShape === 'off',
   );
+  const diagram = stillScene === 'blueprint' && postprocessPreset === 'diagram' && materialPreset === 'matte';
+  const staticDiagram = staticScene && diagram && currentFrame!.natoms >= 100_000 && !bondRenderPlan.available;
   const software = softwareDevice && staticDiagram;
   // Keep native detail on capable hardware below the very-large tier.
   const fastNavigation = staticDiagram && (software || deviceQualityTier === 0 || currentFrame!.natoms >= 400_000);
@@ -616,8 +615,24 @@ export function ViewerScene({
   // The drawn bonds, for the picker (sticks occlude atoms; a hit picks the
   // half's atom). Reported only while the picker can be mounted, so a
   // trajectory's per-frame bond sets never re-render the scene.
-  const [pickBonds, setPickBonds] = useState<PickBonds | null>(null);
+  const [drawn, setDrawn] = useState<{ frame: Frame; bonds: PickBonds } | null>(null);
+  const reportDrawnBonds = useCallback((bonds: PickBonds | null) => {
+    setDrawn(bonds && renderedFrame ? { frame: renderedFrame, bonds } : null);
+  }, [renderedFrame]);
+  const pickBonds = drawn && drawn.frame === renderedFrame ? drawn.bonds : null;
   const bondsDrawn = Boolean(bondRenderPlan.available && renderedFrame && loadedAtomCount >= renderedFrame.natoms);
+  // A few large, lit spheres can be more expensive than thousands of small
+  // ones on software adapters. Use the exact drawn bonds, never re-infer.
+  const specimen = stillScene === 'specimen' && (materialPreset === 'plastic' || materialPreset === 'default')
+    && (postprocessPreset === 'paper' || postprocessPreset === 'editorial' || postprocessPreset === 'studio');
+  const moleculeNavigation = softwareDevice && staticScene && currentFrame === renderedFrame && (specimen || diagram)
+    && currentFrame!.natoms < 100_000 && bondColorMode === 'type'
+    && bgMedia.kind === 'gradient' && !bgProcedural && bgTop === bgBottom
+    && backdropShape === 'dome' && backdropPattern === 'image'
+    && bgAdjustments.opacity === 1 && bgAdjustments.brightness === 1
+    && bgAdjustments.saturation === 1 && bgAdjustments.contrast === 1
+    && !showCell && !measurement
+    && !visibleAnnotations.length && !highlightedNeighbors.size && !flythroughPreview;
   const ghostFrame = ghostFile
     ? ghostFile.trajectory.frames[Math.min(interpState.frameIndex, Math.max(ghostFile.trajectory.totalFrames - 1, 0))]
     : null;
@@ -684,9 +699,10 @@ export function ViewerScene({
               opacity={0.5}
             />
           )}
-          {fastNavigation && (
+          {(fastNavigation || moleculeNavigation) && (
             <NavigationLayer
               frame={currentFrame}
+              bonds={moleculeNavigation ? (bondsDrawn ? pickBonds : null) : undefined}
               active={() => getCameraRig()?.isBusy?.() ?? false}
               background={`linear-gradient(90deg, ${bgTop}, ${bgBottom})`}
               selected={visibleSelectedAtoms}
@@ -841,7 +857,7 @@ export function ViewerScene({
             artifactSpecId={artifactSpecId}
             onBondsUpdate={(info) => useStore.getState().reportBondsUpdate(info.source, info.count, info.detail)}
             onGpuStatusChange={(status) => useStore.getState().setGpuBondsStatus(status)}
-            onDrawnBonds={!playing && atomPickingEnabled ? setPickBonds : undefined}
+            onDrawnBonds={!playing && atomPickingEnabled ? reportDrawnBonds : undefined}
           />}
           {showCell && <SimulationCell bounds={currentFrame.boxBounds} color="#1e3050" opacity={0.3} />}
 
