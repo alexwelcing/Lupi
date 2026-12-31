@@ -29,5 +29,9 @@ export function directSlice({ m, width, height, inset, tangent, near, far }: Dir
   const dx = -inset.x*unit - eye(0), dy = inset.y*unit - eye(1);
   const shift = (i: number) => dx*right[i] + dy*up[i];
   const center: Vec3 = [x+shift(0), y+shift(1), z+shift(2)];
-  return { spanX, spanY, plane: { center, right, up, width: pixels, height: pixels, step } };
+  // Remove an equal number of samples from opposite edges of the square.
+  // Keep the original lattice and a half-step beyond each viewport edge
+  // for bilinear interpolation. The longer axis stays at full resolution.
+  const samples = (span: number) => pixels - 2*Math.max(0, Math.floor((pixels - span/step - 1)/2));
+  return { spanX, spanY, plane: { center, right, up, width: samples(spanX), height: samples(spanY), step } };
 }

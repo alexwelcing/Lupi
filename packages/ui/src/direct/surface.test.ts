@@ -23,10 +23,12 @@ it('matches an uncropped view after interrupting a refinement and moving the mol
 
   // Preserve pixels outside each upload, as a canvas does between resizes.
   let screen = new ImageData(width, height);
+  let buffer: ArrayBufferLike | undefined;
   ctx.clearRect = (x, y, w, h) => {
     for (let i = y; i < y+h; i++) screen.data.fill(0, 4*(i*screen.width+x), 4*(i*screen.width+x+w));
   };
   ctx.putImageData = (image: ImageData, x: number, y: number) => {
+    buffer = image.data.buffer;
     if (screen.width !== canvas.width || screen.height !== canvas.height) screen = new ImageData(canvas.width, canvas.height);
     for (let i = 0, row = image.width*4; i < image.height; i++) {
       screen.data.set(image.data.subarray(i*row, (i+1)*row), 4*((y+i)*screen.width+x));
@@ -51,13 +53,96 @@ it('matches an uncropped view after interrupting a refinement and moving the mol
 
     for (const scale of [1, 2]) {
       if (scale === 1) vi.advanceTimersToNextFrame();
-      else vi.runAllTimers();
+      else vi.advanceTimersByTime(500);
       const full = new ImageData(width*scale, height*scale);
       moleculeRaster(full, 2)(model.positions, model.slots, model.styles, { pairs: model.bonds, radius: model.bondRadius },
         camera.matrixWorldInverse, camera.projectionMatrix, camera.near, camera.far);
       expect(screen.data.length).toBe(full.data.length);
       expect(screen.data.findIndex((v, i) => v !== full.data[i]), `First mismatched byte at ${scale}×`).toBe(-1);
     }
+    const settled = buffer;
+    surface.frame({ ...frame, scale: .6 });
+    vi.advanceTimersToNextFrame();
+    expect(buffer).toBe(settled);
+    vi.advanceTimersByTime(500);
+    expect(buffer).toBe(settled);
+    vi.advanceTimersByTime(2100);
+    surface.frame(frame);
+    vi.advanceTimersToNextFrame();
+    expect(buffer).not.toBe(settled);
+  } finally {
+    surface.dispose();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('holds field refinement until all pointers and the inspector release the surface', () => {
+  const stage = document.createElement('div');
+  stage.innerHTML = '<div class="direct-shadow"></div><canvas></canvas>';
+  const canvas = stage.querySelector('canvas')!;
+  const surface = createSurface(canvas, {
+    positions: Float32Array.of(0, 0, 0), slots: Uint8Array.of(0),
+    styles: [{ z: 6, symbol: 'C', radius: .4, color: [.6, .7, .8] }],
+    bonds: new Int32Array(0), bondRadius: .12, center: [0, 0, 0], diagonal: 0, radius: .4,
+  }, vi.fn(), vi.fn());
+  const hold = vi.fn();
+  const pointer = (type: string, pointerId: number) => canvas.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, pointerId, pointerType: 'touch', clientX: 40*pointerId, clientY: 10,
+  }));
+  try {
+    pointer('pointerdown', 1);
+    surface.overlay(vi.fn(), hold);
+    expect(hold).toHaveBeenLastCalledWith(true);
+    pointer('pointerdown', 2);
+    pointer('pointerup', 1);
+    expect(hold).toHaveBeenLastCalledWith(true);
+    surface.pause(true);
+    pointer('pointercancel', 2);
+    expect(hold).toHaveBeenLastCalledWith(true);
+    surface.pause(false);
+    expect(hold).toHaveBeenLastCalledWith(false);
+    surface.overlay();
+    hold.mockClear();
+    surface.pause(true);
+    expect(hold).not.toHaveBeenCalled();
+  } finally {
+    surface.dispose();
+  }
+});
+
+it('preserves the bond midpoint colour when an asymmetric pair changes the crop', () => {
+  const stage = document.createElement('div');
+  stage.innerHTML = '<div class="direct-shadow"></div><canvas></canvas>';
+  const canvas = stage.querySelector('canvas')!;
+  const width = 269, height = 143;
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+  const ctx = canvas.getContext('2d')!;
+  vi.spyOn(canvas, 'getContext').mockReturnValue(ctx);
+  vi.stubGlobal('ImageData', function(data: Uint8ClampedArray, w: number, h: number) {
+    return { data, width: w, height: h };
+  });
+  const model: DirectStructure = {
+    positions: Float32Array.of(-1.1803975, 0, 0, 1.1803975, 0, 0),
+    styles: [
+      { z: 17, symbol: 'Cl', radius: .51, color: [0, 1, 0] },
+      { z: 11, symbol: 'Na', radius: .7, color: [0, 0, 1] },
+    ],
+    slots: Uint8Array.of(0, 1), bonds: Int32Array.of(0, 1), bondRadius: .12,
+    center: [0, 0, 0], diagonal: 2.360795, radius: 1.8803975105285644,
+  };
+  let pixel: number[] = [];
+  ctx.putImageData = (image: ImageData, x: number, y: number) => {
+    const k = 4*((71 - y)*image.width + 134 - x);
+    pixel = [...image.data.subarray(k, k+4)];
+  };
+  vi.useFakeTimers();
+  const surface = createSurface(canvas, model, vi.fn(), vi.fn());
+  try {
+    vi.advanceTimersToNextFrame();
+    // On the split itself the shared ray caster picks the second endpoint.
+    expect(pixel[2]).toBeGreaterThan(pixel[1]);
+    expect(pixel[3]).toBe(255);
   } finally {
     surface.dispose();
     vi.useRealTimers();

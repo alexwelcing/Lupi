@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LupiIntent, PointerKind } from '@atlas/scene';
 import { attachGestureArbiter, createGestureMachine, type GestureSink } from './gestureArbiter';
 import { GESTURE } from './gestureTokens';
+import { createViewerGestures } from './viewerGestures';
 
 function makeMachine({ moving = false }: { moving?: boolean } = {}) {
   const intents: LupiIntent[] = [];
@@ -40,18 +41,19 @@ function press(machine: ReturnType<typeof makeMachine>['machine'], pointerType: 
 const taps = (intents: LupiIntent[]) => intents.filter((i) => i.type === 'canvas.tap').length;
 
 describe('gesture adapter', () => {
-  function setup(hover?: boolean) {
+  function setup(fullViewer = true) {
     const element = document.createElement('div');
     const canvas = element.appendChild(document.createElement('canvas'));
     const { machine, intents, calls } = makeMachine();
     const onZoom = vi.fn();
-    const arbiter = attachGestureArbiter({ element, canvas, machine, hover, onZoom });
-    function mouse(type: string, clientX: number, buttons = 0) {
-      canvas.dispatchEvent(new PointerEvent(type, {
+    const viewer = fullViewer ? createViewerGestures(element, machine) : undefined;
+    const arbiter = attachGestureArbiter({ element, canvas, machine, viewer, onZoom });
+    function mouse(type: string, clientX: number, buttons = 0, target: HTMLElement = canvas) {
+      target.dispatchEvent(new PointerEvent(type, {
         bubbles: true, pointerId: 1, pointerType: 'mouse', clientX, clientY: 10, buttons,
       }));
     }
-    return { arbiter, mouse, intents, calls, canvas, machine, onZoom };
+    return { arbiter, mouse, intents, calls, canvas, element, machine, onZoom };
   }
 
   it('suppresses duplicate Safari pinch zoom only while touch or pen contacts are active', () => {
@@ -109,7 +111,45 @@ describe('gesture adapter', () => {
     }
   });
 
-  it('coalesces hover by default and cancels pending hover on disposal', () => {
+  it('preserves overlay clicks and controls until a label drag crosses the threshold', () => {
+    const { arbiter, element, mouse, intents, calls } = setup();
+    const label = element.appendChild(document.createElement('div'));
+    const icon = label.appendChild(document.createElement('button')).appendChild(document.createElement('span'));
+    try {
+      mouse('pointerdown', 10, 1, icon);
+      mouse('pointermove', 40, 1, icon);
+      mouse('pointerup', 40, 0, icon);
+      mouse('pointerdown', 10, 1, label);
+      mouse('pointermove', 12, 1, label);
+      mouse('pointerup', 12, 0, label);
+      expect(calls).toEqual([]);
+      mouse('pointerdown', 10, 1, label);
+      mouse('pointermove', 30, 1);
+      mouse('pointerup', 30);
+      expect(calls).toEqual(['begin', 'drag', 'orbit', 'release', 'end']);
+      expect(taps(intents)).toBe(0);
+    } finally {
+      arbiter.dispose();
+    }
+  });
+
+  it('zooms over a label but leaves wheel scrolling in its containing panel', () => {
+    const { arbiter, element, onZoom } = setup();
+    const panel = element.appendChild(document.createElement('div'));
+    const label = panel.appendChild(document.createElement('span'));
+    const wheel = () => label.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 50 }));
+    try {
+      expect(wheel()).toBe(false);
+      panel.style.overflowY = 'auto';
+      Object.defineProperty(panel, 'scrollHeight', { value: 400 });
+      expect(wheel()).toBe(true);
+      expect(onZoom).toHaveBeenCalledOnce();
+    } finally {
+      arbiter.dispose();
+    }
+  });
+
+  it('coalesces viewer hover and cancels pending hover on disposal', () => {
     vi.useFakeTimers();
     const { arbiter, mouse, intents } = setup();
     try {
