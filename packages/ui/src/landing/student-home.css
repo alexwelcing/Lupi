@@ -71,8 +71,7 @@
     serif;
 }
 .student-header nav a:hover,
-.student-footer a:hover,
-.student-guide a:hover {
+.student-footer a:hover {
   color: var(--home-accent);
 }
 .student-eyebrow {
@@ -132,51 +131,6 @@
 .student-secondary:hover {
   border-color: var(--home-accent);
 }
-.student-caption {
-  color: var(--home-muted);
-  font-size: 0.75rem;
-}
-.student-feature {
-  min-width: 0;
-  background: #09100f;
-  border: 1px solid #ffffff18;
-  border-radius: 14px;
-  overflow: hidden;
-  transform: rotate(2deg);
-}
-.student-feature img {
-  display: block;
-  width: 100%;
-  height: 310px;
-  object-fit: cover;
-}
-.student-feature figcaption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 22px;
-  background: var(--home-panel);
-}
-.student-feature strong {
-  font-size: 1.125rem;
-}
-.student-feature small {
-  display: block;
-  margin-top: 4px;
-  color: var(--home-muted);
-}
-.student-collection {
-  border-top: 1px solid #ffffff1a;
-  padding-block: 48px 64px;
-  scroll-margin-top: 24px;
-}
-.student-section-head {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 32px;
-}
 .student-search {
   display: grid;
   gap: 6px;
@@ -223,103 +177,11 @@
   font-size: 0.75rem;
   margin-bottom: 22px !important;
 }
-.student-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px;
-}
-.student-card {
-  background: var(--home-panel);
-  border: 1px solid #ffffff12;
-  border-radius: 10px;
-  overflow: hidden;
-}
-.student-card a {
-  display: block;
-  height: 100%;
-}
-.student-card:hover {
-  border-color: #d5ef9c80;
-}
-.student-card-image {
-  position: relative;
-  background: #090d10;
-}
-.student-card-image img {
-  width: 100%;
-  height: 190px;
-  display: block;
-  object-fit: cover;
-}
-.student-card-image > span {
-  position: absolute;
-  right: 14px;
-  bottom: 12px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #ffffff50;
-  background: #101817;
-  border-radius: 50%;
-  width: 32px;
-  height: 32px;
-}
-.student-card-copy {
-  padding: 20px;
-}
-.student-card-copy h3 {
-  margin-block: 8px 10px;
-}
-.student-card-copy > p:last-child {
-  font-size: 0.875rem;
-  color: var(--home-muted);
-  line-height: 1.6;
-}
-.student-collection-note {
-  max-width: 78ch;
-  margin-top: 24px !important;
-  color: var(--home-muted);
-  font-size: 0.8125rem;
-}
 .student-empty {
   padding: 32px 0;
 }
 .student-empty p {
   margin-block: 8px 18px;
-}
-.student-guide {
-  display: grid;
-  grid-template-columns: 1fr 1.3fr;
-  gap: 60px;
-  padding-block: 56px;
-  border-block: 1px solid #ffffff1a;
-  scroll-margin-top: 24px;
-}
-.student-guide a {
-  display: inline-block;
-  margin-top: 24px;
-  color: var(--home-accent);
-  font-size: 0.875rem;
-}
-.student-guide ol {
-  margin: 0;
-  padding-left: 24px;
-}
-.student-guide li {
-  padding-left: 14px;
-  margin-bottom: 24px;
-}
-.student-guide li:last-child {
-  margin-bottom: 0;
-}
-.student-guide li::marker {
-  color: var(--home-accent);
-  font-variant-numeric: tabular-nums;
-}
-.student-guide li p {
-  color: var(--home-muted);
-  margin-top: 6px;
-  font-size: 0.9375rem;
-  max-width: 60ch;
 }
 .student-home #dropzone {
   background: transparent !important;
@@ -430,44 +292,16 @@
   .student-home h2 {
     font-size: 2rem;
   }
-  .student-feature {
-    transform: none;
-  }
-  .student-feature img {
-    height: 240px;
-  }
-  .student-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-  .student-section-head {
-    align-items: start;
-    flex-direction: column;
-    gap: 20px;
-  }
   .student-search {
     width: 100%;
   }
-  .student-guide {
-    grid-template-columns: 1fr;
-    gap: 32px;
-  }
 }
 @media (max-width: 480px) {
-  .student-cards {
-    grid-template-columns: 1fr;
-  }
-  .student-card-image img {
-    height: 210px;
-  }
   .student-home h1 {
     font-size: 2.625rem;
   }
   .student-home #dropzone {
     padding-inline: 20px !important;
-  }
-  .student-caption span {
-    white-space: nowrap;
   }
 }
 /* ---- Search-first hero ---- */
@@ -532,8 +366,7 @@
   flex: 1;
 }
 .finder-text strong,
-.finder-text small,
-.student-tips li {
+.finder-text small {
   overflow-wrap: anywhere;
 }
 .finder-text strong {
@@ -549,114 +382,6 @@
   font-size: 0.875rem;
 }
 
-/* ---- Lupi Daily door ---- */
-.daily-card {
-  padding-block: 4px 40px;
-}
-.daily-card__link {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 20px;
-  padding: 16px 22px 16px 16px;
-  border: 1px solid #ffffff1f;
-  border-radius: 18px;
-  background:
-    linear-gradient(100deg, #d5ef9c12, transparent 55%),
-    var(--home-panel);
-  transition: border-color 0.2s ease;
-}
-.daily-card__link:hover,
-.daily-card__link:focus-visible {
-  border-color: var(--home-accent);
-}
-.daily-card__disc {
-  display: grid;
-  place-items: center;
-  width: 96px;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  overflow: hidden;
-  background: radial-gradient(circle at 42% 36%, #f4f7f0 0%, #e7ebe3 56%, #d3dad0 100%);
-  box-shadow: inset 0 0 0 1px #0000001a;
-  transition: transform 0.35s cubic-bezier(0.2, 0.75, 0.2, 1);
-}
-.daily-card__link:hover .daily-card__disc {
-  transform: rotate(-8deg) scale(1.04);
-}
-.daily-card__disc--lit {
-  background: radial-gradient(circle at 50% 45%, #1c2725 0%, #101817 72%, #0b1211 100%);
-}
-.daily-card__disc > svg,
-.daily-card__art {
-  display: block;
-  width: 84%;
-  height: 84%;
-}
-.daily-card__art svg {
-  display: block;
-  overflow: visible;
-}
-.daily-card__text {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.daily-card__kicker {
-  color: var(--home-accent);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.daily-card__text strong {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 1.6rem;
-  font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
-.daily-card__line {
-  color: var(--home-muted);
-  font-size: 0.9375rem;
-  overflow-wrap: anywhere;
-}
-.daily-card__go {
-  justify-self: end;
-  padding: 11px 18px;
-  border-radius: 999px;
-  background: var(--home-accent);
-  color: #18251a;
-  font-size: 0.875rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-@media (max-width: 640px) {
-  .daily-card__link {
-    grid-template-columns: 72px minmax(0, 1fr);
-    gap: 14px 16px;
-    padding: 14px;
-  }
-  .daily-card__disc {
-    width: 72px;
-  }
-  .daily-card__text strong {
-    font-size: 1.3rem;
-  }
-  .daily-card__go {
-    grid-column: 1 / -1;
-    justify-self: stretch;
-    text-align: center;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .daily-card__disc {
-    transition: none;
-  }
-  .daily-card__link:hover .daily-card__disc {
-    transform: none;
-  }
-}
 
 /* ---- Molecule wall ---- */
 .wall {
@@ -768,33 +493,6 @@ img.ink-tile[data-lit] {
   margin-top: 16px;
 }
 
-/* ---- Tips strip ---- */
-.student-tips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 12px 32px;
-  padding-block: 32px;
-  border-block: 1px solid #ffffff1a;
-  scroll-margin-top: 24px;
-}
-.student-tips h2 {
-  font-size: 1.25rem;
-}
-.student-tips ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--home-muted);
-  font-size: 0.9375rem;
-}
-.student-tips a {
-  color: var(--home-accent);
-  font-size: 0.875rem;
-}
 @media (max-width: 800px) {
   .wall-grid {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));

@@ -2,7 +2,7 @@
  * FigureExportPanel - focused export actions.
  */
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ELEMENT_DATA, hasCompleteElementMapping, resolveAtomicNumber } from '@atlas/core';
 import { IconClose } from '../icons';
@@ -10,11 +10,12 @@ import { createKeyframe, type FlythroughSequence } from '../flythrough';
 import { distanceWarning } from '../bonds/distanceCoverage';
 import { useStore } from '../store';
 import { getCameraRig } from '../camera/rigApi';
+import { hasClipEncoder } from '../replay/clipEncoder';
 import { buildMoleculeStudyFacts, renderStudySheetHtml, studySheetFileName } from '../studyFacts';
 
 type ExportStatus =
   | { kind: 'idle'; label: string }
-  | { kind: 'working'; label: string }
+  | { kind: 'working'; label: string; video?: AbortController }
   | { kind: 'success'; label: string }
   | { kind: 'error'; label: string };
 
@@ -228,17 +229,20 @@ export function FigureExportPanel({
   const lastBondDetail = useStore(s => s.lastBondDetail);
   const showBonds = useStore(s => s.showBonds);
   const warning = showBonds ? distanceWarning(lastBondDetail?.coverage) : null;
-  const [status, setStatus] = useState<ExportStatus>({
+  const recording = useStore(s => s.exportRequest.type === 'video' ? s.exportRequest : null);
+  const videoProgress = useRef<HTMLProgressElement>(null);
+  const [lastStatus, setStatus] = useState<ExportStatus>({
     kind: 'idle',
     label: 'Ready',
   });
+  const status = lastStatus.kind === 'working' && lastStatus.video && lastStatus.video.signal !== recording?.signal
+    ? { kind: 'idle' as const, label: 'Ready' } : lastStatus;
+  const video = status.kind === 'working' ? status.video : undefined;
   const [progress3d, setProgress3d] = useState<Export3DProgress | null>(null);
   const [printWidth, setPrintWidth] = useState('2160');
   const [printHeight, setPrintHeight] = useState('2160');
   const validPrintSize = [printWidth, printHeight].every(value => /^\d+$/.test(value) && Number(value) >= 64 && Number(value) <= 4096);
-  // Video export now uses native MediaRecorder (works on every browser incl. iOS
-  // Safari), so it no longer requires WebCodecs/desktop Chrome.
-  const hasVideoExport = typeof globalThis.MediaRecorder !== 'undefined';
+  const hasVideoExport = hasClipEncoder() || typeof globalThis.MediaRecorder !== 'undefined';
   const compact = useCompactExportPanel();
   const usdzNote = useId();
 
@@ -420,10 +424,19 @@ export function FigureExportPanel({
       // The rig writes the store camera at rest: mid-coast it still holds the pose before the flick.
       getCameraRig()?.settleNow();
       const { cameraPosition, cameraTarget } = useStore.getState();
-      const label = motion === 'rotate' ? 'MP4 rotate' : 'MP4 auto flythrough';
-      setStatus({ kind: 'working', label: `Recording ${label}` });
+      const label = motion === 'rotate' ? 'rotation' : 'auto flythrough';
+      const controller = new AbortController();
+      const { signal } = controller;
+      const isCurrent = () => !signal.aborted && useStore.getState().exportRequest.signal === signal;
+      setStatus({ kind: 'working', label: `Rendering ${label}`, video: controller });
       triggerExport({
         type: 'video',
+        frameAccurate: true,
+        signal,
+        onRecordProgress: fraction => {
+          // Avoid rerendering the whole panel for each encoded frame.
+          if (videoProgress.current && isCurrent()) videoProgress.current.value = fraction;
+        },
         resolution: { width: VIDEO_EXPORT.width, height: VIDEO_EXPORT.height },
         format: 'mp4',
         orbit: motion === 'rotate',
@@ -431,10 +444,16 @@ export function FigureExportPanel({
         flythrough:
           motion === 'flythrough' ? createAutoFlythrough(file, cameraPosition, cameraTarget) : undefined,
         durationSeconds: VIDEO_EXPORT.durationSeconds,
-        baseName: `Lupi-${motion === 'rotate' ? 'mp4-rotate' : 'mp4-auto-flythrough'}-${safeName(file.name)}`,
+        baseName: `Lupi-${motion === 'rotate' ? 'rotate' : 'auto-flythrough'}-${safeName(file.name)}`,
         onComplete: (success, blob, filename, failure) => {
+          if (!isCurrent()) return;
+          if (failure?.code === 'aborted') {
+            setStatus({ kind: 'idle', label: 'Ready' });
+            return;
+          }
           if (success && blob && filename) {
-            handoffDownload(blob, filename, label, setStatus);
+            const format = blob.type.startsWith('video/webm') || /\.webm$/i.test(filename) ? 'WebM' : 'MP4';
+            handoffDownload(blob, filename, `${format} ${label}`, setStatus);
           } else {
             setStatus({
               kind: success ? 'success' : 'error',
@@ -447,7 +466,7 @@ export function FigureExportPanel({
     [file, hasVideoExport, triggerExport],
   );
 
-  const busy = status.kind === 'working';
+  const busy = status.kind === 'working' || !!recording;
   const videoMeta = hasVideoExport ? VIDEO_EXPORT.meta : 'Not supported here';
 
   return (
@@ -671,7 +690,8 @@ export function FigureExportPanel({
         hidden={!!warning && status.kind === 'idle'}
         role={status.kind === 'error' ? 'alert' : 'status'}
         style={{
-          position: status.kind === 'error' ? 'sticky' : 'static', bottom: 0, zIndex: 1, flexShrink: 0,
+          position: status.kind === 'error' || video ? 'sticky' : 'static', bottom: 0, zIndex: 1, flexShrink: 0,
+          display: video ? 'flex' : undefined, alignItems: 'center', gap: 10,
           margin: compact ? '0 8px 8px' : '0 12px 12px',
           padding: compact ? '7px 8px' : '9px 10px',
           border: `1px solid ${statusColor(status.kind, 0.36)}`,
@@ -684,6 +704,19 @@ export function FigureExportPanel({
         }}
       >
         {status.label}
+        {video && (
+          <>
+            <progress ref={videoProgress} aria-label="Video export progress"
+              style={{ flex: 1, minWidth: 0, accentColor: '#7dd3fc' }} />
+            <button type="button" onClick={() => {
+              video.abort();
+              setStatus({ kind: 'idle', label: 'Ready' });
+            }} style={{ minHeight: 44, padding: '0 12px', color: '#eaf7ff', background: '#223047',
+              border: 0, borderRadius: 8, fontSize: 13, cursor: 'pointer' }}>
+              Cancel
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

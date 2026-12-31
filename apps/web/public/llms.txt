@@ -1,14 +1,15 @@
 # Lupi
 
-Lupi is a browser-based molecular viewer for students and people inspecting structure data.
+Lupi is a free, open-source 3D molecular viewer.
 Canonical site: https://lupi.live
 Source: https://github.com/alexwelcing/Lupi
 Publisher and content steward: Lupi product owner.
-Publication version: student-surface-2026-09-04. Maintained in this repository, not mirrored from a research site.
+Publication version: viewer-2. Maintained in this repository, not mirrored from a research site.
 
 ## Human workflow
-Explore the curated collection, open a model or local XYZ/LAMMPS file, inspect, learn, export, and optionally sign in to save a shareable view.
-https://lupi.live/study/organic-functional-groups
+Open a model or local XYZ/LAMMPS file, inspect and measure, export images and video, and optionally sign in to save a view.
+Local setup: https://github.com/alexwelcing/Lupi/blob/main/docs/development.md
+Lupi Live in ChatGPT: https://lupi.live/chatgpt/mcp
 
 ## Molecule pages
 Every curated small molecule has a zero-canvas page with its ink drawing, PubChem-backed identity, handbook values and a link into 3D: https://lupi.live/m/<id> (index: https://lupi.live/m/, list: https://lupi.live/m/manifest.json).
@@ -30,4 +31,4 @@ These are different contracts. Edge V1 validates requests but does not render ar
 
 ## Boundaries
 Inferred bonds (distance guides, or lupi-bonds.molecular.v1 on files that declare charge and spin) are not source bond topology. Unknown properties remain unknown.
-Research execution and scientific claim publication belong to the separate Lupine Science project. They are not the student app.
+Research execution and scientific claim publication belong to the separate Lupine Science project.

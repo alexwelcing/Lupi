@@ -72,12 +72,3 @@ export const STUDENT_EXAMPLES: GalleryExample[] = STUDENT_COLLECTION.flatMap(ent
   const example = EXAMPLES.find(candidate => candidate.id === entry.id);
   return example?.available && example.file && !example.route ? [example] : [];
 });
-export function studentPromptForFile(name: string, sourceUrl?: string) {
-  const example = STUDENT_EXAMPLES.find(
-    entry =>
-      name === entry.title ||
-      name === entry.file.split('/').pop() ||
-      sourceUrl?.split('?')[0].endsWith(entry.file),
-  );
-  return STUDENT_COLLECTION.find(entry => entry.id === example?.id)?.prompt;
-}

@@ -1,9 +1,9 @@
 {
   "name": "Lupi",
   "url": "https://lupi.live",
-  "description": "Explore molecules, inspect structures, and learn in your browser.",
+  "description": "View molecular structures, measure distances and angles, and export images and videos. Use Lupi online, run it locally, or connect via MCP or ChatGPT.",
   "publisher": "Lupi product owner",
   "source": "https://github.com/alexwelcing/Lupi",
-  "version": "student-surface-2026-09-04",
+  "version": "viewer-2",
   "maintainedIn": "apps/web/public/brand.json"
 }

@@ -8,10 +8,17 @@ import type { DirectView } from './slice';
 import type { DirectStructure } from './model';
 
 type Vec3 = [number, number, number];
-type Initial = {
+export type Initial = {
   cameraPosition?: readonly number[];
   cameraTarget?: readonly number[];
   cameraFov?: number;
+  /** A home tile can shade the first raster before retiring its relay.
+   * The next draw, input or disposal releases its patch immediately. */
+  firstPaint?: (
+    context: CanvasRenderingContext2D, image: ImageData, depth: Float32Array<ArrayBuffer>,
+    draw: (raster: ReturnType<typeof moleculeRaster>) => void,
+    x: number, y: number, resume: () => void, view: Float64Array, lens: Float64Array,
+  ) => (() => void) | undefined;
 };
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
@@ -29,7 +36,7 @@ function allowCoast() {
 export function createSurface(
   canvas: HTMLCanvasElement, model: DirectStructure, onTap: (atom: number | null | 'play', shift?: boolean, double?: boolean) => void,
   onScale: (pixelsPerAngstrom: number, width: number) => void,
-  { cameraPosition = [0, 0, 50], cameraTarget = [0, 0, 0], cameraFov = 50 }: Initial = {},
+  { cameraPosition = [0, 0, 50], cameraTarget = [0, 0, 0], cameraFov = 50, firstPaint }: Initial = {},
 ) {
   const stage = canvas.parentElement!;
   const floor = stage.querySelector<HTMLElement>('.direct-shadow')!;
@@ -108,6 +115,7 @@ export function createSurface(
   const bounds = { left: 0, top: 0, right: 0, bottom: 0 };
   let pad = 0;
   function shadow() {
+    updateView();
     pad = 0;
     let min = Infinity, max = -Infinity, upper = Infinity, bottom = -Infinity;
     const f = height / (2 * tangent);
@@ -121,36 +129,39 @@ export function createSurface(
         continue;
       }
       const scale = f / depth;
-      const cx = width/2 + scale * (x*m[0] + z*m[8] + m[12]);
-      const cy = height/2 - scale * (x*m[1] + y*m[5] + z*m[9] + m[13]);
+      // Keep offsets relative to the optical centre until placing the
+      // shadow, panel bounds and selected atom in their screen spaces.
+      const cx = scale * (x*m[0] + z*m[8] + m[12]);
+      const cy = -scale * (x*m[1] + y*m[5] + z*m[9] + m[13]);
       const r = radius * scale;
       // Account for the front of an off-axis sphere, not just its centre
       // plane. Each stick lies inside the convex hull of its endpoint balls.
-      const offset = Math.max(Math.abs(cx - width/2), Math.abs(cy - height/2));
+      const offset = Math.max(Math.abs(cx), Math.abs(cy));
       // With q = radius/depth and t = offset/f, the outer tangent is
       // f*(t + q*sqrt(1 + t² - q²))/(1 - q²). Bounding the root by
       // 1 + (t² - q²)/2 gives the excess over offset + r below.
       pad = r < f ? Math.max(pad, r * (r + offset)**2 / (2*(f*f - r*r))) : Infinity;
       if (i === selected) anchor?.(
-        left + width/2 + inset.x + inset.scale * (cx - width/2),
-        top + height/2 + inset.y + inset.scale * (cy - height/2), inset.scale * r,
+        left + width/2 + inset.x + inset.scale * cx,
+        top + height/2 + inset.y + inset.scale * cy, inset.scale * r,
       );
       min = Math.min(min, cx - r);
       upper = Math.min(upper, cy - r);
       max = Math.max(max, cx + r);
       bottom = Math.max(bottom, cy + r);
     }
-    bounds.left = left + min;
-    bounds.top = top + upper;
-    bounds.right = left + max;
-    bounds.bottom = top + bottom;
+    bounds.left = left + width/2 + min;
+    bounds.top = top + height/2 + upper;
+    bounds.right = left + width/2 + max;
+    bounds.bottom = top + height/2 + bottom;
     const span = (max - min) * inset.scale;
-    const sx = width/2 + inset.x + inset.scale * (min + max - width)/2;
-    const sy = height/2 + inset.y + inset.scale * (bottom - height/2);
+    const sx = width/2 + inset.x + inset.scale * (min + max)/2;
+    const sy = height/2 + inset.y + inset.scale * bottom;
     floor.style.transform = span > 0 ? `translate(${sx}px,${sy}px) scale(${span/200})` : 'scale(0)';
   }
 
   let lastScale = 0;
+  let finishOpening: (() => void) | undefined;
   let motion: { image: ImageData; draw: ReturnType<typeof moleculeRaster>; x: number; y: number } | undefined;
 
   // putImageData copies its input. The next motion patch or supersampled
@@ -224,7 +235,6 @@ export function createSurface(
   }
 
   function paint() {
-    updateView();
     shadow();
     const close = distance < .55 * fit;
     const budget = slots.length >= 300 ? (close ? 72_000 : 220_000) : (close ? 150_000 : 440_000);
@@ -240,21 +250,27 @@ export function createSurface(
     } else {
       // The new pixels replace the overlap. Only erase exposed edges.
       const { x: l, y: t, image } = motion;
-      const r = l + image.width, b = t + image.height;
-      const right = Math.max(l, x+cols), bottom = Math.max(t, y+rows);
-      if (l < x) context!.clearRect(l, t, Math.min(r, x)-l, image.height);
-      if (r > right) context!.clearRect(right, t, r-right, image.height);
-      if (t < y) context!.clearRect(l, t, image.width, Math.min(b, y)-t);
-      if (b > bottom) context!.clearRect(l, bottom, image.width, b-bottom);
+      const { width: w, height: h } = image;
+      if (l < x) context!.clearRect(l, t, x-l, h);
+      if (l+w > x+cols) context!.clearRect(x+cols, t, l+w-x-cols, h);
+      if (t < y) context!.clearRect(l, t, w, y-t);
+      if (t+h > y+rows) context!.clearRect(l, y+rows, w, t+h-y-rows);
     }
     if (!motion || motion.image.width !== cols || motion.image.height !== rows) {
       const { image, depth } = buffers(cols, rows);
-      motion = { image, draw: moleculeRaster(image, slots.length, undefined, depth), x, y };
+      if (firstPaint) {
+        finishOpening = firstPaint(context!, image, depth, draw => render(draw, box), x, y, schedule, m, lens.elements);
+        firstPaint = undefined;
+      } else {
+        motion = { image, draw: moleculeRaster(image, slots.length, undefined, depth), x, y };
+      }
     }
-    motion.x = x;
-    motion.y = y;
-    render(motion.draw, box);
-    context!.putImageData(motion.image, x, y);
+    if (motion) {
+      motion.x = x;
+      motion.y = y;
+      render(motion.draw, box);
+      context!.putImageData(motion.image, x, y);
+    }
     projectOverlay();
     if (!lastScale) reframe?.();
     const pixels = 1 / units();
@@ -324,10 +340,12 @@ export function createSurface(
     }
     paint();
     if (spinning) schedule();
-    else if (!held && !raf) settle = window.setTimeout(refine, 100);
+    else if (!held && !raf && !finishOpening) settle = window.setTimeout(refine, 100);
   }
   function schedule() {
     if (disposed) return;
+    finishOpening?.();
+    finishOpening = undefined;
     if (paused) { dirty = true; return; }
     clearTimeout(settle);
     if (!raf) raf = requestAnimationFrame(tick);
@@ -358,7 +376,7 @@ export function createSurface(
     const old = units();
     distance = next;
     if (x !== null && y !== null && Number.isFinite(x) && Number.isFinite(y)) {
-      pan(x - left - width/2 - inset.x, y - top - height/2 - inset.y, units() - old);
+      return pan(x - left - width/2 - inset.x, y - top - height/2 - inset.y, units() - old);
     }
     edited = true;
     schedule();
@@ -469,7 +487,7 @@ export function createSurface(
     },
     pose() {
       updateView();
-      const cameraPosition: Vec3 = [target[0] + m[2]*distance, target[1] + m[6]*distance, target[2] + m[10]*distance];
+      const cameraPosition = target.map((v, i) => v + m[4*i + 2]*distance) as Vec3;
       return { cameraPosition, cameraTarget: [...target] as Vec3, cameraFov, cameraViewportAspect: width / height };
     },
     reset() {
@@ -483,6 +501,7 @@ export function createSurface(
     },
     dispose() {
       disposed = true;
+      finishOpening?.();
       overlay = undefined;
       holdOverlay = undefined;
       clearTimeout(expiry);

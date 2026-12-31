@@ -5,12 +5,8 @@
  *   Image:  One render of the scene into a render target at the requested
  *           resolution, read back asynchronously (export/renderTargetReadback),
  *           in the `lupi-capture` frame phase. The canvas is never resized.
- *   Video:  MP4/WebM via the browser-native MediaRecorder recording
- *           `renderer.domElement.captureStream(fps)`. MediaRecorder encodes natively,
- *           off the main thread (no UI freeze), on every browser — mp4 on
- *           Safari/iOS, webm (vp9/vp8) on Chromium/Firefox. The capture loop only
- *           drives the camera/scene by wall-clock time; the canvas is recorded
- *           automatically.
+ *   Video:  Fixed-rate MP4 for orbit and flythrough presets via WebCodecs.
+ *           MediaRecorder captures the live canvas on other browsers.
  *           Instant Replay's clip is rendered offline, frame by frame, where
  *           WebCodecs can encode it (replay/offlineClip.ts, not this path).
  *           Elsewhere it rides this path: its driver moves the
@@ -30,6 +26,7 @@ import { useEffect, useRef, useCallback, useState, useLayoutEffect } from 'react
 import { useThree, useFrame } from '@react-three/fiber/webgpu';
 import { COLORMAPS, LUPI_JOB, LUPI_PHASE, beginRecording, requestLupiFrames, runPrepareCapture } from '@atlas/scene';
 import { useStore, type ExportRequest } from './store';
+import type { FrameVideo } from './export/frameVideo';
 import {
   canInferCovalentBonds,
   getElementSpec,
@@ -82,9 +79,7 @@ const MIN_NUMERIC_RANGE = 1e-6;
 // so it moves the camera before the default render of the same frame and never
 // takes rendering over (fiber v10 frame phases, plan-final D12).
 //
-// MediaRecorder records the canvas in REAL TIME (off the main thread), so this
-// loop drives the camera/scene purely by WALL-CLOCK progress — never by frame
-// count. It posts no frames anywhere; the canvas is captured automatically.
+// Video presets drive a frame clock. MediaRecorder uses real elapsed time.
 function VideoCaptureLoop({
   requestRef,
   originalCameraPosition,
@@ -94,32 +89,38 @@ function VideoCaptureLoop({
   recorderRef,
   recorderStoppedRef,
   captureStartRef,
+  frames,
   abortRecording,
 }: any) {
-  const { invalidate } = useThree();
-  const { camera } = useThree();
+  const { invalidate, camera } = useThree();
+  const warmed = useRef(false);
   const controls = useThree((state) => state.controls) as { target?: THREE.Vector3 } | null;
 
   useFrame(() => {
     if (!isRecording.current) return;
 
-    // Keep the demand frameloop alive: the export must drive continuous rendering
-    // even though the app normally renders on demand. Without this, useFrame can
-    // stall after the first frame once the frameloop idles.
-    invalidate();
+    // The fixed-rate encoder requests its next frame when ready.
+    if (!frames) invalidate();
 
     const req = requestRef.current as ExportRequest | null;
     if (!req) return;
 
-    if (req.signal?.aborted) {
+    if (req.signal?.aborted || (frames && useStore.getState().exportRequest !== req)) {
       abortRecording();
       return;
     }
 
     // A composed clip starts its recorder on the first composed frame
-    // (ClipCompositeJob): until then it holds the clip's first pose.
+    // (VideoCaptureJob): until then it holds the clip's first pose.
     if (captureStartRef.current === null && req.compositor) {
       req.replay?.drive(0, camera, controls?.target ?? null);
+      return;
+    }
+
+    // On the MediaRecorder fallback, first render the full-resolution
+    // scene once. Pipeline setup alone can outlast a short rotation.
+    if (req.frameAccurate && !frames && !warmed.current) {
+      warmed.current = true;
       return;
     }
 
@@ -131,7 +132,7 @@ function VideoCaptureLoop({
 
     const elapsed = performance.now() - captureStartRef.current;
     const durationMs = (req.replay ? req.replay.duration : req.durationSeconds || 5) * 1000;
-    const progress = Math.min(elapsed / durationMs, 1);
+    const progress = frames ? frames.progress : Math.min(elapsed / durationMs, 1);
     req.onRecordProgress?.(progress);
 
     // Drive the camera/scene by wall-clock `progress` (0..1).
@@ -193,7 +194,7 @@ function VideoCaptureLoop({
     // Stop the recorder exactly once when wall-clock duration is reached. The
     // recorder's onstop handler builds the blob, delivers it, and restores the
     // scene. Unmount the loop immediately to hand rendering back to Fiber.
-    if (progress >= 1) {
+    if (!frames && progress >= 1) {
       isRecording.current = false;
       setIsCapturing(false);
       if (
@@ -214,18 +215,20 @@ function VideoCaptureLoop({
 const COMPOSITE_BLANK_FRAMES = 2;
 
 /**
- * An illustrative clip's compositor, in `lupi-capture` (right after the
+ * Encode a fixed camera frame or run the replay compositor in `lupi-capture` (right after the
  * default render, while the viewer canvas still holds this frame on both
  * backends): draw the frame and its labels into the compositor's canvas.
  * The first composed frame starts the recorder on that canvas; if the viewer
  * canvas cannot be drawn there, the recorder takes the canvas itself.
  */
-function ClipCompositeJob({
+function VideoCaptureJob({
+  frames,
   requestRef,
   isRecording,
   captureStartRef,
   startRecorder,
 }: {
+  frames: FrameVideo | null;
   requestRef: { current: ExportRequest | null };
   isRecording: { current: boolean };
   captureStartRef: { current: number | null };
@@ -237,6 +240,10 @@ function ClipCompositeJob({
   useFrame(() => {
     if (!isRecording.current) return;
     const req = requestRef.current;
+    if (frames) {
+      void frames.capture(renderer.domElement as HTMLCanvasElement);
+      return;
+    }
     const compositor = req?.compositor;
     if (!req || !compositor) return;
     const started = captureStartRef.current !== null;
@@ -634,6 +641,7 @@ export function ExportManager() {
 
   // Recording state
   const isRecording = useRef(false);
+  const frameWriter = useRef<FrameVideo | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
   const onCompleteRef = useRef<ExportRequest['onComplete'] | null>(null);
 
@@ -660,6 +668,8 @@ export function ExportManager() {
   // Shared scene/camera/size/store restore after a video export. Reused for both
   // the success and failure paths of the MediaRecorder capture.
   const restoreAfterVideo = useCallback(() => {
+    frameWriter.current?.close();
+    frameWriter.current = null;
     const replayDriver = requestRef.current?.replay;
     if (replayDriver) {
       try {
@@ -702,7 +712,7 @@ export function ExportManager() {
       setFrameloop(originalFrameloop.current);
       originalFrameloop.current = null;
     }
-    clearExportRequest();
+    if (useStore.getState().exportRequest === requestRef.current) clearExportRequest();
     const stopRecordingGuards = recordingRestoreRef.current;
     recordingRestoreRef.current = null;
     stopRecordingGuards?.();
@@ -1025,6 +1035,45 @@ export function ExportManager() {
     const height = (req.resolution?.height || 1080) & ~1;
     const fps = 30;
 
+    // Only an explicit preset pays for the encoder. Keep the existing
+    // recorder for replay, custom recordings and browsers without WebCodecs.
+    if (req.frameAccurate && !req.compositor && !req.fileStream && req.onComplete) {
+      try {
+        const { openVideoEncoder, frameVideo } = await import('./export/frameVideo');
+        const encoder = await openVideoEncoder(width, height);
+        if (useStore.getState().exportRequest !== req || req.signal?.aborted) {
+          encoder?.close();
+          if (useStore.getState().exportRequest === req) {
+            req.onComplete?.(false, undefined, undefined, { code: 'aborted', message: 'The recording was cancelled.' });
+            clearExportRequest();
+          }
+          return;
+        }
+        if (encoder) {
+          frameWriter.current = frameVideo(encoder, req.durationSeconds || 5, invalidate, (blob, error) => {
+            isRecording.current = false;
+            setIsCapturing(false);
+            try {
+              if (req.signal?.aborted) {
+                req.onComplete?.(false, undefined, undefined, { code: 'aborted', message: 'The recording was cancelled.' });
+              } else if (blob?.size) {
+                req.onComplete?.(true, blob, (req.baseName || 'LUPI') + '.mp4');
+              } else {
+                console.warn('[ExportManager] Video encoding failed', error);
+                req.onComplete?.(false);
+              }
+            } finally {
+              restoreAfterVideoRef.current();
+            }
+          });
+        }
+      } catch (error) {
+        if (useStore.getState().exportRequest !== req) return;
+        console.warn('[ExportManager] Using the browser recorder', error);
+      }
+    }
+
+
     onCompleteRef.current = req.onComplete || null;
     requestRef.current = req;
     abortedRef.current = false;
@@ -1076,9 +1125,20 @@ export function ExportManager() {
     // Capture needs a frame every tick. Record the actual Fiber mode first;
     // restoreAfterVideo returns to that exact value on every exit path.
     originalFrameloop.current = frameloop;
+    captureStartRef.current = null;
+    recorderRef.current = null;
+    recorderStoppedRef.current = false;
+    if (frameWriter.current) {
+      // Each completed encode wakes one draw. The queue controls the pace.
+      setFrameloop('demand');
+      isRecording.current = true;
+      setIsCapturing(true);
+      invalidate();
+      return;
+    }
     setFrameloop('always');
 
-    // ── MediaRecorder (single durable path) ───────────────────────────
+    // ── MediaRecorder ───────────────────────────
     // Pick the best supported container/codec, preferring MP4 (Safari/iOS) then
     // WebM (Chromium/Firefox). MediaRecorder encodes the captured canvas stream
     // natively and off the main thread, so the UI never freezes.
@@ -1127,6 +1187,7 @@ export function ExportManager() {
       };
 
       recorder.onstop = () => {
+        for (const track of stream.getTracks()) track.stop();
         void (async () => {
           try {
             if (abortedRef.current) {
@@ -1165,12 +1226,8 @@ export function ExportManager() {
       recorder.start();
     };
 
-    captureStartRef.current = null; // anchored on the first VideoCaptureLoop tick (or composed frame)
-    recorderRef.current = null;
-    recorderStoppedRef.current = false;
-
     if (compositor) {
-      // The first composed frame starts the recorder (ClipCompositeJob).
+      // The first composed frame starts the recorder (VideoCaptureJob).
       startComposedRecorderRef.current = (composed: boolean) => {
         startComposedRecorderRef.current = null;
         if (!isRecording.current) return;
@@ -1237,6 +1294,8 @@ export function ExportManager() {
   // Leaving the viewer mid-recording must not leave the toys suspended
   // (display motion's suspend flag is module state and outlives this mount).
   useEffect(() => () => {
+    frameWriter.current?.close();
+    frameWriter.current = null;
     const stopRecordingGuards = recordingRestoreRef.current;
     recordingRestoreRef.current = null;
     stopRecordingGuards?.();
@@ -1250,6 +1309,7 @@ export function ExportManager() {
       )}
       {isCapturing && (
         <VideoCaptureLoop
+          frames={frameWriter.current}
           requestRef={requestRef}
           originalCameraPosition={originalCameraPosition}
           file={file}
@@ -1261,8 +1321,9 @@ export function ExportManager() {
           abortRecording={abortRecording}
         />
       )}
-      {isCapturing && exportRequest.compositor && (
-        <ClipCompositeJob
+      {isCapturing && (frameWriter.current || exportRequest.compositor) && (
+        <VideoCaptureJob
+          frames={frameWriter.current}
           requestRef={requestRef}
           isRecording={isRecording}
           captureStartRef={captureStartRef}

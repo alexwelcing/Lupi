@@ -8,33 +8,28 @@ import './structure-pairs.css';
 const pairs = [
   {
     slug: 'scent', label: 'Scent', ids: ['geraniol', 'linalool'],
-    question: 'Where does the oxygen sit?',
-    clue: 'Two fragrance molecules, one formula. Rotate each in 3D and find the carbon nearest oxygen (row 1).',
-    answer: 'In geraniol that carbon sits at the end of a chain. In linalool it branches out to three other carbons.',
+    title: 'Alcohol isomers',
+    contrast: 'The carbon bonded to oxygen sits at the end of the chain in geraniol. In linalool it connects to three other carbons.',
   },
   {
     slug: 'spice', label: 'Spice', ids: ['gingerol', 'curcumin'],
-    question: 'How many rings can you find?',
-    clue: 'From ginger to turmeric, these two structures each hold 47 atoms.',
-    answer: 'Gingerol has one ring and a long tail. Curcumin has a ring at each end of its chain.',
+    title: 'Ring positions',
+    contrast: 'Gingerol has one ring and a long tail. Curcumin has a ring at each end of its chain.',
   },
   {
     slug: 'cocoa', label: 'Cocoa', ids: ['caffeine', 'theobromine'],
-    question: 'What’s extra in caffeine?',
-    clue: 'Compare these relatives found in coffee and cocoa. Look just outside the fused rings.',
-    answer: 'Caffeine has three methyl groups. Theobromine has two, with a hydrogen in place of the third. The net difference is CH₂.',
+    title: 'Methyl groups',
+    contrast: 'Caffeine has three methyl groups. Theobromine has two, with a hydrogen in place of the third. The net difference is CH₂.',
   },
   {
     slug: 'rings', label: 'Rings', ids: ['ethylene_oxide', 'acetaldehyde'],
-    question: 'Which oxygen is nearly the same distance from both carbons?',
-    clue: 'Use Measure to compare the oxygen in row 1 with the carbons in rows 2 and 3.',
-    answer: 'In these models both distances round to 1.433 Å for ethylene oxide. For acetaldehyde they are 2.402 Å and 1.226 Å, respectively.',
+    title: 'Oxygen–carbon distances',
+    contrast: 'From oxygen in row 1 to the carbons in rows 2 and 3, both distances round to 1.433 Å for ethylene oxide. For acetaldehyde they are 2.402 Å and 1.226 Å.',
   },
   {
     slug: 'carbon', label: 'Carbon', ids: ['c60_buckyball', 'cnt_6_6'],
-    question: 'Which shape repeats?',
-    clue: 'One element can form a closed cage or a hollow tube. Try looking down the tube in 3D.',
-    answer: 'The nanotube file specifies a repeating cell 9.838 Å long with 96 atoms. The 60-atom cage closes on itself.',
+    title: 'Cage and periodic tube',
+    contrast: 'The nanotube file specifies a repeating cell 9.838 Å long with 96 atoms. The 60-atom cage closes on itself.',
   },
 ];
 
@@ -50,10 +45,12 @@ function subscribe(notify: () => void) {
 type TileProps = (molecule: LocalMolecule) => AnchorHTMLAttributes<HTMLAnchorElement>;
 
 export function StructurePairs({ tileProps }: { tileProps: TileProps }) {
-  const pair = useSyncExternalStore(subscribe, pairFromHash, () => undefined) ?? pairs[0];
+  const pair = useSyncExternalStore(subscribe, pairFromHash, () => undefined);
+
+  if (!pair) return <a href="#pair-scent" className="pair-toggle">Compare structures +</a>;
 
   return (
-    <section className="pair-study" data-pair={pair.slug} aria-label="Compare structures">
+    <section id={'pair-' + pair.slug} className="pair-study" data-pair={pair.slug} aria-label="Compare structures">
       <nav aria-label="Choose a pair">
         {pairs.map(item => (
           <a key={item.slug} href={'#pair-' + item.slug} aria-current={pair === item ? 'location' : undefined}>
@@ -62,8 +59,8 @@ export function StructurePairs({ tileProps }: { tileProps: TileProps }) {
         ))}
       </nav>
       <div className="pair-prompt" aria-live="polite" aria-atomic="true">
-        <h3>{pair.question}</h3>
-        <p>{pair.clue}</p>
+        <h3>{pair.title}</h3>
+        <p>{pair.contrast}</p>
       </div>
       <div className="pair-plates">
         {pair.ids.map(id => {
@@ -92,11 +89,8 @@ export function StructurePairs({ tileProps }: { tileProps: TileProps }) {
         })}
       </div>
       <div className="pair-notes">
-        <details key={pair.slug}>
-          <summary><span>Reveal answer</span><span>Hide answer</span></summary>
-          <p>{pair.answer}</p>
-        </details>
         <p>{pair.slug === 'carbon' ? 'Constructed models' : 'PubChem 3D conformers in XYZ'}. Bond lines inferred from distances. Drawings scaled separately.</p>
+        <a className="pair-toggle" href="#molecules">Close comparison −</a>
       </div>
     </section>
   );

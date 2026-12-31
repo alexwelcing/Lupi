@@ -7,7 +7,7 @@ import './hero.css';
 
 const GALLERY_ID = 'c60_buckyball';
 const FLASH_MS = 3600;
-const LABEL = 'Buckyball, C60. Drag or use the arrow keys to turn; press Enter to open it in 3D.';
+const LABEL = 'Buckyball, C60. Drag or use the arrow keys to turn. Press Enter to open it in 3D.';
 
 type Face = 'Hexagon' | 'Pentagon';
 
@@ -115,12 +115,9 @@ export function BuckyHero() {
 
   return (
     <figure className="bucky-hero" data-opening={opening || undefined} data-face={flashOn ? flash?.face : undefined}>
-      <svg className="bucky-hero__orbit" viewBox="0 0 420 300" fill="none" aria-hidden="true">
-        <ellipse cx="210" cy="150" rx="202" ry="85" transform="rotate(-28 210 150)" stroke="currentColor" strokeDasharray="2 6" />
-        <path d="M38 122q0 12 11 12-11 0-11 12 0-12-11-12 11 0 11-12m305 92q0 16 14 16-14 0-14 16 0-16-14-16 14 0 14-16" fill="currentColor" />
-        <circle cx="372" cy="70" r="4.5" fill="#fcc398" />
-        <circle cx="69" cy="264" r="3.5" fill="#d6c3ff" />
-        <path d="M66 209h13m-6.5-6.5v13m290-84h9m-4.5-4.5v9" stroke="#b5dcd4" strokeWidth="2" />
+      <svg className="bucky-hero__orbit" viewBox="60 0 300 300" fill="none" stroke="currentColor" aria-hidden="true">
+        <circle cx="210" cy="150" r="146" strokeDasharray="1 8"/>
+        <path d="M60 150h15m270 0h15M210 0v14m0 272v14"/>
       </svg>
       <div
         ref={hostRef}
@@ -140,10 +137,8 @@ export function BuckyHero() {
           stageRef.current?.spin();
         }}
       >
-        <svg viewBox="0 0 110 67" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.1" aria-hidden="true">
-          {/* Hand-lettered “spin me!” */}
-          <path d="M17 6c-3-4-14 3-10 6s12 3 8 8-11 5-10 1m16-9-3 20m3-17c9-12 12 6-1 7m15-12q-5 17 1 9m0-15 .3-1m5 8-2 10c8-16 8-9 8-3q0 5 4 0M62 10l-2 11q9-20 7-1 9-19 7-4 0 6 4 2m3-2c12-3 5-12 1-4s3 12 10 4m7-15-4 13m-1 5 .1-.4" />
-          <path d="M75 32c-10 25-51 23-42 8 6-9 22 14-13 19m8-10-10 10 11 6" />
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <path d="M8 8C4 8 2 10 2 12c0 3 5 5 10 5s10-2 10-5-5-5-10-5m3-3-3 3 3 3"/>
         </svg>
       </button>
       <figcaption className="bucky-hero__caption">

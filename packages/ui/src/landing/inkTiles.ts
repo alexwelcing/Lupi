@@ -42,11 +42,6 @@ export function inkTileViewDir(tile: InkTile): [number, number, number] {
 const models = new Map<string, InkModel>();
 const modelPending = new Map<string, Promise<InkModel | null>>();
 
-/** Only the homepage imports the question drawings. They are visible on first paint. */
-export function primeInkModels(entries: [string, InkModel][]) {
-  for (const [id, model] of entries) models.set(id, model);
-}
-
 /** `/og/m/<id>-ink.json`: the drawing's model. */
 export function inkModelPath(id: string): string {
   return `/og/m/${encodeURIComponent(id)}-ink.json`;

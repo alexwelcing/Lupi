@@ -189,6 +189,7 @@ describe('MoleculeWall', () => {
   afterEach(cleanup);
   it('renders a plain link per molecule and expands to the whole set', () => {
     render(<MoleculeWall />);
+    expect(screen.queryByRole('region', { name: 'Compare structures' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Open Caffeine' }).getAttribute('href')).toBe('/m/caffeine');
     const cards = within(screen.getByRole('list'));
     expect(screen.getByRole('link', { name: 'Full gallery' }).getAttribute('href')).toBe('/library/gallery');
@@ -209,18 +210,18 @@ describe('paired structures', () => {
     vi.restoreAllMocks();
   });
 
-  it('changes both illustrations and their sources together, closing the previous answer', () => {
+  it('changes both illustrations and their sources together, without a quiz', () => {
+    window.history.replaceState(null, '', '/#pair-scent');
     render(<MoleculeWall />);
     const pair = within(screen.getByRole('region', { name: 'Compare structures' }));
     expect(pair.getByRole('link', { name: 'Scent' }).getAttribute('aria-current')).toBe('location');
     expect(pair.getByRole('link', { name: 'Spice' }).getAttribute('href')).toBe('#pair-spice');
-    const first = pair.getByText('Reveal answer').closest('details')!;
-    first.open = true;
+    expect(pair.queryByText('Reveal answer')).toBeNull();
     act(() => {
       window.history.replaceState(null, '', '/#pair-spice');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(pair.getByText('Reveal answer').closest('details')!.open).toBe(false);
+    expect(pair.getByText('Ring positions')).toBeTruthy();
     expect(pair.queryByText('Geraniol')).toBeNull();
     for (const [id, name, cid] of [['gingerol', 'Gingerol', 442793], ['curcumin', 'Curcumin', 969516]]) {
       const link = pair.getByRole('link', { name: `Open ${name} in 3D` });
@@ -254,11 +255,11 @@ describe('paired structures', () => {
     expect(openMolecule).toHaveBeenCalledTimes(1);
   });
 
-  it('matches the ring puzzle to measurements of the packaged conformers in the stated row order', () => {
+  it('matches the distance comparison to measurements of the packaged conformers in the stated row order', () => {
     window.history.replaceState(null, '', '/#pair-rings');
     render(<MoleculeWall />);
     const section = screen.getByRole('region', { name: 'Compare structures' });
-    const answer = section.querySelector('details p')!.textContent!;
+    const answer = section.querySelector('.pair-prompt p')!.textContent!;
     expect(section.textContent).toContain('oxygen in row 1');
     expect(section.textContent).toContain('carbons in rows 2 and 3');
     const distances = ['ethylene_oxide', 'acetaldehyde'].map(id => {
@@ -283,7 +284,8 @@ describe('paired structures', () => {
     for (const hash of ['#learn', '#pair-scent/../../', '#pair-missing']) {
       window.history.replaceState(null, '', '/' + hash);
       const { unmount } = render(<MoleculeWall />);
-      expect(screen.getByRole('link', { name: 'Scent' }).getAttribute('aria-current')).toBe('location');
+      expect(screen.queryByRole('region', { name: 'Compare structures' })).toBeNull();
+      expect(screen.getByRole('link', { name: /Compare structures/ }).getAttribute('href')).toBe('#pair-scent');
       expect(location.hash).toBe(hash);
       unmount();
     }

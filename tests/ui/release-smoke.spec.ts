@@ -52,13 +52,12 @@ test('release: built-in caffeine with inferred links downloads a transparent PNG
   await testInfo.attach('release-caffeine-inferred.png', { path, contentType: 'image/png' });
 });
 
-test('release: desktop discovery, learning, menus and PNG', async ({ page }, testInfo) => {
+test('release: desktop viewer launch, manual inspection, menus and PNG', async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/', { waitUntil: 'commit' });
-  await expect(page.getByRole('heading', { level: 1, name: 'See what things are made of.' })).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Find an example' }).fill('caffeine');
-  await page.getByRole('link', { name: 'Explore Caffeine', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Molecules in 3D' })).toBeVisible();
+  await page.getByRole('link', { name: 'Open viewer', exact: true }).click();
   await expect(page).toHaveURL(/[?&]sim=caffeine(?:&|$)/);
   await ready(page, 24);
   await page.getByRole('button', { name: 'Learn command', exact: true }).click();

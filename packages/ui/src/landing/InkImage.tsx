@@ -20,7 +20,7 @@ function observe(image: HTMLImageElement, draw: () => void) {
   observer.observe(image);
 }
 
-// The question, comparison and gallery can all show the same drawing.
+// The finder, comparison and gallery can all show the same drawing.
 // Keep a single image URL until its last tile leaves or is hidden by Activity.
 const drawings = new Map<string, { url: string; users: number }>();
 

@@ -1,7 +1,6 @@
 import { writeMoleculeUrl } from './browseHistory';
 import { EXAMPLES } from '../gallery/catalog';
 import { loadGalleryExample } from '../gallery/loadGalleryExample';
-import { loadMoleculeSource } from '../loadMoleculeSource';
 import { useStore } from '../store';
 import type { ViewerOpenRequest, ViewerOpenResult } from './openTypes';
 import {
@@ -82,7 +81,11 @@ export async function openMolecule(request: ViewerOpenRequest): Promise<ViewerOp
   if (request.kind === 'url') {
     syncHistory(request);
     useStore.getState().setActiveCardId(null);
+    // Back can cancel the request while its loader is still downloading.
+    useStore.getState().setLoading(true, 0);
     try {
+      const { loadMoleculeSource } = await import('../loadMoleculeSource');
+      assertViewerLoadCurrent(isCurrent);
       await loadMoleculeSource(request.url, {
         strictRemote: request.strictRemote === true,
         isCurrent,

@@ -31,7 +31,7 @@ const MEASUREMENT_LINE_MATERIAL = {
 
 // Three's transparent Line2 samples a copy of the viewport. The live view
 // and drei's smaller refraction target alternate sizes, invalidating that
-// copy. Use a solid stroke with transmission, including after “Measure in Data”.
+// copy. Use a solid stroke with transmission.
 const SOLID_LINE_MATERIAL = { ...MEASUREMENT_LINE_MATERIAL, transparent: false, opacity: 1 };
 
 type Vec3 = [number, number, number];
@@ -43,21 +43,18 @@ export function MeasurementLayer({
   measurement,
   hiddenAtomTypes,
   playing = false,
-  highlightOnly = false,
 }: {
   frame: Frame;
   frameIndex: number;
   measurement: MolecularMeasurement | null;
   hiddenAtomTypes?: ReadonlySet<number>;
   playing?: boolean;
-  /** Draw only the atom-following stroke when a guide provides the text. */
-  highlightOnly?: boolean;
 }) {
   if (playing) return null;
   const resolved = resolveMolecularMeasurement(frame, frameIndex, measurement);
   if (!resolved || resolved.status === 'unavailable' || resolved.atoms.length === 0) return null;
   if (resolved.atoms.some((atom) => hiddenAtomTypes?.has(frame.types[atom.index]))) return null;
-  return <MeasurementShape frame={frame} resolved={resolved} highlightOnly={highlightOnly} />;
+  return <MeasurementShape frame={frame} resolved={resolved} />;
 }
 
 /**
@@ -89,10 +86,9 @@ function valueLabelPosition(kind: ResolvedMolecularMeasurement['kind'], points: 
     : angleLabelPosition(points[0], points[1], points[2]);
 }
 
-function MeasurementShape({ frame, resolved, highlightOnly }: {
+function MeasurementShape({ frame, resolved }: {
   frame: Frame;
   resolved: ResolvedMolecularMeasurement;
-  highlightOnly: boolean;
 }) {
   const refracting = useStore(s => s.materialPreset === 'transmission') && frame.natoms <= MAX_TRANSMISSION_ATOMS;
   const points = resolved.atoms.map((atom) => atom.position);
@@ -142,13 +138,12 @@ function MeasurementShape({ frame, resolved, highlightOnly }: {
       key={refracting ? 'solid' : 'blended'}
       ref={lineRef}
       points={points}
-      color={highlightOnly ? '#d5ef9c' : '#fbbf24'}
-      lineWidth={highlightOnly ? 7 : 2.2}
+      color="#fbbf24"
+      lineWidth={2.2}
       {...(refracting ? SOLID_LINE_MATERIAL : MEASUREMENT_LINE_MATERIAL)}
       renderOrder={98}
     />
   );
-  if (highlightOnly) return stroke;
   return (
     <group name="lupi-coordinate-measurement">
       {stroke}

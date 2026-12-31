@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DataUtils } from 'three';
 import * as THREE from 'three/webgpu';
-import { registerGuideHighlights } from '../viewer/guideCapture';
 import { registerCaptureGuard } from '@atlas/scene';
 import {
   captureSupersamplePlan,
@@ -208,15 +207,20 @@ describe('true transmission captures', () => {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();
     camera.setViewOffset(100, 100, 10, 10, 80, 80);
-    const guide = new THREE.Group();
     const measurement = new THREE.Group();
-    const off = registerGuideHighlights(guide);
+    let guarded = false;
+    const off = registerCaptureGuard({
+      begin: () => {
+        guarded = true;
+        return () => { guarded = false; };
+      },
+    });
     const live = new THREE.RenderTarget(256, 192, { type: THREE.HalfFloatType });
     const material = Object.assign(new THREE.MeshPhysicalMaterial(), {
       isMeshTransmissionMaterial: true, buffer: live.texture,
     });
     const atoms = new THREE.Mesh(new THREE.SphereGeometry(), material);
-    scene.add(atoms, guide, measurement);
+    scene.add(atoms, measurement);
     let target: THREE.RenderTarget | null = null;
     let refraction: THREE.RenderTarget | null = null;
     let released = 0;
@@ -229,7 +233,7 @@ describe('true transmission captures', () => {
       render: (current: THREE.Scene, view: THREE.Camera) => {
         expect(current).toBe(scene);
         expect(view).toBe(camera);
-        expect(guide.visible).toBe(false);
+        expect(guarded).toBe(true);
         expect(measurement.visible).toBe(true);
         if (!atoms.visible) {
           expect(target).not.toBe(live);
@@ -244,7 +248,7 @@ describe('true transmission captures', () => {
       },
       readRenderTargetPixelsAsync: async () => {
         expect(material.buffer).toBe(live.texture);
-        expect(guide.visible).toBe(true);
+        expect(guarded).toBe(false);
         if (failure === 'readback') throw new Error(failure);
         return new Uint16Array([half(1), 0, 0, half(1)]);
       },
@@ -252,7 +256,8 @@ describe('true transmission captures', () => {
     try {
       const result = renderSceneToPixels({ scene, camera, renderer, width: 1, height: 1, maxSupersample: 1, transparent: false });
       expect(material.buffer).toBe(live.texture);
-      expect(atoms.visible && guide.visible).toBe(true);
+      expect(atoms.visible).toBe(true);
+      expect(guarded).toBe(false);
       expect(target).toBeNull();
       if (failure === 'success') expect(Array.from((await result).rgba)).toEqual([255, 0, 0, 255]);
       else await expect(result).rejects.toThrow(failure);

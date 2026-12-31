@@ -67,14 +67,17 @@ export interface BondStudyFact {
   isScientific: boolean;
 }
 
-export interface DataProvenanceFact {
+interface StructureProvenance {
   coordinates: string;
   bonds: string;
   properties: string;
+}
+
+export interface DataProvenanceFact extends StructureProvenance {
   curriculum: string;
 }
 
-export interface MoleculeStudyFacts {
+interface StructureFacts {
   title: string;
   fileName: string;
   formula: string;
@@ -88,17 +91,21 @@ export interface MoleculeStudyFacts {
   sourceUrl?: string;
   galleryExample: GalleryExample | null;
   composition: ElementStudyFact[];
-  functionalGroups: FunctionalGroupConcept[];
   propertyStats: PropertyStudyFact[];
-  selectedAtoms: SelectedAtomStudyFact[];
   measurement: ResolvedMolecularMeasurement | null;
+  bondSummary: string;
+  bondInfo: BondStudyFact;
+  dataProvenance: StructureProvenance;
+}
+
+export interface MoleculeStudyFacts extends StructureFacts {
+  functionalGroups: FunctionalGroupConcept[];
+  selectedAtoms: SelectedAtomStudyFact[];
   bounds: {
     x: number;
     y: number;
     z: number;
   };
-  bondSummary: string;
-  bondInfo: BondStudyFact;
   dataProvenance: DataProvenanceFact;
   studyCue: string;
   ochemCompanion: OchemCourseCompanion;
@@ -111,26 +118,25 @@ export interface StudySheetRenderOptions {
   visualCaption?: string;
 }
 
-export function buildMoleculeStudyFacts({
-  file,
-  frameIndex,
-  selectedAtoms = [],
-  lastBondCount = 0,
-  lastBondDetail = null,
-  showBonds = false,
-  measurement = null,
-  shareUrl,
-}: {
+interface StudyPanelInput {
   file: LoadedFile | null;
   frameIndex: number;
-  selectedAtoms?: number[];
   lastBondCount?: number;
   /** The drawn layer's recipe and kinds (store `lastBondDetail`). */
   lastBondDetail?: BondsUpdateDetail | null;
   showBonds?: boolean;
   measurement?: MolecularMeasurement | null;
-  shareUrl?: string;
-}): MoleculeStudyFacts | null {
+}
+
+/** The live panel only needs the displayed frame and its measurement and provenance. */
+export function buildStudyPanelFacts({
+  file,
+  frameIndex,
+  lastBondCount = 0,
+  lastBondDetail = null,
+  showBonds = false,
+  measurement = null,
+}: StudyPanelInput): (StructureFacts & { frame: Frame }) | null {
   if (!file) return null;
   const frame = file.trajectory.frames[frameIndex] ?? file.trajectory.frames[0];
   if (!frame) return null;
@@ -138,20 +144,13 @@ export function buildMoleculeStudyFacts({
   const galleryExample = findGalleryExample(file);
   const title = galleryExample?.title ?? stripExtension(file.name);
   const hasElementIdentity = hasCompleteElementMapping(frame);
-  const functionalGroups = hasElementIdentity && galleryExample
-    ? functionalGroupsForMolecule(galleryExample.id)
-    : [];
-  const composition = summarizeComposition(frame);
+  const composition = summarizeComposition(frame, hasElementIdentity);
   const propertyStats = summarizeProperties(frame);
   const bondInfo = summarizeBonds(frame, lastBondCount, showBonds, lastBondDetail);
   const sourceLabel = inferSourceLabel(file, galleryExample, frame);
-  const bounds = summarizeBounds(frame);
-  const resolvedMeasurement = resolveMolecularMeasurement(frame, frameIndex, measurement);
-  const inspectedAtoms = resolvedMeasurement?.atoms.length
-    ? resolvedMeasurement.atoms.map((atom) => atom.index)
-    : selectedAtoms;
 
   return {
+    frame,
     title,
     fileName: file.name,
     formula: hasElementIdentity ? formatFormula(composition) : '',
@@ -165,14 +164,41 @@ export function buildMoleculeStudyFacts({
     sourceUrl: file.sourceUrl,
     galleryExample,
     composition,
-    functionalGroups,
     propertyStats,
-    selectedAtoms: summarizeSelectedAtoms(frame, inspectedAtoms),
-    measurement: resolvedMeasurement,
-    bounds,
+    measurement: resolveMolecularMeasurement(frame, frameIndex, measurement),
     bondSummary: bondInfo.summary,
     bondInfo,
     dataProvenance: buildDataProvenance({ file, frame, sourceLabel, bondInfo, propertyStats }),
+  };
+}
+
+/** Only explicit sheet exports build coursework and per-selection details. */
+export function buildMoleculeStudyFacts(
+  input: StudyPanelInput & { selectedAtoms?: number[]; shareUrl?: string },
+): MoleculeStudyFacts | null {
+  const panel = buildStudyPanelFacts(input);
+  if (!panel) return null;
+  const { frame, ...facts } = panel;
+  const { title, galleryExample, composition, propertyStats, measurement } = facts;
+  const functionalGroups = facts.hasElementIdentity && galleryExample
+    ? functionalGroupsForMolecule(galleryExample.id)
+    : [];
+  const bounds = summarizeBounds(frame);
+  const inspectedAtoms = measurement?.atoms.length
+    ? measurement.atoms.map((atom) => atom.index)
+    : input.selectedAtoms ?? [];
+
+  return {
+    ...facts,
+    functionalGroups,
+    selectedAtoms: summarizeSelectedAtoms(frame, inspectedAtoms),
+    bounds,
+    dataProvenance: {
+      ...facts.dataProvenance,
+      curriculum: facts.hasElementIdentity
+        ? 'Organic chemistry and materials-science prompts are teaching lenses derived from mapped element composition, gallery metadata, and source columns; they are not new simulation measurements.'
+        : 'Element-specific and organic-chemistry prompts are withheld because the raw atom types do not have a complete element mapping. Generic materials prompts use geometry and source columns only.',
+    },
     studyCue: buildStudyCue(composition, functionalGroups),
     ochemCompanion: buildOchemCourseCompanion({ title, composition, functionalGroups }),
     materialsCompanion: buildMaterialsScienceCompanion({
@@ -180,11 +206,11 @@ export function buildMoleculeStudyFacts({
       composition,
       propertyStats,
       galleryExample,
-      frameCount: file.trajectory.totalFrames,
+      frameCount: facts.frameCount,
       bounds,
-      bondEvidence: bondInfo,
+      bondEvidence: facts.bondInfo,
     }),
-    shareUrl,
+    shareUrl: input.shareUrl,
   };
 }
 
@@ -620,19 +646,15 @@ export function studySheetFileName(facts: MoleculeStudyFacts, extension = 'html'
   return `Lupi-study-sheet-${safe}.${extension}`;
 }
 
-function summarizeComposition(frame: Frame): ElementStudyFact[] {
-  const hasElementIdentity = hasCompleteElementMapping(frame);
+function summarizeComposition(frame: Frame, hasElementIdentity: boolean): ElementStudyFact[] {
   const counts = new Map<number, { count: number; rawType: number; atomicNumber?: number }>();
   for (let i = 0; i < frame.natoms; i++) {
     const rawType = frame.types[i];
     const atomicNumber = hasElementIdentity ? resolveAtomicNumber(frame, rawType) : undefined;
     const key = atomicNumber ?? rawType;
     const existing = counts.get(key);
-    counts.set(key, {
-      count: (existing?.count ?? 0) + 1,
-      rawType: existing?.rawType ?? rawType,
-      atomicNumber,
-    });
+    if (existing) existing.count++;
+    else counts.set(key, { count: 1, rawType, atomicNumber });
   }
 
   return Array.from(counts.entries())
@@ -850,7 +872,7 @@ function buildDataProvenance({
   sourceLabel: string;
   bondInfo: BondStudyFact;
   propertyStats: PropertyStudyFact[];
-}): DataProvenanceFact {
+}): StructureProvenance {
   const coordinateColumns = frame.columns?.length ? ` Columns: ${frame.columns.slice(0, 8).join(', ')}${frame.columns.length > 8 ? ', ...' : ''}.` : '';
   const propertyNames = propertyStats.map(prop => prop.name);
   return {
@@ -859,9 +881,6 @@ function buildDataProvenance({
     properties: propertyNames.length
       ? `Scalar statistics are computed only from loaded source columns: ${propertyNames.join(', ')}. Lupi does not fabricate charges, forces, stress, band gaps, or energies when those columns are absent.`
       : 'No source scalar property columns were found in this frame. Lupi does not fabricate charges, forces, stress, band gaps, or energies.',
-    curriculum: hasCompleteElementMapping(frame)
-      ? 'Organic chemistry and materials-science prompts are teaching lenses derived from mapped element composition, gallery metadata, and source columns; they are not new simulation measurements.'
-      : 'Element-specific and organic-chemistry prompts are withheld because the raw atom types do not have a complete element mapping. Generic materials prompts use geometry and source columns only.',
   };
 }
 

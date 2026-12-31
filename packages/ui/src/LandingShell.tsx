@@ -13,11 +13,11 @@ export function LandingShell({
 }: {
   onEnterViewer: MountViewer;
   /** Warm the viewer chunks in parallel with opening a molecule. */
-  onPrefetchViewer?: () => void;
+  onPrefetchViewer?: (galleryId?: string) => void;
 }) {
   const { viewer } = useBrowseSession(onEnterViewer);
   const landingIntent = useMemo(
-    () => ({ prefetchViewer: () => onPrefetchViewer?.() }),
+    () => ({ prefetchViewer: (id?: string) => onPrefetchViewer?.(id) }),
     [onPrefetchViewer],
   );
   useEffect(() => {

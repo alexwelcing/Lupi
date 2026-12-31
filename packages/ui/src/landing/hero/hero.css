@@ -18,13 +18,13 @@
 .bucky-hero__orbit {
   position: absolute;
   top: 0;
-  left: -20%;
-  width: 140%;
+  left: 0;
+  width: 100%;
   color: var(--home-accent);
   pointer-events: none;
   z-index: -1;
 }
-.bucky-hero__orbit ellipse { opacity: .48; }
+.bucky-hero__orbit circle { opacity: .58; }
 .bucky-hero__stage {
   width: var(--bucky-size);
   height: var(--bucky-size);
@@ -73,15 +73,16 @@
   white-space: nowrap;
 }
 .bucky-hero .bucky-hero__toss {
-  width: 33%;
+  width: 42px;
+  height: 42px;
+  justify-content: center;
   position: absolute;
-  right: -17%;
-  top: 4%;
-  transform: rotate(10deg);
-  transition: transform .2s;
+  right: -8%;
+  bottom: 15%;
+  border: 1px solid #4b5d50;
+  border-radius: 50%;
 }
-.bucky-hero__toss svg { display: block; width: 100%; }
-.bucky-hero .bucky-hero__toss:hover { transform: rotate(4deg) scale(1.06); }
+.bucky-hero .bucky-hero__toss:hover { border-color: currentColor; }
 .bucky-hero__caption {
   display: flex;
   align-items: center;
@@ -133,7 +134,7 @@
   white-space: nowrap;
 }
 @media (max-width: 1020px) {
-  .bucky-hero { --bucky-size: 22vw; }
+  .bucky-hero { --bucky-size: 26vw; }
   .bucky-hero__extra { display: none; }
   .bucky-hero__caption { font-size: .75rem; }
 }
@@ -141,20 +142,11 @@
   .bucky-hero__caption { gap: 8px; }
   .bucky-hero .bucky-hero__open { font-size: .75rem; }
 }
-@media (max-width: 655px) {
+@media (max-width: 700px) {
   .bucky-hero { --bucky-size: clamp(88px,26vw,135px); grid-template-rows: var(--bucky-size); }
   .bucky-hero .bucky-hero__open, .bucky-hero__name { display: none; }
-  .bucky-hero__orbit { left: -11%; width: 122%; top: 5%; }
-  .bucky-hero::before { inset: -10% -10% 0; }
-  .bucky-hero .bucky-hero__toss {
-    width: clamp(50px, 14vw, 64px);
-    min-height: 40px;
-    left: -49%;
-    top: 52%;
-    transform: rotate(-9deg);
-  }
-  .bucky-hero__toss path:last-child { transform: translateX(110px) scaleX(-1); }
-  .bucky-hero .bucky-hero__toss:hover { transform: rotate(-12deg); }
+  .bucky-hero::before { inset: -10% -7% 0; }
+  .bucky-hero .bucky-hero__toss { display: none; }
   .bucky-hero__caption { position: absolute; bottom: -6px; justify-self: center; pointer-events: none; }
   .bucky-hero__flash { padding: 4px 8px; background: #14231d; border-radius: 12px; }
 }

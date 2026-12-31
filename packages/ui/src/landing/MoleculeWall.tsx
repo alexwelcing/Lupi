@@ -49,7 +49,7 @@ export function MoleculeWall() {
     if (opening) return;
     setOpening(molecule.id);
     // A tap is intent: fetch the viewer while the molecule loads.
-    intent.prefetchViewer();
+    intent.prefetchViewer(molecule.id);
     const ink = inkTileSrc(molecule.id) !== null;
     if (ink) lightInkTile(event.currentTarget);
     // The relay grows the tile's preview (or ink drawing) into the sage stage.
@@ -74,7 +74,6 @@ export function MoleculeWall() {
         <h2 id="wall-title">Curated structures</h2>
         <a className="wall-gallery" href="/library/gallery">Full gallery <span aria-hidden="true">→</span></a>
       </div>
-      <StructurePairs tileProps={tileProps} />
       <ul ref={gridRef} className="wall-grid">
         {shown.map((molecule) => (
           <li key={molecule.id}>
@@ -112,6 +111,7 @@ export function MoleculeWall() {
           Show all {LOCAL_MOLECULES.length} gallery examples
         </button>
       )}
+      <StructurePairs tileProps={tileProps} />
     </section>
   );
 }

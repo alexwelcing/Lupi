@@ -268,6 +268,8 @@ export interface ExportRequest {
   flythrough?: FlythroughSequence;
   transparent?: boolean;
   durationSeconds?: number;
+  /** Encode every camera pose at a fixed frame rate for the video presets. */
+  frameAccurate?: boolean;
   orbit?: boolean;
   cinematic?: boolean;
   baseName?: string;

@@ -1,21 +1,36 @@
 # lupi.live: development
 
-Moved from the root [README](../README.md) on 2026-11-13, when the README was cut
-to one screen. The text is unchanged; only link paths are adjusted for this folder.
-Agent instructions are in [AGENTS.md](../AGENTS.md).
-
 ## Quick Start
 
-Use Git Bash for Node tasks on Windows.
+Open [Lupi Live](https://lupi.live/?sim=caffeine) in a browser, or
+[download the source ZIP](https://github.com/alexwelcing/Lupi/archive/refs/heads/main.zip)
+to run the web viewer locally. The ZIP contains source code and requires Node.js
+22.13 or later. Node.js 24 includes Corepack, which reads the project's pin
+for pnpm 9.0.0. Use Git Bash on Windows.
+
+Unzip the archive and open a terminal in `Lupi-main`, or start at the root
+of a Git checkout. Run these commands once. The three dots in `@atlas/web...`
+include the workspace packages the viewer uses.
 
 ```bash
 corepack enable
-pnpm install --frozen-lockfile
-pnpm build
-pnpm dev
+pnpm --filter lupi-live --filter @atlas/web... install --frozen-lockfile
 ```
 
-Open `http://localhost:5173`.
+Start the viewer with `pnpm --filter @atlas/web dev`. Vite reads the workspace
+source directly, so you can skip the build. Open [localhost:3000](http://localhost:3000/)
+and try [caffeine](http://localhost:3000/?sim=caffeine) or **Open a file**.
+If port 3000 is busy, run `VITE_DEV_PORT=3001 pnpm --filter @atlas/web dev`
+and open [localhost:3001](http://localhost:3001/). Press Ctrl+C to stop.
+
+Local files and bundled examples work without an account or API keys.
+[Rhizo calculations](subatomic.md#local-setup) use a separate solver.
+The [Cloudflare Worker](cloudflare-mcp.md) serves the MCP endpoint and
+OMol25 data routes. Firebase supports sign-in and saved views.
+
+For whole-repository checks, install all workspaces with
+`pnpm install --frozen-lockfile`. Use a Git checkout for production builds
+so Vite can read the commit SHA. See [AGENTS.md](../AGENTS.md) for agent setup.
 
 ## iPhone and iPad development
 

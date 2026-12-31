@@ -1,6 +1,5 @@
 import { directControls } from './directControls';
 import { MOLECULE_PAGE_IDS } from '../../packages/ui/src/moleculePage/pages';
-import { HOME_QUESTIONS } from '../../packages/ui/src/viewer/homeGuide';
 import { defineConfig, normalizePath, type Plugin } from 'vite';
 import { TRACKER_SOURCE } from '../mcp-worker/src/audience-tracker';
 import { minify } from 'terser';
@@ -349,10 +348,8 @@ function moleculePagesPlugin() {
         throw new Error('Molecule poses must match the gallery page order.');
       }
       const poses = pages.map(p => [...p.pose, p.inkRadius, p.fit]);
-      const questions = Object.keys(HOME_QUESTIONS).map(id => [id, site.byId.get(id)!.model]);
       return { define: {
         __LUPI_INK_TILES__: JSON.stringify(poses),
-        __LUPI_QUESTION_MODELS__: JSON.stringify(questions),
       } };
     },
     configureServer(server: any) {

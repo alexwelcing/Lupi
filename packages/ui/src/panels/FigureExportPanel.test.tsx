@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockFrame } from '@atlas/core/test-utils';
 import { useStore } from '../store';
@@ -26,7 +26,7 @@ function loadFrame(chemical: boolean) {
   });
 }
 
-describe('FigureExportPanel chemistry summary', () => {
+describe('FigureExportPanel', () => {
   beforeEach(() => {
     resetStore();
     vi.stubGlobal('matchMedia', vi.fn(() => ({
@@ -79,6 +79,64 @@ describe('FigureExportPanel chemistry summary', () => {
     expect(note.id).not.toBe('');
     expect(note.textContent).toContain('GLB');
     expect(note.textContent).toContain('inferred');
+  });
+
+  it('tracks both video presets with WebCodecs alone and ignores cancelled callbacks', () => {
+    vi.stubGlobal('MediaRecorder', undefined);
+    vi.stubGlobal('VideoEncoder', { isConfigSupported: vi.fn() });
+    vi.stubGlobal('VideoFrame', class {});
+    loadFrame(true);
+    const panel = render(<FigureExportPanel />);
+    fireEvent.click(panel.getByText('3D models and video'));
+    fireEvent.click(panel.getByTestId('export-mp4-rotate'));
+    const rotate = useStore.getState().exportRequest;
+    expect(rotate).toMatchObject({
+      type: 'video', frameAccurate: true, orbit: true, durationSeconds: 5,
+      resolution: { width: 1920, height: 1080 },
+    });
+    act(() => rotate.onRecordProgress?.(0.5));
+    const progress = () => panel.getByRole('progressbar', { name: 'Video export progress' }) as HTMLProgressElement;
+    expect(progress().value).toBe(0.5);
+    fireEvent.click(panel.getByRole('button', { name: 'Cancel' }));
+    expect(rotate.signal?.aborted).toBe(true);
+    expect(panel.getByRole('status').textContent).toBe('Ready');
+    expect(panel.queryByRole('progressbar')).toBeNull();
+    const fly = panel.getByTestId('export-mp4-auto-flythrough') as HTMLButtonElement;
+    expect(fly.disabled).toBe(true);
+    act(() => useStore.getState().clearExportRequest());
+    fireEvent.click(fly);
+    const next = useStore.getState().exportRequest;
+    expect(next).toMatchObject({ type: 'video', frameAccurate: true, orbit: false, durationSeconds: 5 });
+    expect(next.flythrough?.keyframes.length).toBeGreaterThan(1);
+    act(() => {
+      next.onRecordProgress?.(0.25);
+      rotate.onRecordProgress?.(1);
+      rotate.onComplete?.(true, new Blob(['late']), 'stale.mp4');
+    });
+    expect(progress().value).toBe(0.25);
+    act(() => next.onComplete?.(false, undefined, undefined, { code: 'aborted', message: 'Cancelled' }));
+    expect(panel.getByRole('status').textContent).toBe('Ready');
+    expect(panel.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
+  it('reports the container delivered by the browser recorder', () => {
+    vi.stubGlobal('MediaRecorder', class {});
+    loadFrame(true);
+    const panel = render(<FigureExportPanel />);
+    fireEvent.click(panel.getByText('3D models and video'));
+    fireEvent.click(panel.getByTestId('export-mp4-rotate'));
+    const request = useStore.getState().exportRequest;
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        request.onComplete?.(true, new Blob(['video'], { type: 'video/webm' }), 'rotation.webm');
+        useStore.getState().clearExportRequest();
+      });
+      expect(panel.getByRole('status').textContent).toContain('Downloading WebM');
+      expect(panel.queryByRole('progressbar')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('provides exact custom pixel sizes and rejects invalid dimensions', () => {

@@ -1,11 +1,11 @@
 # Lupi agent guide
 
 This publication is maintained by the Lupi product owner in the Lupi repository.
-Version: student-surface-2026-09-04. Canonical source: https://github.com/alexwelcing/Lupi
+Version: viewer-2. Canonical source: https://github.com/alexwelcing/Lupi
 
-Lupi serves the open, inspect, learn, measure, save, and export workflow for molecular data.
-The human homepage contains an explicit student collection, not a feed of research outputs.
-The default public search filters that collection. New examples require an intentional curation decision.
+Lupi is a free, open-source 3D molecular viewer. Open a local file, search by name, formula or PubChem CID, inspect a model and export an image or video.
+Local setup: https://github.com/alexwelcing/Lupi/blob/main/docs/development.md
+Lupi Live in ChatGPT: https://lupi.live/chatgpt/mcp
 
 The edge MCP manifest is at /mcp-manifest.json; the browser viewer manifest is at /browser-mcp-manifest.json.
 Consult the relevant manifest before calling a tool. Edge RenderRequestV1 is validation-only and returns awaiting_renderer.

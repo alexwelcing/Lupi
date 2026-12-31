@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
-import { STUDENT_COLLECTION, STUDENT_EXAMPLES, STUDENT_IDS, studentPromptForFile } from './studentCollection';
+import { STUDENT_COLLECTION, STUDENT_EXAMPLES, STUDENT_IDS } from './studentCollection';
 
 describe('student publication boundary', () => {
   it('has a unique, explicit lesson for every published example', () => {
@@ -24,10 +24,5 @@ describe('student publication boundary', () => {
       expect(existsSync(previewPath)).toBe(true);
       expect(readFileSync(previewPath, 'utf8')).toContain(createHash('sha256').update(source).digest('hex'));
     }
-  });
-  it('uses the same prompt after a curated file is opened', () => {
-    expect(studentPromptForFile('Water')).toBe(STUDENT_COLLECTION[0].prompt);
-    expect(studentPromptForFile('water.xyz')).toBe(STUDENT_COLLECTION[0].prompt);
-    expect(studentPromptForFile('unrelated.xyz')).toBeUndefined();
   });
 });

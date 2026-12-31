@@ -1,7 +1,8 @@
 import './styles/global.css';
 import { onFirstFrame } from '@atlas/ui/relay/firstFrame';
 import { RendererFallbackContext, type OpeningSurface } from '@atlas/ui/relay/rendererFallback';
-import { localMolecule } from '@atlas/ui/direct/localFile';
+import { directModelUrl } from '@atlas/ui/direct/modelUrl';
+import { peekBaton } from '@atlas/ui/relay/baton';
 import type { MountViewer } from '@atlas/ui/viewer/useBrowseSession';
 import type { DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { createRoot, type Root } from 'react-dom/client';
@@ -102,24 +103,26 @@ function Splash() {
 /** The relay stage (packages/ui/src/relay/stage.ts) covering the page from a tap until the first frame. */
 const RELAY_SELECTOR = '[data-lupi-relay]:not([data-ending])';
 
-let viewerPrefetched = false;
-
-/**
- * A hero tap, tile or finder pick can start the viewer download alongside
- * the molecule file. Skip this on Save-Data and 2G connections.
- */
-function prefetchViewer() {
-  if (viewerPrefetched) return;
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  if (connection?.saveData || /2g/.test(connection?.effectiveType ?? '')) return;
-  viewerPrefetched = true;
-  // ViewerApp statically imports openMolecule, so this warms the loader too.
-  void loadApp().catch(() => undefined);
+// Gallery drawing code stays out of uploads.
+function loadBrowseViewer(id?: string | null) {
+  return Promise.all([
+    import('./BrowseViewer'),
+    id ? import('@atlas/ui/direct/homeOpening') : null,
+  ]);
 }
 
-function renderError(stage: string, err: any) {
+/** Fetch the controls for the requested opening in parallel with the file.
+ * The spinning hero and non-gallery sources use the regular renderer. */
+function prefetchViewer(galleryId?: string) {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (connection?.saveData || /2g/.test(connection?.effectiveType ?? '')) return;
+  const load = !location.search && plainBrowse() && directModelUrl(galleryId) ? loadBrowseViewer(galleryId) : loadApp();
+  void load.catch(() => undefined);
+}
+
+function renderError(stage: string, err: any, render: (node: ReactNode) => void = node => root.render(node)) {
   console.error(`[lupi] ${stage} FAILED:`, err);
-  root.render(
+  render(
     <div
       style={{
         padding: 40,
@@ -144,29 +147,50 @@ function renderError(stage: string, err: any) {
  * stays until the viewer replaces it, and the relay hands over at the first frame.
  */
 async function mountViewer(render: (node: ReactNode) => void = node => root.render(node)) {
-  if (!document.querySelector(RELAY_SELECTOR)) render(<Splash />);
+  const relay = document.querySelector(RELAY_SELECTOR);
+  if (!relay) render(<Splash />);
   try {
     const mod = await loadApp();
     render(withSplash(<mod.default />));
   } catch (err) {
-    document.querySelector('[data-lupi-relay]')?.remove();
-    renderError('Viewer import', err);
+    relay?.remove();
+    renderError('Viewer import', err, render);
   }
 }
 
+// A section link such as /#dropzone changes where Home scrolls, not
+// how to render the scene. Leave embedded and deep-link routes alone.
+function plainBrowse() {
+  return window.parent === window && !window.opener &&
+    (!location.hash || !!document.getElementById(location.hash.slice(1))?.closest('main.student-home'));
+}
+
 const openFromHome: MountViewer = async (render, state) => {
-  const file = localMolecule(state);
-  if (file && !location.search && !location.hash && window.parent === window && !window.opener) {
-    render(<Splash />);
-    try {
-      const { LocalViewer } = await import('./LocalViewer');
-      render(<LocalViewer file={file} fallback={() => mountViewer(render)} />);
-      return;
-    } catch (error) {
-      console.warn('[lupi] Opening with the regular viewer', error);
-    }
+  const { file, activeCardId: id } = state;
+  if (!file || file.trajectory.totalFrames !== 1 || state.showCell || !state.showBonds ||
+      !plainBrowse()) return mountViewer(render);
+  const baton = id ? peekBaton() : null;
+  if (id) {
+    const query = new URLSearchParams(location.search);
+    if (query.size !== 1 || query.get('sim') !== id || !directModelUrl(id) ||
+        baton?.galleryId !== id || (baton.source !== 'finder' && baton.source !== 'tile') ||
+        baton.bodyOmegaY !== 0) return mountViewer(render);
+  } else if (location.search || file.sourceUrl || !/\.(?:ext)?xyz$/i.test(file.name)) {
+    return mountViewer(render);
   }
-  return mountViewer(render);
+
+  // Keep the live relay visible until a real frame has been drawn. A local
+  // file has no relay, so cover Home with its usual loading plate.
+  if (!document.querySelector(RELAY_SELECTOR)) render(<Splash />);
+  const href = location.href;
+  try {
+    const [{ BrowseViewer }, drawing] = await loadBrowseViewer(id);
+    render(<BrowseViewer file={file} id={id} href={href} drawing={drawing?.homeOpening}
+      fallback={() => mountViewer(render)} />);
+  } catch (error) {
+    console.warn('[lupi] Opening with the regular viewer', error);
+    return mountViewer(render);
+  }
 };
 
 async function mountLanding() {
