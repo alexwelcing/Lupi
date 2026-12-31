@@ -269,7 +269,7 @@ async function loadParsedFile(
   isCurrent?: ViewerLoadGuard,
   featuredOmolXyz?: Blob,
 ): Promise<void> {
-  const { parseFile } = await import('@atlas/parsers');
+  const { parseFile } = await import('@atlas/parsers/parseFile');
   const result = await parseFile(fileObj);
   assertViewerLoadCurrent(isCurrent);
   if (!result.trajectory) throw new Error('No trajectory data found');

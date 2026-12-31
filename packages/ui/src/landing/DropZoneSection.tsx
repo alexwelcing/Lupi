@@ -6,8 +6,8 @@ import { useNearViewport } from './useNearViewport';
 function prepareImport() {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   if (connection?.saveData) return;
-  prepareParserWorker();
-  void import('@atlas/parsers').catch(() => undefined);
+  // A cancelled file picker and a small XYZ need no worker.
+  void import('@atlas/parsers/parseFile').catch(() => undefined);
 }
 
 export function DropZoneSection() {
@@ -43,17 +43,18 @@ export function DropZoneSection() {
       if (large) prepareParserWorker();
       const diagram = !useStore.getState().file && large
         ? import('../relay/openingDiagram').catch(() => null) : null;
-      const { detectFileType, parseFile, readDumpHead, analyzeDumpHead } = await import('@atlas/parsers');
-      const sorted = selectedFiles.sort((a, b) => {
-        const ta = detectFileType(a.name);
-        const tb = detectFileType(b.name);
-        if (ta === 'dump' && tb !== 'dump') return -1;
-        if (ta !== 'dump' && tb === 'dump') return 1;
-        return 0;
-      });
-      setLoading(true, 0);
       setError(null);
+      setLoading(true, 0);
       try {
+        const { detectFileType, parseFile } = await import('@atlas/parsers/parseFile');
+        const sorted = selectedFiles.sort((a, b) => {
+          const ta = detectFileType(a.name);
+          const tb = detectFileType(b.name);
+          if (ta === 'dump' && tb !== 'dump') return -1;
+          if (ta !== 'dump' && tb === 'dump') return 1;
+          return 0;
+        });
+
         // Large streamable dumps take the worker transcode path: progressive
         // frame-0 paint, off-main-thread .glimbin transcode, frames read on
         // demand — the reliable-replay path for real research trajectories.
@@ -62,6 +63,7 @@ export function DropZoneSection() {
         const dumpFile = sorted.find(f => detectFileType(f.name) === 'dump');
         if (dumpFile && dumpFile.size > 4 * 1024 * 1024) {
           try {
+            const { readDumpHead, analyzeDumpHead } = await import('@atlas/parsers');
             const head = await readDumpHead(dumpFile);
             if (analyzeDumpHead(head).tier === 'streamable') {
               const { importDumpFileStreaming } = await import('../loadMoleculeSource');

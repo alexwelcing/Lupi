@@ -20,6 +20,9 @@ const streamingMocks = vi.hoisted(() => ({
 
 vi.mock("@atlas/parsers", () => ({
   canStreamDump: parserMocks.canStreamDump,
+}));
+
+vi.mock("@atlas/parsers/parseFile", () => ({
   parseFile: parserMocks.parseFile,
 }));
 
@@ -216,13 +219,14 @@ describe("loadGalleryExample mobile atom safety contract", () => {
     );
 
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/60,000 atoms/i) });
+    expect(parserMocks.canStreamDump).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(reuse ? 1 : 2);
     expect(await parserMocks.parseFile.mock.calls[0][0].text()).toBe(reuse ? "fixture" : "fixture data");
   });
 
-  it("cannot publish a stale dump-header rejection after navigation supersedes the probe", async () => {
+  it.each([true, false])("checks a streamable dump header only while current (current=%s)", async live => {
     let current = true;
-    const header = "ITEM: NUMBER OF ATOMS\n60000\nITEM: ATOMS id type x y z\n";
+    const header = "ITEM: NUMBER OF ATOMS\n100000\nITEM: ATOMS id type x y z\n";
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
       status: 206,
@@ -231,7 +235,7 @@ describe("loadGalleryExample mobile atom safety contract", () => {
         "content-range": `bytes 0-${header.length - 1}/${6 * 1024 * 1024}`,
       }),
       blob: async () => {
-        current = false;
+        current = live;
         return new Blob([header]);
       },
     } satisfies Partial<Response>));
@@ -243,11 +247,13 @@ describe("loadGalleryExample mobile atom safety contract", () => {
       { isCurrent: () => current, maxAtoms: 50_000 },
     );
 
-    expect(result).toEqual({
+    expect(parserMocks.canStreamDump).toHaveBeenCalledTimes(live ? 1 : 0);
+    expect(parserMocks.parseFile).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
       ok: false,
-      message: "Viewer load was superseded by newer navigation.",
+      message: live ? expect.stringMatching(/100,000 atoms/i) : "Viewer load was superseded by newer navigation.",
     });
     expect(setFile).not.toHaveBeenCalled();
-    expect(useStore.getState().error).toBeNull();
+    if (!live) expect(useStore.getState().error).toBeNull();
   });
 });

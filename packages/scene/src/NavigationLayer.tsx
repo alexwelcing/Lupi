@@ -58,7 +58,7 @@ function makeSurface(width: number, height: number, individualAtoms: number) {
       label?.remove();
     },
     lastView: new Matrix4(), lastProjection: new Matrix4(),
-    initialized: false, until: 0, stationary: 0,
+    initialized: false, until: 0, wheelUntil: 0, stationary: 0,
     locked: 0, level: 0, fastFrames: 0, drawing: false,
   };
 }
@@ -124,11 +124,14 @@ export function NavigationLayer({
     // Wheel notches can be farther apart than a pointer stream. Avoid
     // queuing a costly full draw between them when delivery is jittery.
     const canvas = store.getState().gl.domElement;
-    const wheel = () => { surface.until = performance.now() + 360; };
+    const wheel = () => {
+      surface.wheelUntil = performance.now() + 360;
+      surface.until = surface.wheelUntil;
+    };
     canvas.addEventListener('wheel', wheel, { passive: true });
     const release = registerCaptureGuard({
       prepare() {
-        surface.until = 0;
+        surface.until = surface.wheelUntil = 0;
         if (surface.canvas.isConnected) store.getState().invalidate();
       },
       begin: lock,
@@ -228,11 +231,10 @@ export function NavigationLayer({
     // distinguish this grid preview from a full render before either runs.
     paint.lupiNavigation = true;
     setRenderOverride(store, paint);
-    // Preserve the stationary-frame guard through short stalls. Once the
-    // pose is quiet, sleep until the final full render. Input and camera
-    // motion wake the root independently. An extended deadline is checked
-    // again on wake, so even a single wheel tick gets a full frame.
-    if (busy && surface.stationary < 5) requestLupiFrames(2, 0);
+    // Preserve the stationary-frame guard during a held drag. Between
+    // wheel ticks the rig wakes itself to commit the pose and new input
+    // invalidates independently, so sleep until the full draw is due.
+    if (busy && now >= surface.wheelUntil && surface.stationary < 5) requestLupiFrames(2, 0);
     else surface.wakeAtRest(surface.until - now, store.getState().invalidate);
   }, { phase: LUPI_PHASE.canonical, id: LUPI_JOB.navigation });
 

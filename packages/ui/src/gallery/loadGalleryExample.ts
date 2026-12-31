@@ -451,16 +451,17 @@ export async function loadGalleryExample(
         ? parseInt(totalMatch[1], 10)
         : (parseInt(probe.headers.get('content-length') ?? '0', 10) || probeBlob.size);
 
-      const { canStreamDump } = await import('@atlas/parsers');
       const natomsMatch = head.match(/ITEM:\s*NUMBER OF ATOMS\s*\n\s*(\d+)/);
       const headerAtoms = natomsMatch ? parseInt(natomsMatch[1], 10) : 0;
       assertViewerLoadCurrent(options.isCurrent);
 
-      if (
-        canStreamDump(head)
-        && totalSize > STREAMING_BYTES_THRESHOLD
-        && headerAtoms >= STREAMING_ATOM_THRESHOLD
-      ) {
+      // A small XYZ can carry a dump extension. Only load the dump decoder
+      // when this response could actually use the streaming path.
+      const streaming = totalSize > STREAMING_BYTES_THRESHOLD && headerAtoms >= STREAMING_ATOM_THRESHOLD
+        ? await import('@atlas/parsers')
+        : null;
+      assertViewerLoadCurrent(options.isCurrent);
+      if (streaming?.canStreamDump(head)) {
         const headerCountError = galleryAtomCountError(
           example.title,
           headerAtoms,
@@ -470,9 +471,8 @@ export async function loadGalleryExample(
         if (headerCountError) return rejectedGalleryLoad(headerCountError);
         const streamResp = await fetch(url);
         if (!streamResp.ok) throw new Error(`Failed to fetch: ${streamResp.status}`);
-        const { parseDumpResponseStreaming } = await import('@atlas/parsers');
         const streamingStore = useStore.getState();
-        for await (const event of parseDumpResponseStreaming(streamResp)) {
+        for await (const event of streaming.parseDumpResponseStreaming(streamResp)) {
           assertViewerLoadCurrent(options.isCurrent);
           if (event.type === 'header') {
             const actualAtoms = maxTrajectoryAtoms(event.trajectory);
@@ -521,7 +521,7 @@ export async function loadGalleryExample(
         if (!resp.ok) throw new Error(`Failed to fetch: ${resp.status}`);
         return resp.blob();
       }),
-      import('@atlas/parsers'),
+      import('@atlas/parsers/parseFile'),
     ]);
     assertViewerLoadCurrent(options.isCurrent);
     const fileObj = new File([data], example.file.split('/').pop() ?? 'file.dump');

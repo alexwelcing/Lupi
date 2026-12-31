@@ -1,8 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-import { audienceScriptPlugin, reactPerformanceTrackGuardPlugin, resolveLupiBrowserBuildSha } from './vite.config';
+import { audienceScriptPlugin, fiberCataloguePlugin, reactPerformanceTrackGuardPlugin, resolveLupiBrowserBuildSha } from './vite.config';
 
 const HEAD_SHA = '0123456789abcdef0123456789abcdef01234567';
 const OTHER_SHA = '89abcdef0123456789abcdef0123456789abcdef';
+
+describe('Fiber catalogue', () => {
+  it('narrows only the renderer support namespace and never the catalogue’s own imports', () => {
+    const { resolveId } = fiberCataloguePlugin();
+    const support = '/node_modules/@react-three/fiber/dist/chunks/webgpu.mjs';
+    const catalogue = resolveId('three/webgpu', support);
+    expect(catalogue).toMatch(/fiberCatalogue\.ts$/);
+    expect(resolveId('three/webgpu', catalogue)).toBeUndefined();
+    expect(resolveId('three/webgpu', '/src/viewer/createLupiRenderer.ts')).toBeUndefined();
+    expect(resolveId('three/webgpu', '/node_modules/@react-three/drei/webgpu/index.mjs')).toBeUndefined();
+    expect(resolveId('three/tsl', support)).toBeUndefined();
+  });
+});
 
 describe('browser build SHA injection', () => {
   it('pins production builds to the checked-out exact SHA', () => {

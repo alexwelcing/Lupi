@@ -21,8 +21,8 @@ const seams = vi.hoisted(() => ({
   transcodeDumpFile: vi.fn(),
 }));
 
+vi.mock('@atlas/parsers/parseFile', () => ({ parseFile: seams.parseFile }));
 vi.mock('@atlas/parsers', () => ({
-  parseFile: seams.parseFile,
   detectFileType: seams.detectFileType,
   transcodeDumpFile: seams.transcodeDumpFile,
 }));

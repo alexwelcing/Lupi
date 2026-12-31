@@ -41,13 +41,20 @@ describe('file import intent', () => {
   });
 
   it.each([
-    '1\nProperties=species:S:1:pos:R:3 Properties=species:S:1:pos:R:3:q:R:1\nO 0 0 0 0',
-    '1\n\nC 0 0 0\n1\n\nH 1 1 1',
-    '1\nProperties=species:S:1:pos:R:3:forces:R:3\nC 0 0 0 1 2 3',
-    '1\n' + 'x'.repeat(4096) + '\nC 0 0 0',
-  ])('keeps trajectories, property layouts and partial probes on the worker', async text => {
-    const result = parseFile(new File([text], 'input.xyz'));
-    await vi.waitFor(() => expect(created[0]?.postMessage).toHaveBeenCalledOnce());
+    ['repeated properties', 'input.xyz', '1\nProperties=species:S:1:pos:R:3 Properties=species:S:1:pos:R:3:q:R:1\nO 0 0 0 0', 'parse-xyz'],
+    ['multiple frames', 'input.xyz', '1\n\nC 0 0 0\n1\n\nH 1 1 1', 'parse-xyz'],
+    ['extra columns', 'input.xyz', '1\nProperties=species:S:1:pos:R:3:forces:R:3\nC 0 0 0 1 2 3', 'parse-xyz'],
+    ['over 256 atoms', 'input.xyz', '257\n\n' + 'C 0 0 0\n'.repeat(257), 'parse-xyz'],
+    ['partial probe', 'input.xyz', '1\n' + 'x'.repeat(4096) + '\nC 0 0 0', 'parse-xyz'],
+    ['dump by content', 'wrong.xyz', 'ITEM: TIMESTEP\n0\n', 'parse-dump'],
+    ['data by content', 'wrong.xyz', '1 atoms\nAtoms\n', 'parse-data'],
+    ['log by extension', 'log.lammps', 'Step Temp\n', 'parse-log'],
+  ])('keeps %s on the worker', async (_case, name, text, type) => {
+    const file = new File([text], name);
+    const result = parseFile(file);
+    await vi.waitFor(() => expect(created[0]?.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type, payload: file }),
+    ));
     created[0].onerror?.({ message: 'worker dispatched' });
     await expect(result).rejects.toThrow('worker dispatched');
   });

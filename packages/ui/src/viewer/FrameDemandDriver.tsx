@@ -57,18 +57,18 @@ const HUD_ONLY = new Set<keyof AppState>([
   'bondSource', 'lastBondCount', 'lastBondDetail', 'gpuBondsStatus',
 ]);
 
-/** CameraManager applies a pose synchronously and the rig keeps its glides
- * awake. Only scene changes need the full post-commit settling window. */
-export function storeFrameDemand(state: AppState, previous: AppState): 'none' | 'pose' | 'scene' {
+/** The rig and glow driver keep their own glides and fades awake. Only
+ * other scene changes need the full post-commit settling window. */
+export function storeFrameDemand(state: AppState, previous: AppState): 'none' | 'once' | 'scene' {
   if (state.frame !== previous.frame || state.file !== previous.file) return 'scene';
-  let pose = false;
+  let changed = false;
   for (const name in state) {
     const key = name as keyof AppState;
     if (Object.is(state[key], previous[key]) || HUD_ONLY.has(key)) continue;
-    if (key !== 'cameraPosition' && key !== 'cameraTarget' && key !== 'cameraPreset') return 'scene';
-    pose = true;
+    if (key !== 'cameraPosition' && key !== 'cameraTarget' && key !== 'cameraPreset' && key !== 'hoveredAtom') return 'scene';
+    changed = true;
   }
-  return pose ? 'pose' : 'none';
+  return changed ? 'once' : 'none';
 }
 
 export function FrameDemandDriver(): null {
@@ -112,7 +112,7 @@ export function FrameDemandDriver(): null {
       installPlayDevHooks(),
       useStore.subscribe((state, previous) => {
         const demand = storeFrameDemand(state, previous);
-        if (demand === 'pose') get().invalidate();
+        if (demand === 'once') get().invalidate();
         else if (demand === 'scene') wake();
       }),
       keepLupiAwake('playback', () => useStore.getState().playing),
