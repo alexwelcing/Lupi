@@ -1,5 +1,4 @@
 import './styles/global.css';
-import './styles/commands.css';
 import { onFirstFrame } from '@atlas/ui/relay/firstFrame';
 import type { DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { createRoot, type Root } from 'react-dom/client';

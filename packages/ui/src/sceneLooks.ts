@@ -1,6 +1,6 @@
 import type { AppState, InkStyle } from './store';
 import { POSTPROCESS_PRESETS } from './postprocess/presets';
-import { PAPER_PLATE_PRESET_ID, SAGE_PLATE_PRESET_ID } from './backgroundPresets';
+import { PAPER_PLATE_PRESET_ID, SAGE_PLATE_PRESET_ID } from './backgroundPlates';
 
 export const SCENE_LOOKS = [
   { id: 'studio', label: 'Studio', description: 'Soft light · depth' },

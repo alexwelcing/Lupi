@@ -5,7 +5,7 @@ import { createSurface } from '@atlas/ui/direct/surface';
 import { cameraPreferences } from '@atlas/ui/settingsStorage';
 import { MOBILE_MEDIA_QUERY } from '@atlas/ui/hooks/mobile';
 import { canCreateWebGL2Context } from '@atlas/ui/webglProbe';
-import './styles/commands.css';
+import '@atlas/ui/app/commands.css';
 import '@atlas/ui/app/header.css';
 import '@atlas/ui/play/pillBase.css';
 import './styles/direct.css';

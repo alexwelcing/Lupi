@@ -1,4 +1,4 @@
-import { Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
+import { Matrix4, OrthographicCamera, PerspectiveCamera, Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { moleculeRaster } from './moleculeRaster';
 import type { PickBonds } from './atomPick';
@@ -41,6 +41,29 @@ describe('individual atoms in motion', () => {
       expect(owner(140,100)).toBe(-1);
     });
   }
+
+  it('matches each off-axis sphere ray in a short strip reusing a longer depth buffer', () => {
+    const width = 65, height = 19, count = width * height;
+    const camera = new PerspectiveCamera(65, 1, .1, 100);
+    camera.setViewOffset(180, 180, 112, 108, width, height);
+    const center = new Vector3(1, -.5, -2.5);
+    const depth = new Float32Array(count * 2).fill(-1);
+    const hits = new Uint32Array(count);
+    const data = new Uint8ClampedArray(count * 4);
+    const draw = moleculeRaster({ width, height, data, colorSpace: 'srgb' }, 1, hits, depth);
+    draw(Float32Array.from(center.toArray()), Uint8Array.of(0), [red], null, new Matrix4(), camera.projectionMatrix, .1, 100);
+
+    const ray = new Ray();
+    const expected = hits.map((_, i) => {
+      ray.direction.set((2*(i % width)+1)/width-1, 1-(2*Math.floor(i/width)+1)/height, 0)
+        .unproject(camera).normalize();
+      return ray.distanceSqToPoint(center) <= red.radius ** 2 ? 1 : 0;
+    });
+    expect(expected).toContain(1);
+    expect(expected).toContain(0);
+    expect(hits).toEqual(expected);
+    expect(depth[count]).toBe(-1);
+  });
 
   it('honors hidden styles, collapsed bonds, clipping and a camera inset', () => {
     const { draw, pixel } = target(2);
