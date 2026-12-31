@@ -1,4 +1,4 @@
-import { render, fireEvent, screen, cleanup } from '@testing-library/react';
+import { act, render, fireEvent, screen, cleanup, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StudioControlDeck } from './StudioControlDeck';
 import { useStore } from './store';
@@ -21,6 +21,108 @@ describe('focused style controls', () => {
     setComfort('still');
   });
   afterEach(cleanup);
+
+  function openUniform() {
+    render(<StudioControlDeck mode="molecule" />);
+    fireEvent.click(screen.getByRole('button', { name: 'All visual mods' }));
+    expect(screen.queryByRole('textbox', { name: 'Atom color hex' })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Color by' }), { target: { value: 'uniform' } });
+    return screen.getByRole('textbox', { name: 'Atom color hex' }) as HTMLInputElement;
+  }
+
+  it('offers named colors only in Uniform mode and changes only the display color', () => {
+    useStore.getState().setElementColorOverride(6, '#885588');
+    useStore.getState().setColorProperty('energy');
+    const hex = openUniform();
+    const before = useStore.getState();
+    const swatches = screen.getByRole('group', { name: 'Uniform atom colors' });
+    const buttons = within(swatches).getAllByRole('button');
+    expect(buttons.length).toBeGreaterThanOrEqual(4);
+    for (const button of buttons) {
+      fireEvent.click(button);
+      const { uniformAtomColor, ...after } = useStore.getState();
+      expect(uniformAtomColor).toMatch(/^#[0-9a-f]{6}$/);
+      expect(hex.value.toLowerCase()).toBe(uniformAtomColor);
+      expect(screen.getByLabelText('Atom color')).toHaveProperty('value', uniformAtomColor);
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      expect(buttons.filter(b => b.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
+      expect({ ...after, uniformAtomColor: before.uniformAtomColor }).toEqual(before);
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Ivory/ }));
+    expect(useStore.getState().uniformAtomColor).toBe('#e1d7be');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Color by' }), { target: { value: 'element' } });
+    expect(screen.queryByRole('group', { name: 'Uniform atom colors' })).toBeNull();
+    expect(useStore.getState().elementColorOverrides).toEqual({ 6: '#885588' });
+  });
+
+  it('shows the active coloring when the data panel changes the mode independently', () => {
+    const frame = useStore.getState().file!.trajectory.frames[0];
+    frame.properties.set('energy', new Float32Array(frame.natoms));
+    openUniform();
+    fireEvent.click(screen.getByRole('button', { name: 'Ivory' }));
+    const mode = screen.getByRole('combobox', { name: 'Color by' });
+    act(() => {
+      useStore.getState().setColorMode('property');
+      useStore.getState().setColorProperty('energy');
+    });
+    expect(mode).toHaveProperty('value', 'property');
+    expect(screen.getByRole('combobox', { name: 'Loaded property' })).toHaveProperty('value', 'energy');
+    expect(screen.queryByRole('group', { name: 'Uniform atom colors' })).toBeNull();
+    act(() => useStore.getState().setColorMode('type'));
+    expect(mode).toHaveProperty('value', 'colorway');
+    act(() => useStore.getState().setAtomColorSource('element'));
+    expect(mode).toHaveProperty('value', 'element');
+    fireEvent.change(mode, { target: { value: 'uniform' } });
+    expect(screen.getByRole('button', { name: 'Ivory' }).getAttribute('aria-pressed')).toBe('true');
+    expect(useStore.getState().colorMode).toBe('uniform');
+  });
+
+  it('retains drafts across updates to the same trajectory and discards them on a new structure or restored color', () => {
+    const hex = openUniform();
+    const original = useStore.getState().file!;
+    fireEvent.change(hex, { target: { value: '#2C7' } });
+    act(() => useStore.getState().attachFileSidecars({ thermo: null }));
+    expect(useStore.getState().file).not.toBe(original);
+    expect(hex.value).toBe('#2C7');
+    fireEvent.change(hex, { target: { value: '#2C7154' } });
+    act(() => useStore.setState({ file: { ...useStore.getState().file! } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply color' }));
+    expect(useStore.getState().uniformAtomColor).toBe('#2c7154');
+    fireEvent.change(hex, { target: { value: '#765' } });
+    act(() => useStore.setState({ file: { ...original, trajectory: createMockTrajectory(1, 24) } }));
+    expect(hex.value).toBe('#2C7154');
+    fireEvent.change(hex, { target: { value: '#123' } });
+    act(() => useStore.getState().setUniformAtomColor('#A8B0D4'));
+    expect(hex.value).toBe('#A8B0D4');
+  });
+
+  it('keeps unfinished, invalid and alpha values out of the viewer while accepting exact six-digit colors', () => {
+    useStore.getState().setUniformAtomColor('#13574b');
+    const hex = openUniform();
+    const apply = screen.getByRole('button', { name: 'Apply color' });
+    for (const value of ['', '#af', '0102zg', '#12345678', '##123456', '#112233 rest']) {
+      fireEvent.change(hex, { target: { value } });
+      fireEvent.keyDown(hex, { key: 'Enter' });
+      expect(hex.getAttribute('aria-invalid')).toBe('true');
+      expect(apply).toHaveProperty('disabled', true);
+      expect(useStore.getState().uniformAtomColor).toBe('#13574b');
+    }
+    fireEvent.change(hex, { target: { value: '  23aB7C ' } });
+    expect(useStore.getState().uniformAtomColor).toBe('#13574b');
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(useStore.getState().uniformAtomColor).toBe('#23ab7c');
+    fireEvent.change(hex, { target: { value: '#7F6DA7' } });
+    fireEvent.click(apply);
+    expect(useStore.getState().uniformAtomColor).toBe('#7f6da7');
+    fireEvent.change(hex, { target: { value: '7' } });
+    fireEvent.keyDown(hex, { key: 'Escape' });
+    expect(hex.value.toLowerCase()).toBe('#7f6da7');
+    fireEvent.change(hex, { target: { value: 'bad' } });
+    fireEvent.change(screen.getByLabelText('Atom color'), { target: { value: '#b56723' } });
+    expect(hex.value.toLowerCase()).toBe('#b56723');
+    expect(hex.getAttribute('aria-invalid')).not.toBe('true');
+  });
+
   it('changes only the requested viewer setting', () => {
     render(<StudioControlDeck mode="molecule" />);
     const previous = useStore.getState().showBonds;
