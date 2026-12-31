@@ -53,7 +53,7 @@ it('adopts the latest panned pose and pick from the original XYZ bytes without r
 
 it('delivers a command once if the first frame beats the React effect', async () => {
   const trajectory = await prepareDirectView({
-    id: 'water', source, pose: () => ({ ...pose(), selectedAtom: 1 }), command: 'fields',
+    id: 'water', source, pose: () => ({ ...pose(), selectedAtom: 1 }), command: 'save',
   });
   const { selectedAtoms } = useStore.getState();
   expect(selectedAtoms).toEqual([1]);
@@ -62,7 +62,7 @@ it('delivers a command once if the first frame beats the React effect', async ()
   const run = vi.fn();
   onDirectCommand(trajectory!, run);
   onDirectCommand(trajectory!, run);
-  expect(run).toHaveBeenCalledExactlyOnceWith('fields');
+  expect(run).toHaveBeenCalledExactlyOnceWith('save');
 });
 
 it('allows a same-id retry to win without clearing the new file or replaying the old pick', async () => {
@@ -92,4 +92,19 @@ it('does not install a stale file or replay a canceled command', async () => {
   markFirstFrame(trajectory!);
   stop?.();
   expect(run).not.toHaveBeenCalled();
+});
+
+it.each([undefined, 'visuals'] as const)('restores the active field once alongside a %s request', async command => {
+  const trajectory = await prepareDirectView({
+    id: 'water', source, command, pose: () => ({ ...pose(), selectedAtom: 2, fieldLayer: 'potential' }),
+  });
+  const run = vi.fn(), restore = vi.fn();
+  onDirectCommand(trajectory!, run, restore);
+  expect(restore).not.toHaveBeenCalled();
+  markFirstFrame(trajectory!);
+  onDirectCommand(trajectory!, run, restore);
+  expect(restore).toHaveBeenCalledExactlyOnceWith('potential');
+  expect(useStore.getState().selectedAtoms).toEqual([2]);
+  if (command) expect(run).toHaveBeenCalledExactlyOnceWith(command);
+  else expect(run).not.toHaveBeenCalled();
 });

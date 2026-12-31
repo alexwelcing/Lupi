@@ -245,8 +245,6 @@ export function ViewerApp() {
       createShortcutHandler(false, setCommandPaletteOpen)(new KeyboardEvent('keydown', command));
     } else if (command === 'share' || command === 'save' || command === 'account') {
       setHeaderRequest(command);
-    } else if (command === 'fields') {
-      changeField('density');
     } else if (command === 'subatomic') {
       inspect();
     } else if (command === 'play') {
@@ -254,7 +252,7 @@ export function ViewerApp() {
     } else {
       activateViewerCommand(command);
     }
-  }), [file?.trajectory, changeField, inspect]);
+  }, changeField), [file?.trajectory, changeField, inspect]);
   const loopMode = useStore(s => s.loopMode);
   const { activePanel, setActivePanel } = useViewerPanelState();
   const {

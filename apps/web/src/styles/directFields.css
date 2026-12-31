@@ -1,0 +1,33 @@
+.direct-field { pointer-events: none; }
+.direct-view[data-ui-stowed='true'] .viewer-fields { display: none; }
+/* Put the legend and atom details in one column on a phone. Leave the
+ * middle of a short, wide screen open by docking them on opposite sides. */
+@media (max-width: 599px), (orientation: portrait) {
+  .direct-view[data-mobile='true']:has(.direct-atom) .viewer-fields {
+    position: relative;
+    inset: auto;
+    margin: 8px auto 0;
+    width: min(420px, 100% - 20px);
+    max-height: clamp(64px, 26dvh, 212px);
+  }
+  .direct-view:not([data-ui-stowed='true']):has(.viewer-fields) .direct-atom[data-layout='sheet'] {
+    position: relative;
+    inset: auto;
+    transform: none;
+    margin: 6px auto 0;
+    max-height: max(80px, 74dvh - 234px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+@media (min-width: 600px) and (orientation: landscape) {
+  .direct-view[data-mobile='true']:has(.direct-atom) .viewer-fields {
+    left: auto;
+    right: calc(8px + env(safe-area-inset-right));
+    width: min(288px, 40vw);
+  }
+  .direct-view:not([data-ui-stowed='true']):has(.viewer-fields) .direct-atom[data-layout='sheet'] {
+    top: calc(64px + env(safe-area-inset-top));
+    left: calc(8px + env(safe-area-inset-left));
+    width: min(420px, 60vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    transform: none;
+  }
+}

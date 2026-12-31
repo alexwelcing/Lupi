@@ -1,7 +1,7 @@
 import type { Camera } from 'three';
 import type { NeutralGrid } from '@atlas/core/subatomic';
 import { interpolate, type Vec3 } from './data';
-import { FIELD_STYLES } from './paint';
+import { FIELD_STYLES } from './fieldColors';
 import type { Section, SectionPlane } from './volume';
 
 export type FieldLayer = 'density' | 'potential';
@@ -10,6 +10,15 @@ export interface Slice {
   plane: SectionPlane;
   spanX: number;
   spanY: number;
+}
+
+export function fieldPixels(atomCount: number) {
+  return atomCount <= 1024 ? 192 : 96;
+}
+
+// Wider sampling would alias individual atomic peaks. Keep the smoothed grid.
+export function canRefine(plane: SectionPlane) {
+  return plane.step <= .16;
 }
 
 /** Intersect the live camera frustum with the screen-parallel plane through
@@ -50,15 +59,16 @@ export function textureAxes(grid: NeutralGrid, { plane, spanX, spanY }: Slice) {
 
 // Keep one direct evaluation in flight and at most one pending camera pose.
 // Never attach a late section to a newer view, even during a quick reversal.
-export function detailQueue(send: (plane: SectionPlane, id: number) => void, accept: (section: Section) => void) {
+export function detailQueue(send: (plane: SectionPlane, id: number) => void, accept: (section: Section | null) => void) {
   let id = 0, active = 0;
   let pending: SectionPlane | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function dispatch() {
     if (!active && !timer && pending) {
       active = id;
-      send(pending, id);
+      const plane = pending;
       pending = undefined;
+      send(plane, id);
     }
   }
   return {
@@ -71,7 +81,7 @@ export function detailQueue(send: (plane: SectionPlane, id: number) => void, acc
     receive(reply: number, section: Section | null) {
       if (reply !== active) return;
       active = 0;
-      if (reply === id && section) accept(section);
+      if (reply === id) accept(section);
       dispatch();
     },
   };
@@ -96,9 +106,41 @@ function overlayRamp(layer: FieldLayer) {
 }
 export const RAMPS = { density: overlayRamp('density'), potential: overlayRamp('potential') };
 
+/** The worker's square section is top-first. Crop around its centre at
+ * physical pixel spacing and clamp the outer half-texel like the shader.
+ * Interpolate the scalar before applying the nonlinear contour palette. */
+export function rasterSection(out: Uint32Array, width: number, height: number, section: Section, layer: FieldLayer, slice: Slice,
+  start = 0, end = height) {
+  const { width: cols, height: rows, step } = section;
+  const values = section[layer], ramp = RAMPS[layer], style = OVERLAY_STYLES[layer];
+  const sx = slice.spanX / (width*step), sy = slice.spanY / (height*step);
+  // Match the display texture's finite range, including a point nucleus.
+  const sample = (i: number) => Number.isFinite(values[i]) ? Math.min(65504, values[i]) : style.limit;
+  out.fill(0, start*width, end*width);
+  for (let y = start; y < end; y++) {
+    const dy = (y+.5-height/2)*sy;
+    if (Math.abs(dy) > rows/2) continue;
+    const v = Math.max(0, Math.min(rows-1, dy + (rows-1)/2));
+    const row = Math.floor(v), b = v-row;
+    const stride = row < rows-1 ? cols : 0;
+    for (let x = 0; x < width; x++) {
+      const dx = (x+.5-width/2)*sx;
+      if (Math.abs(dx) > cols/2) continue;
+      const u = Math.max(0, Math.min(cols-1, dx + (cols-1)/2));
+      const col = Math.floor(u), a = u-col;
+      const left = row*cols+col, right = left + (col < cols-1 ? 1 : 0);
+      const upper = sample(left)*(1-a) + sample(right)*a;
+      const lower = sample(left+stride)*(1-a) + sample(right+stride)*a;
+      const value = upper*(1-b) + lower*b;
+      if (value > 0) out[y*width+x] = ramp[Math.round(style.fraction(value)*(RAMP_SIZE - 1))];
+    }
+  }
+}
+
 /** Only for the lightweight CPU navigation surface. Interpolate scalars
  * in the same camera plane as the GPU, then apply the same lookup table. */
-export function rasterSlice(out: Uint32Array, width: number, height: number, grid: NeutralGrid, layer: FieldLayer, slice: Slice) {
+export function rasterSlice(out: Uint32Array, width: number, height: number, grid: NeutralGrid, layer: FieldLayer, slice: Slice,
+  start = 0, stop = height) {
   const { center, right, up } = slice.plane;
   const { origin, shape, step } = grid;
   const values = grid[layer], ramp = RAMPS[layer], style = OVERLAY_STYLES[layer];
@@ -107,8 +149,8 @@ export function rasterSlice(out: Uint32Array, width: number, height: number, gri
   const guard = 16 * Number.EPSILON * Math.max(Math.abs(slice.spanX), Math.abs(slice.spanY), step,
     Math.abs(center[0]), Math.abs(center[1]), Math.abs(center[2]),
     Math.abs(origin[0]), Math.abs(origin[1]), Math.abs(origin[2]));
-  out.fill(0, 0, width*height);
-  for (let y = 0; y < height; y++) {
+  out.fill(0, start*width, stop*width);
+  for (let y = start; y < stop; y++) {
     const v = (.5 - (y+.5)/height)*slice.spanY;
     let first = 0, end = width;
     for (let i = 0; i < 3; i++) {

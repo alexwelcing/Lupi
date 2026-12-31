@@ -3,46 +3,11 @@ import type { Fields, Layer, Site } from './data';
 import { cluster, probe, type Projection } from './projection';
 import { projectDensity } from './projectDensity';
 import type { Section } from './volume';
+import { FIELD_STYLES, fieldColor } from './fieldColors';
+
+export { FIELD_STYLES, fieldColor };
 
 type Context = CanvasRenderingContext2D;
-const HALF = 1024;
-
-/** The image and the key use identical packed RGBA samples. Finite values
- * are opaque, including zero. Only missing data exposes the hatch below. */
-function ramp(negative: number[], positive: number[], limit: number, units: string, scale: number, contours: number[]) {
-  const colors = new Uint32Array(2*HALF + 1);
-  const bytes = new Uint8ClampedArray(colors.buffer);
-  const zero = [9, 24, 28];
-  // A symmetric log1p scale is linear near zero and compresses nuclear peaks.
-  const full = Math.log1p(limit / scale);
-  const fraction = (magnitude: number) => Math.log1p(Math.min(limit, magnitude)/scale) / full;
-  const ticks = contours.map(fraction);
-  for (let i = -HALF; i <= HALF; i++) {
-    const t = Math.abs(i)/HALF;
-    const color = i < 0 ? negative : positive;
-    const distance = Math.min(...ticks.map(level => Math.abs(t - level)));
-    const line = 72 * Math.max(0, 1 - distance / .015);
-    const k = (i + HALF)*4;
-    for (let c = 0; c < 3; c++) bytes[k+c] = zero[c] + t*(color[c]-zero[c]) + line;
-    bytes[k+3] = 255;
-  }
-  return { colors, contours, limit, units, fraction, scale };
-}
-
-export const FIELD_STYLES = {
-  // The neutral reference resolves large, positive core potentials.
-  // Share this range across its overview, direct section and legend.
-  screened: ramp([80,189,255], [255,166,96], 240, 'V', 3, [1, 3, 9, 24, 75]),
-  density: ramp([0,0,0], [103,238,251], 8, 'e/Å³', .04, [.05,.25,1,4]),
-  potential: ramp([80, 189, 255], [255, 166, 96], 24, 'V', .05, [.5, 1, 3, 9]),
-  deformation: ramp([235, 118, 206], [76, 232, 172], .2, 'e/Å³', .025, [.025, .05, .1]),
-};
-
-export function fieldColor(style: typeof FIELD_STYLES.potential, value: number) {
-  if (!Number.isFinite(value)) return 0;
-  const bin = Math.round(style.fraction(Math.abs(value))*HALF);
-  return style.colors[value < 0 ? HALF-bin : HALF+bin];
-}
 
 // Interpolate scalar samples before applying the nonlinear colour ramp.
 // Interpolating colours instead turns contours into disconnected dots.
@@ -94,7 +59,8 @@ function nucleon(proton: boolean) {
  * 3-D density samples with subpixel splats and a compressive display curve.
  * The two softer passes add a glow without inventing paths or bonds. */
 export function createPainter() {
-  const p = nucleon(true), n = nucleon(false);
+  let protonSprite: HTMLCanvasElement | undefined;
+  let neutronSprite: HTMLCanvasElement | undefined;
   const texture = buffer(1, 1);
   const packing = new Map<string, ReturnType<typeof cluster>>();
   let mass = new Float32Array(0);
@@ -196,7 +162,7 @@ export function createPainter() {
     ctx.drawImage(texture.canvas, 0, 0, w, h);
   }
 
-  const tilt = new Quaternion().setFromEuler(new Euler(.42, .57, -.24));
+  let tilt: Quaternion | undefined;
   function nucleus(ctx: Context, site: Site, view: Quaternion, x: number, y: number, radius: number) {
     const key = site.protons + '-' + site.neutrons;
     let group = packing.get(key);
@@ -206,11 +172,13 @@ export function createPainter() {
     }
     const s = radius / group.radius;
     const r = .74*s;
+    const rotation = tilt ??= new Quaternion().setFromEuler(new Euler(.42, .57, -.24));
     const points = group.points.map(({ point, proton }) => ({
-      v: point.clone().applyQuaternion(tilt).applyQuaternion(view), proton,
+      v: point.clone().applyQuaternion(rotation).applyQuaternion(view), proton,
     })).sort((a,b) => a.v.z-b.v.z);
     for (const { v, proton } of points) {
-      ctx.drawImage(proton ? p : n, x+v.x*s-r, y-v.y*s-r, 2*r, 2*r);
+      const sprite = proton ? (protonSprite ??= nucleon(true)) : (neutronSprite ??= nucleon(false));
+      ctx.drawImage(sprite, x+v.x*s-r, y-v.y*s-r, 2*r, 2*r);
     }
   }
 

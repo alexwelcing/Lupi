@@ -7,7 +7,8 @@ import { VolumeInspector } from './VolumeInspector';
 import { AxisProfile } from './AxisProfile';
 import { EnvironmentControls } from './EnvironmentControls';
 import { FieldStage, Legend } from './FieldStage';
-import { regionFor, type Fields, type InspectionPose, type Layer, type Region, type Site, type Vec3 } from './data';
+import { regionFor, type Fields, type InspectionPose, type Layer, type Site, type Vec3 } from './data';
+import { useReference } from './useReference';
 import { calculate, eligibility, fieldRequest, orbitalCount, rhizoAvailable, spinFits, suggestedSpin, type Service } from './rhizo';
 import './subatomic.css';
 
@@ -21,42 +22,6 @@ const descriptions: Record<Exclude<Layer, 'density'>, string> = {
   potential: 'For a positive test charge, blue means lower energy and orange higher energy than at infinity. Force points down the potential gradient.',
   deformation: 'Molecular density minus spherical neutral atoms in the same basis. Green shows gain, pink loss. Changing the basis can reverse the sign. This map cannot measure bond strength.',
 };
-
-function useReference(region: Region | null, charge: number, mode: 'auto' | 'neutral') {
-  const [result, setResult] = useState<{ region: Region; charge: number; mode: typeof mode; fields: Fields | null; reason?: string }>();
-  useEffect(() => {
-    if (!region?.angstrom) return;
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL('./reference.worker.ts', import.meta.url), { type: 'module' });
-    } catch {
-      setResult({ region, charge, mode, fields: null });
-      return;
-    }
-    const fail = () => {
-      setResult({ region, charge, mode, fields: null });
-      worker.terminate();
-    };
-    worker.onerror = fail;
-    worker.onmessage = ({ data }) => {
-      if (!data) return fail();
-      if (data.abstained) {
-        setResult({ region, charge, mode, fields: null, reason: data.reason });
-        worker.terminate();
-        return;
-      }
-      if (data.points) setResult({ region, charge, mode, fields: data });
-      if (data.grid) {
-        setResult(previous => previous?.fields && previous.region === region && previous.charge === charge && previous.mode === mode
-          ? { ...previous, fields: { ...previous.fields, grid: data.grid } } : previous);
-        worker.terminate();
-      }
-    };
-    worker.postMessage({ region, charge, mode });
-    return () => worker.terminate();
-  }, [region, charge, mode]);
-  return result?.region === region && result?.charge === charge && result.mode === mode ? result : undefined;
-}
 
 function PendingCalculation() {
   const [seconds, setSeconds] = useState(0);
@@ -99,7 +64,8 @@ function Inspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
   const validCount = Number.isSafeInteger(electrons) && electrons >= 0;
   const [pin, setPin] = useState<{ from: Site; at: Vec3 }>();
   const [neutral, setNeutral] = useState(false);
-  const preview = useReference(validCount ? region : null, charge, neutral ? 'neutral' : 'auto');
+  const needsPotential = requested === 'potential' && (!solution || compare);
+  const preview = useReference(validCount ? region : null, charge, neutral ? 'neutral' : 'auto', needsPotential);
   const reference = preview?.fields;
 
   useEffect(() => {
@@ -128,8 +94,9 @@ function Inspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
 
   const selected = region.sites.find(s => s.index === index)!;
   const fields = !validCount ? null : solution && !compare ? solution : reference;
+  const potentialFailed = needsPotential && preview?.potentialFailed;
   const layer = !region.angstrom || fields === null ? 'nucleus'
-    : requested === 'deformation' && !fields?.grid?.deformation ? 'cloud' : requested;
+    : potentialFailed || (requested === 'deformation' && !fields?.grid?.deformation) ? 'cloud' : requested;
   const invalid = !Number.isInteger(charge) || Math.abs(charge) > 8 || !spinFits(electrons, multiplicity, orbitals);
   const showProfile = !compare && solution?.calculationId && region.sites.length > 1;
   const comparable = layer === 'potential' || layer === 'cloud';
@@ -214,6 +181,7 @@ function Inspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
           </>}
           {neutral && !solution && <button type="button" className="sub-measure" onClick={() => setNeutral(false)}>Return to charge fit</button>}
           {reference === null && !preview?.reason && !solution && <p role="status">The atomic reference could not be built.</p>}
+          {potentialFailed && <p role="status">The atomic potential could not be built. Showing the electron cloud.</p>}
         </section>
         <section className="sub-section" ref={calculation} tabIndex={-1} aria-label="Molecular fields">
           <div className="sub-method">Molecular fields

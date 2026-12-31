@@ -36,6 +36,9 @@ export function openDirect(
   let selectedAtom: number | null = null;
   let card: ReturnType<typeof import('./inspectAtom').inspectAtom> | undefined;
   let closeInspector: (() => void) | undefined;
+  const fieldButton = host.querySelector<HTMLButtonElement>('[data-command=fields]')!;
+  let fieldsOpen = false;
+  let fields: ReturnType<typeof import('./directFields').openFields> | undefined;
   let frozen = false;
   identity.querySelector('.viewer-name')!.textContent = model.title;
   identity.querySelector('.viewer-count span')!.textContent = count.toLocaleString() + (count === 1 ? ' atom' : ' atoms');
@@ -63,10 +66,11 @@ export function openDirect(
     stow.querySelector('span')!.textContent = hidden ? 'Restore' : 'Clear view';
   }
   stow.addEventListener('click', toggleChrome);
-  function pose() { return { ...surface.pose(), selectedAtom }; }
+  function pose() { return { ...surface.pose(), selectedAtom, fieldLayer: fieldsOpen ? fields?.layer ?? 'density' : undefined }; }
 
   async function select(atom: number | null) {
     selectedAtom = atom;
+    fields?.select(atom);
     if (atom !== null && !card) {
       try {
         const { inspectAtom } = await import('./inspectAtom');
@@ -78,6 +82,25 @@ export function openDirect(
       }
     }
     card?.show(selectedAtom);
+  }
+
+  function closeFields() {
+    fields?.dispose();
+    fields = undefined;
+    fieldsOpen = false;
+    fieldButton.ariaPressed = 'false';
+  }
+  async function toggleFields() {
+    if (fieldsOpen) return closeFields();
+    fieldsOpen = true;
+    fieldButton.ariaPressed = 'true';
+    try {
+      const { openFields } = await import('./directFields');
+      if (starting || frozen || fields || !fieldsOpen) return;
+      fields = openFields(host, model, surface, selectedAtom, closeFields);
+    } catch {
+      if (!frozen && fieldsOpen) run();
+    }
   }
 
   async function inspect() {
@@ -123,8 +146,9 @@ export function openDirect(
   }
   host.addEventListener('click', event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('button[data-command]');
-    if (!button) return;
-    if (button.dataset.command === 'subatomic') void inspect();
+    if (starting || !button) return;
+    if (button === fieldButton) void toggleFields();
+    else if (button.dataset.command === 'subatomic') void inspect();
     else run(button.dataset.command as DirectCommand);
   });
 
@@ -133,12 +157,13 @@ export function openDirect(
     const { key, metaKey, ctrlKey, shiftKey, altKey } = event;
     if (key === 'Escape') {
       if (closeInspector) closeInspector();
+      else if (selectedAtom === null) closeFields();
       else void select(null);
       return;
     }
     if (closeInspector) return;
     const palette = (metaKey || ctrlKey) && key.toLowerCase() === 'k';
-    if (!palette && (metaKey || ctrlKey || altKey || (event.target as Element).closest?.('button,a'))) return;
+    if (!palette && (metaKey || ctrlKey || altKey || (event.target as Element).closest?.('button,a,summary'))) return;
     if (key === 'Home') {
       event.preventDefault();
       surface.reset();
@@ -182,6 +207,8 @@ export function openDirect(
     host.setAttribute('aria-hidden', 'true');
     host.classList.remove('lupine-main-viewport');
     window.removeEventListener('keydown', keydown);
+    fields?.dispose(true);
+    fields = undefined;
     surface.dispose();
     closeInspector?.();
     card?.dispose();

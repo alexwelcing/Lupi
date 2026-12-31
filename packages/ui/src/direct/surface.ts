@@ -4,6 +4,7 @@ import { attachGestureArbiter, createGestureMachine } from '../camera/gestureArb
 import { GESTURE } from '../camera/gestureTokens';
 import { createIsotropicCoast } from '../camera/isotropicCoast';
 import type { ViewFraming } from '../camera/viewInset';
+import type { DirectView } from './slice';
 import type { DirectStructure } from './model';
 
 type Vec3 = [number, number, number];
@@ -187,6 +188,11 @@ export function createSurface(
     draw(positions, slots, styles, bonds, view, offset, near, far);
   }
 
+  let overlay: ((view: DirectView) => void) | undefined;
+  function projectOverlay() {
+    overlay?.({ m, width, height, inset, tangent, near, far });
+  }
+
   function paint() {
     updateView();
     shadow();
@@ -213,6 +219,7 @@ export function createSurface(
     motion.y = y;
     render(motion.draw, box);
     context!.putImageData(motion.image, x, y);
+    projectOverlay();
     if (!lastScale) reframe?.();
     const pixels = 1 / units();
     if (lastScale !== pixels) { lastScale = pixels; onScale(pixels); }
@@ -382,6 +389,14 @@ export function createSurface(
   resize();
   return {
     allowMotion: allowCoast,
+    reframe() { reframe?.(); },
+    overlay(listener?: typeof overlay) {
+      overlay = listener;
+      if (listener) {
+        updateView();
+        projectOverlay();
+      }
+    },
     bounds,
     frame(next: ViewFraming) {
       if (inset.x === next.x && inset.y === next.y && inset.scale === next.scale) return;
@@ -423,6 +438,7 @@ export function createSurface(
     },
     dispose() {
       disposed = true;
+      overlay = undefined;
       arbiter.dispose();
       observer.disconnect();
       cancelAnimationFrame(raf);

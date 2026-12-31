@@ -2,20 +2,13 @@ import { useEffect, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber/webgpu';
 import { Matrix4, type Camera } from 'three';
 import type { Frame } from '@atlas/core';
-import { nucleusForAtom } from '@atlas/core/subatomic';
 import { LUPI_JOB, LUPI_PHASE, registerCaptureGuard, requestLupiFrames } from '@atlas/scene';
-import { detailQueue, fieldSlice, OVERLAY_STYLES, RAMPS, RAMP_SIZE, type FieldLayer, type Slice } from './fieldSlice';
+import { canRefine, detailQueue, fieldSlice, type FieldLayer, type Slice } from './fieldSlice';
+import type { FieldOverlayStatus } from './fieldPanel';
 import { createFieldSurface } from './fieldSurface';
-import { subscribeVolume, type VolumeSession } from './volumeSession';
-import { useMediaQuery } from '../hooks/useMediaQuery';
-import './fieldOverlay.css';
+import { fieldStatus, subscribeVolume, type VolumeSession } from './volumeSession';
 
-export type { FieldLayer };
-export type FieldOverlayStatus =
-  | { kind: 'error'; message: string }
-  | { kind: 'paused' }
-  | { kind: 'clipped' }
-  | { kind: 'grid' | 'direct'; site: string; nucleus: NonNullable<ReturnType<typeof nucleusForAtom>>; count: number; step: number; sigma: number; periodic: boolean; charged: boolean };
+export type { FieldLayer, FieldOverlayStatus };
 
 interface OverlayProps {
   frame: Frame;
@@ -26,12 +19,13 @@ interface OverlayProps {
 }
 
 function presenter(frame: Frame, job: VolumeSession, onStatus: OverlayProps['onStatus']) {
-  const { grid, middle, totals } = job.info;
+  const { grid, middle } = job.info;
   const surface = createFieldSurface(grid);
   const queue = detailQueue((plane, id) => {
     void job.section(plane).then(section => queue.receive(id, section));
   },
     section => {
+      if (!section) return;
       surface.setDetail(section);
       requestLupiFrames();
     });
@@ -81,18 +75,13 @@ function presenter(frame: Frame, job: VolumeSession, onStatus: OverlayProps['onS
         surface.setPlane(slice);
         // Stay on the anti-aliased volume when individual atomic peaks
         // would be under-sampled or the worker declines excessive work.
-        queue.move(slice.plane.step <= .16 ? slice.plane : undefined);
+        queue.move(canRefine(slice.plane) ? slice.plane : undefined);
       }
       layer = props.layer;
       surface.setLayer(layer);
       const kind = surface.refined ? 'direct' : 'grid';
       if (focusChanged || status?.kind !== kind) {
-        const nucleus = nucleusForAtom(frame, index)!;
-        notify({
-          kind, site: nucleus.symbol + ' ' + (index+1), nucleus,
-          count: grid.atomCount, step: surface.refined ? slice.plane.step : grid.step,
-          sigma: grid.smoothingSigma, periodic: !!frame.periodic, charged: totals.charge !== 0,
-        });
+        notify(fieldStatus(frame, job.info, index, surface.refined ? slice.plane : undefined));
       }
     },
   };
@@ -150,55 +139,4 @@ export function FieldOverlay(props: OverlayProps) {
   }, [current]);
   useFrame(({ camera }) => current?.update(camera, props), { phase: LUPI_PHASE.overlays, id: LUPI_JOB.fieldOverlay });
   return current ? <primitive object={current.mesh} dispose={null} /> : null;
-}
-
-const fmt = (value: number) => Number(value.toPrecision(3));
-
-// Read the actual palette, including the narrow contour highlights.
-function gradient(layer: FieldLayer) {
-  const bytes = new Uint8Array(RAMPS[layer].buffer);
-  const stops: string[] = [];
-  for (let i = 0; i < RAMP_SIZE; i += 8) {
-    const k = 4*i;
-    stops.push(`rgb(${bytes[k]} ${bytes[k+1]} ${bytes[k+2]})`);
-  }
-  return 'linear-gradient(to right, ' + stops.join(',') + ')';
-}
-const gradients = { density: gradient('density'), potential: gradient('potential') };
-
-export function FieldLegend({ layer, status }: { layer: FieldLayer; status: FieldOverlayStatus | null }) {
-  const shortScreen = useMediaQuery('(max-height: 500px) and (max-width: 900px)');
-  if (!status) return <div role="status">Building the whole-frame field…</div>;
-  if (status.kind === 'error') return <div role="alert">{status.message}</div>;
-  if (status.kind === 'paused') return <div role="status">Field paused while atoms move.</div>;
-  if (status.kind === 'clipped') return <div role="status">Slice outside the camera range. Select a visible atom.</div>;
-  const style = OVERLAY_STYLES[layer];
-  const { symbol, massNumber, protons, neutrons, isotopeSource } = status.nucleus;
-  return (
-    <details className="sub-live-key" open={!shortScreen} onToggle={event => {
-      // A short landscape panel has room for the key or the model notes.
-      const panel = event.currentTarget.parentElement;
-      if (shortScreen && panel) panel.scrollTop = event.currentTarget.open ? panel.scrollHeight : 0;
-    }}>
-      <summary>
-        <span className="sub-live-title">
-          <strong>{layer === 'density' ? 'Electron density' : 'Electrostatic potential'}</strong>
-          <span>log · {style.units}</span>
-        </span>
-        <span className="sub-live-ramp" style={{ background: gradients[layer] }} />
-        <span className="sub-live-ticks">
-          <span>0</span>
-          {style.contours.map(tick => <span key={tick} style={{ left: style.fraction(tick)*100 + '%' }}>{tick}</span>)}
-          <span>{style.limit}+</span>
-        </span>
-        <span className="sub-live-model">Neutral free atoms · {status.count.toLocaleString()} total</span>
-      </summary>
-      <div>Slice at <strong>{status.site}</strong> · Select an atom to move it.</div>
-      <div>{symbol}-{massNumber}{isotopeSource !== 'explicit' && ' example'}
-        {' · '}{protons} {protons === 1 ? 'proton' : 'protons'} · {neutrons} {neutrons === 1 ? 'neutron' : 'neutrons'}</div>
-      <div>{status.kind === 'direct' ? 'Direct samples' : 'Smoothed grid'} · {fmt(status.step)} Å spacing
-        {status.kind === 'grid' && ' · σ ' + fmt(status.sigma) + ' Å'}</div>
-      <div>No charge transfer{status.charged && ' or net charge'}.{status.periodic && ' No periodic copies.'}</div>
-    </details>
-  );
 }

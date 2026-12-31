@@ -10,7 +10,7 @@ export function inspectAtom(
 ) {
   const ring = document.createElement('div');
   ring.className = 'direct-selection';
-  host.querySelector('canvas')!.after(ring);
+  (host.querySelector('.direct-field') ?? host.querySelector('canvas')!).after(ring);
   let timeout = 0, animation = 0, sheet = false;
   let current = IDENTITY_FRAMING;
   let top = 0;
@@ -24,13 +24,15 @@ export function inspectAtom(
 
   // Reframe only when the sheet changes, never chase a moving molecule.
   function layout() {
+    timeout = 0;
     cancelAnimationFrame(animation);
     const panel = sheet && host.querySelector('.direct-atom');
     host.classList.remove('direct-hold');
     const canvas = host.getBoundingClientRect();
+    const fields = host.querySelector('.viewer-fields')?.getBoundingClientRect();
     const next = panel ? insetFraming({
       canvas, subject: surface.bounds,
-      free: freeArea(canvas, [panel.getBoundingClientRect()], [
+      free: freeArea(canvas, [panel.getBoundingClientRect(), ...(fields?.height ? [fields] : [])], [
         ...chromeRects(host), host.querySelector('.direct-scale')!.getBoundingClientRect(),
       ]),
     }) : IDENTITY_FRAMING;
@@ -55,6 +57,7 @@ export function inspectAtom(
   const card = createAtomCard(host, structure, media, dismiss, height => {
     const changed = !!height !== sheet;
     sheet = !!height;
+    if (!changed && timeout) return;
     clearTimeout(timeout);
     // Keep a second tap over the same atom during the double-tap window.
     if (changed && sheet && top < host.querySelector('.direct-atom')!.getBoundingClientRect().bottom) {
@@ -62,7 +65,7 @@ export function inspectAtom(
     }
     timeout = window.setTimeout(layout, changed ? GESTURE.doubleTapMs + 60 : 0);
   });
-  function resize() { if (sheet) layout(); }
+  function resize() { if (sheet && !timeout) layout(); }
   return {
     show(index: number | null) {
       ring.hidden = index === null;

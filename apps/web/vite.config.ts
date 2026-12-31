@@ -1,8 +1,9 @@
 import { directControls } from './directControls';
 import { MOLECULE_PAGE_IDS } from '../../packages/ui/src/moleculePage/pages';
 import { HOME_QUESTIONS } from '../../packages/ui/src/viewer/homeGuide';
-import { defineConfig, normalizePath, transformWithEsbuild, type Plugin } from 'vite';
+import { defineConfig, normalizePath, type Plugin } from 'vite';
 import { TRACKER_SOURCE } from '../mcp-worker/src/audience-tracker';
+import { minify } from 'terser';
 import { tsImport } from 'tsx/esm/api';
 import react from '@vitejs/plugin-react';
 import { wgslVitePlugin } from 'vgpu/client';
@@ -70,9 +71,8 @@ export function audienceScriptPlugin() {
     name: 'lupi-cookieless-audience',
     apply: 'build' as const,
     async generateBundle() {
-      const { code } = await transformWithEsbuild(TRACKER_SOURCE, 'audience.js', {
-        loader: 'js', target: 'es2015', minify: true, sourcemap: false,
-      });
+      const { code } = await minify(TRACKER_SOURCE, { ecma: 2015, compress: { passes: 2 } });
+      if (!code) throw new Error('Could not bundle the audience script');
       this.emitFile({ type: 'asset', fileName: 'audience.js', source: code });
     },
     transformIndexHtml: {
