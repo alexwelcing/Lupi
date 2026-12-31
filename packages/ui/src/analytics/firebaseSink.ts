@@ -15,25 +15,14 @@ type FirebaseAnalytics = import('firebase/analytics').Analytics;
 
 let analyticsPromise: Promise<FirebaseAnalytics | null> | null = null;
 
-function envString(name: string): string {
-  try {
-    const value = import.meta.env[name];
-    return typeof value === 'string' ? value.trim() : '';
-  } catch {
-    return '';
-  }
-}
-
-function envFlag(name: string): boolean {
-  const value = envString(name).toLowerCase();
-  return value === '1' || value === 'true' || value === 'yes' || value === 'on';
-}
-
 function firebaseAnalyticsAllowed(): boolean {
-  if (!firebaseConfigured) return false;
-  if (!envString('VITE_FIREBASE_MEASUREMENT_ID')) return false;
-  if (!envFlag('VITE_FIREBASE_ANALYTICS_ENABLED')) return false;
-  return envString('VITE_FIREBASE_ANALYTICS_CONSENT').toLowerCase() === 'granted';
+  // Only name the flags this sink consumes. Dynamic environment lookups
+  // embed unrelated build metadata in the shared analytics bundle.
+  const enabled = import.meta.env.VITE_FIREBASE_ANALYTICS_ENABLED?.trim().toLowerCase();
+  return firebaseConfigured &&
+    !!import.meta.env.VITE_FIREBASE_MEASUREMENT_ID?.trim() &&
+    (enabled === '1' || enabled === 'true' || enabled === 'yes' || enabled === 'on') &&
+    import.meta.env.VITE_FIREBASE_ANALYTICS_CONSENT?.trim().toLowerCase() === 'granted';
 }
 
 async function getFirebaseAnalytics(): Promise<FirebaseAnalytics | null> {

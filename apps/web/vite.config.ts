@@ -577,10 +577,16 @@ export default defineConfig(({ command }) => ({
           // the marketing critical path) purely to get the helper. Pin it to a
           // tiny dedicated chunk so the entry imports ~nothing and three stays
           // an App-only dependency.
-          // The same two viewport helpers are shared by the homepage and
-          // the viewer. Avoid a separate request for less than 500 bytes.
-          if (id.includes('vite/preload-helper') || /\/(camera\/fitSphere|hooks\/mobile)\.ts$/.test(id)) {
+          // Shared startup helpers must not import the entry that loads
+          // them. Otherwise every change to a lazy import invalidates
+          // cached copies of all the modules that depend on the entry.
+          if (id.includes('vite/preload-helper') ||
+              /\/(camera\/fitSphere|hooks\/mobile|settingsStorage|relay\/baton|direct\/bridge)\.ts$/.test(id)) {
             return 'vendor-preload';
+          }
+          // Keep the React relay and routing helpers out of direct links.
+          if (/\/(viewer\/viewerRoutes|relay\/(firstFrame|rendererFallback|preview|RelayPlate))\.tsx?$/.test(id)) {
+            return 'viewer-routing';
           }
           // Keep the reusable camera and raster code in one network request.
           // The broad city match below would also match releaseVelocity.ts.
