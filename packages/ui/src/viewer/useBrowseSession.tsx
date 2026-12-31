@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useStore } from '../store';
+import { useStore, type AppState } from '../store';
 import { clearStreamingFrameCoordinator } from '../streamingFrameCoordinator';
 import { endRelay } from '../relay/baton';
 import { opensMolecule } from '../relay/preview';
 import { cancelViewerLoad } from './loadGuard';
 import { BrowseReturn, moleculeDepth } from './browseHistory';
 
-export type MountViewer = (render: (node: ReactNode) => void) => void;
+export type MountViewer = (render: (node: ReactNode) => void, state: AppState) => void;
 
 interface ReturnPoint {
   focus: HTMLElement | null;
@@ -46,7 +46,7 @@ export function useBrowseSession(mountViewer: MountViewer, library = false) {
     mountViewer(node => {
       if (origin.current !== point) return; // Back while the chunk was loading.
       setViewer(<BrowseReturn.Provider value={{ label: point.label, goBack }}>{node}</BrowseReturn.Provider>);
-    });
+    }, useStore.getState());
   }, [leave, library, mountViewer]);
 
   useEffect(() => {

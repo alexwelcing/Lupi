@@ -49,14 +49,20 @@ export function detectFormatFromContent(head: string): 'dump' | 'xyz' | 'data' |
   return null;
 }
 
-// The existing format probe contains most small molecules in full. Require
-// exactly one frame and a bounded row count before parsing on this thread.
-// An explicit XYZ layout still has four tokens. Other Properties declarations
-// can request arbitrary widths even in a tiny file.
+const FORMAT_PROBE_BYTES = 4096;
+const MAX_SYNC_XYZ_BYTES = 16 * 1024;
+const MAX_SYNC_XYZ_ATOMS = 512;
+const MAX_SYNC_LINE_CHARS = 512;
+
+// Keep main-thread work bounded even for malformed files. Long, unbroken
+// comment tokens are expensive for the extended-XYZ key/value scanner.
+// Only the explicit four-column layout has a known bounded row width.
 function isSmallSingleXyz(text: string): boolean {
-  const rows = text.trimEnd().split('\n');
+  // One extra row is enough to disqualify a second frame.
+  const rows = text.trimEnd().split('\n', MAX_SYNC_XYZ_ATOMS + 3);
   const count = Number(rows[0]);
-  if (!(count > 0 && count <= 256 && count === rows.length - 2)) return false;
+  if (!(count > 0 && count <= MAX_SYNC_XYZ_ATOMS && count === rows.length - 2)) return false;
+  if (rows.some(row => row.length > MAX_SYNC_LINE_CHARS)) return false;
   return !/properties\s*=(?!species:S:1:pos:R:3(?:\s|$))/i.test(rows[1]);
 }
 
@@ -71,10 +77,18 @@ export async function parseFile(file: File): Promise<{
   let sniffed: 'dump' | 'xyz' | 'data' | 'profile' | null = null;
   let smallXyz: Uint8Array | undefined;
   try {
-    const bytes = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
-    const head = new TextDecoder().decode(bytes);
+    // Read a candidate once, but keep format detection on the original
+    // 4096-byte window. A marker in a later row must not change the route.
+    const limit = file.size > FORMAT_PROBE_BYTES && file.size <= MAX_SYNC_XYZ_BYTES
+      ? file.size : FORMAT_PROBE_BYTES;
+    const bytes = new Uint8Array(await file.slice(0, limit).arrayBuffer());
+    const decoder = new TextDecoder();
+    const head = decoder.decode(bytes.subarray(0, FORMAT_PROBE_BYTES));
     sniffed = detectFormatFromContent(head);
-    if (sniffed === 'xyz' && bytes.length === file.size && isSmallSingleXyz(head)) smallXyz = bytes;
+    if (sniffed === 'xyz' && bytes.length === file.size) {
+      const text = bytes.length <= FORMAT_PROBE_BYTES ? head : decoder.decode(bytes);
+      if (isSmallSingleXyz(text)) smallXyz = bytes;
+    }
   } catch {
     // non-text / unreadable head — fall back to the extension below
   }

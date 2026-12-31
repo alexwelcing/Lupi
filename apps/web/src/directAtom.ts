@@ -66,8 +66,9 @@ export function createAtomCard(
   function render() {
     if (selected === null) return;
     const index = selected;
-    const { z } = structure.styles[structure.slots[index]];
-    const element = __LUPI_DIRECT_ELEMENTS__[z];
+    const style = structure.styles[structure.slots[index]];
+    const { z } = style;
+    const element = style.element ?? __LUPI_DIRECT_ELEMENTS__[z];
     const { color } = element;
     const mobile = media.matches;
     const { expanded } = atomCardPreferences;

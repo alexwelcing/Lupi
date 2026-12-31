@@ -27,24 +27,25 @@ async function start() {
   // and files with any non-default chemistry to the regular viewer.
   const params = new URLSearchParams(location.search);
   const id = params.get('sim');
-  if (location.pathname !== '/' || location.hash || params.size !== 1 || !id ||
-      window.parent !== window || window.opener || peekBaton()) return full();
+  if (location.pathname !== '/' || location.hash || params.size !== 1 ||
+      window.parent !== window || window.opener) return full();
   const url = directModelUrl(id);
-  if (!url) return full();
+  if (!url || peekBaton()) return full();
   const settings = readSettingsStorage();
   const delta = settings?.persist ? settings.delta : {};
   if (delta.ink || delta.eco || delta.bt || delta.bc || delta.brp) return full();
 
   const href = location.href;
   const controller = new AbortController();
-  const { signal } = controller;
+  const options = { signal: controller.signal };
+  const { signal } = options;
   let direct: { close(): void; upgrade(): void } | undefined;
   let upgrading = false;
   function activate(request?: DirectViewRequest) {
     if (upgrading) return;
     upgrading = true;
     stopWaiting();
-    if (!request) controller.abort();
+    if (!request) dispose();
     void full(request && { ...request, isCurrent: () => !signal.aborted && location.href === href, close: dispose });
   }
   function dispose() {
@@ -54,29 +55,26 @@ async function start() {
   }
   function navigate() {
     if (location.href === href) return;
-    dispose();
     // The React router takes over once its own route handlers are installed.
-    if (upgrading) location.reload();
-    else activate();
+    if (!upgrading) return activate();
+    dispose();
+    location.reload();
   }
   const stopWaiting = waitForBridge(() => direct ? direct.upgrade() : activate());
-  window.addEventListener('popstate', navigate, { signal });
-  window.addEventListener('hashchange', navigate, { signal });
+  window.addEventListener('popstate', navigate, options);
+  window.addEventListener('hashchange', navigate, options);
   try {
     const [module, model] = await Promise.all([
       import('./direct'),
-      fetch(url, { signal, priority: 'high' }).then(async response => {
-        if (!response.ok) throw new Error('Missing gallery model');
-        return await response.json() as DirectModel;
-      }),
+      fetch(url, { signal, priority: 'high' }).then(response =>
+        response.ok ? response.json() as Promise<DirectModel> : null),
     ]);
     if (signal.aborted) return;
-    if (model.id !== id || location.href !== href) return activate();
+    if (!model || model.id !== id || location.href !== href) return activate();
     direct = module.openDirect(model, delta, signal, activate);
   } catch (error) {
     if (!signal.aborted) {
       console.warn('[lupi] Opening with the regular viewer', error);
-      dispose();
       activate();
     }
   }

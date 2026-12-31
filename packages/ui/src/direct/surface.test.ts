@@ -108,6 +108,32 @@ it('matches an uncropped view after interrupting a refinement and moving the mol
   }
 });
 
+it('allows zooming both ways when the atom centres span zero', () => {
+  const stage = document.createElement('div');
+  stage.innerHTML = '<div class="direct-shadow"></div><canvas></canvas>';
+  stage.getBoundingClientRect = () => new DOMRect(0, 0, 500, 400);
+  const canvas = stage.querySelector('canvas')!;
+  const surface = createSurface(canvas, {
+    positions: Float32Array.of(0, 0, 0), slots: Uint8Array.of(0),
+    styles: [{ z: 6, symbol: 'C', radius: .4, color: [.6, .7, .8] }],
+    bonds: new Int32Array(0), bondRadius: .12, center: [0, 0, 0], diagonal: 0, radius: .4,
+  }, vi.fn(), vi.fn());
+  const distance = () => Math.hypot(...surface.pose().cameraPosition);
+  const wheel = (deltaY: number) => canvas.dispatchEvent(new WheelEvent('wheel', {
+    bubbles: true, deltaY, clientX: 250, clientY: 200,
+  }));
+  try {
+    const fit = distance();
+    wheel(-120);
+    expect(distance()).toBeLessThan(fit);
+    surface.reset();
+    wheel(120);
+    expect(distance()).toBeGreaterThan(fit);
+  } finally {
+    surface.dispose();
+  }
+});
+
 it('holds field refinement until all pointers and the inspector release the surface', () => {
   const stage = document.createElement('div');
   stage.innerHTML = '<div class="direct-shadow"></div><canvas></canvas>';

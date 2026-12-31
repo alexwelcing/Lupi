@@ -1,5 +1,7 @@
 /** Only single-frame, non-periodic XYZ files with the viewer's default scene. */
 export interface DirectStyle {
+  // Uploads may use elements outside the shipped gallery.
+  element?: import('@atlas/core/elements').ElementData;
   symbol: string;
   z: number;
   color: [number, number, number];
@@ -27,6 +29,8 @@ export interface DirectModel extends Geometry {
 }
 
 export interface DirectStructure extends Geometry {
+  /** A local upload already has its exact parsed frame. */
+  frame?: import('@atlas/core/types').Frame;
   positions: Float32Array;
   slots: Uint8Array;
   bonds: Int32Array;

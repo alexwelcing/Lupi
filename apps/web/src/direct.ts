@@ -1,5 +1,5 @@
 import { scaleReading, formatScaleBarLabel } from '@atlas/scene/scaleReading';
-import { unpack, type DirectModel } from '@atlas/ui/direct/model';
+import { unpack, type DirectModel, type DirectStructure } from '@atlas/ui/direct/model';
 import type { DirectCommand, DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { createSurface } from '@atlas/ui/direct/surface';
 import { cameraPreferences } from '@atlas/ui/settingsStorage';
@@ -17,9 +17,19 @@ export function openDirect(
   signal: AbortSignal,
   activate: (request?: DirectViewRequest) => void,
 ) {
+  return openStructure(model.title, model.hasPage ? model.id : null, unpack(model),
+    cameraPreferences(delta), signal, (pose, command) => activate({
+      id: model.id, source: new Blob([model.source], { type: 'text/plain' }), pose, command,
+    }));
+}
+
+export function openStructure(
+  title: string, pageId: string | null, structure: DirectStructure,
+  camera: Parameters<typeof createSurface>[4], signal: AbortSignal,
+  activate: (pose: DirectViewRequest['pose'], command?: DirectCommand) => void,
+) {
   // The direct surface needs only Canvas2D. Probe graphics capabilities
   // in ViewerApp if a command actually requests the full renderer.
-  const structure = unpack(model);
   const host = document.createElement('main');
   host.className = 'lupine-app-root lupine-main-viewport direct-view';
   // A trusted Vite build constant. All data from the model is text only.
@@ -40,12 +50,12 @@ export function openDirect(
   let fieldsOpen = false;
   let fields: ReturnType<typeof import('./directFields').openFields> | undefined;
   let frozen = false;
-  identity.querySelector('.viewer-name')!.textContent = model.title;
+  identity.querySelector('.viewer-name')!.textContent = title;
   identity.querySelector('.viewer-count span')!.textContent = count.toLocaleString() + (count === 1 ? ' atom' : ' atoms');
-  canvas.setAttribute('aria-label', model.title + ' in 3D');
-  if (model.hasPage) {
-    identity.href = '/m/' + encodeURIComponent(model.id);
-    identity.setAttribute('aria-label', 'About ' + model.title);
+  canvas.setAttribute('aria-label', title + ' in 3D');
+  if (pageId) {
+    identity.href = '/m/' + encodeURIComponent(pageId);
+    identity.setAttribute('aria-label', 'About ' + title);
   } else {
     identity.querySelector('.viewer-about')!.remove();
     host.querySelector('[data-command=share]')!.remove();
@@ -118,7 +128,7 @@ export function openDirect(
     status.textContent = 'Opening Subatomic…';
     try {
       const inspector = await import('./directInspector');
-      if (closeInspector === close) dispose = inspector.openInspector(model.title, structure, pose(), close);
+      if (closeInspector === close) dispose = inspector.openInspector(title, structure, pose(), close);
     } catch {
       if (closeInspector !== close) return;
       close();
@@ -132,16 +142,12 @@ export function openDirect(
     starting = true;
     host.setAttribute('aria-busy', 'true');
     status.textContent = 'Opening…';
-    activate({
-      id: model.id, source: new Blob([model.source], { type: 'text/plain' }), command,
-      pose() {
-        // Navigation stays live through the download. Sample only once the
-        // renderer is ready to adopt this exact frame.
-        const view = pose();
-        freeze();
-        return view;
-      },
-    });
+    // Keep navigation live until the renderer can adopt the current pose.
+    activate(() => {
+      const view = pose();
+      freeze();
+      return view;
+    }, command);
   }
   host.addEventListener('click', event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('button[data-command]');
@@ -189,7 +195,7 @@ export function openDirect(
         return run({ atom, annotate: shift, focus: double });
       }
       void select(atom);
-    }, updateScale, cameraPreferences(delta));
+    }, updateScale, camera);
   } catch (error) {
     host.remove();
     throw error;
@@ -213,7 +219,7 @@ export function openDirect(
     card?.dispose();
   }
   return {
-    upgrade: () => run(),
+    host, pose, upgrade: () => run(),
     close() {
       freeze();
       host.remove();

@@ -362,7 +362,8 @@ export function McpViewerBridge() {
       window.removeEventListener('popstate', runUrlRequests);
       if (window.__lupiViewerMcp === driver) {
         delete window.__lupiViewerMcp;
-        window.__lupiViewerMcpReady = false;
+        delete window.__lupiViewerMcpReady;
+        delete window.__lupiViewerMcpVersion;
       }
     };
   }, []);

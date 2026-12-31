@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useStore } from '../store';
 import { markFirstFrame } from '../relay/firstFrame';
 import {
-  clearDirectView, isDirectPose, isDirectSelection, onDirectCommand, prepareDirectView,
+  adoptDirectPose, clearDirectView, isDirectPose, isDirectSelection, onDirectCommand, prepareDirectView,
   type DirectPose,
 } from './handoff';
 
@@ -107,4 +107,22 @@ it.each([undefined, 'visuals'] as const)('restores the active field once alongsi
   expect(useStore.getState().selectedAtoms).toEqual([2]);
   if (command) expect(run).toHaveBeenCalledExactlyOnceWith(command);
   else expect(run).not.toHaveBeenCalled();
+});
+
+it('keeps a parsed file and refuses to transfer its pose to a later file', async () => {
+  const original = await prepareDirectView({ id: 'water', source, pose });
+  const file = useStore.getState().file!;
+  const latest = { ...pose(), cameraTarget: [1, 2, 3] as [number, number, number] };
+  const sample = vi.fn(() => latest);
+  expect(adoptDirectPose(original!, sample, 'camera')).toBe(original);
+  expect(useStore.getState().file).toBe(file);
+  expect(useStore.getState().cameraTarget).toBe(latest.cameraTarget);
+  const run = vi.fn();
+  onDirectCommand(original!, run);
+  markFirstFrame(original!);
+  expect(run).toHaveBeenCalledExactlyOnceWith('camera');
+
+  useStore.getState().clearFile();
+  expect(adoptDirectPose(original!, sample, 'save')).toBeNull();
+  expect(sample).toHaveBeenCalledOnce();
 });

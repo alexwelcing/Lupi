@@ -96,25 +96,20 @@ export interface GestureMachine {
   /** The mouse left the canvas (or moved onto DOM over it). */
   hoverEnd(): void;
   isTracking(id: number): boolean;
+  /** A touch or pen contact is already handling a potential pinch. */
+  hasTouch(): boolean;
   /** Only a pending press or an orbit can use coalesced motion on release. */
   needsSamples(): boolean;
   /** The current drag, or null. */
   drag(): GestureDrag | null;
 }
 
-interface Tracked {
-  id: number;
-  type: PointerKind;
-  button: number;
-  shiftKey: boolean;
+/** Keep the initial button, modifier and press timestamp. Only x/y and
+ * the release samples follow the pointer as it moves. */
+interface Tracked extends GesturePointer {
   sx: number;
   sy: number;
-  x: number;
-  y: number;
-  caught: boolean;
   noTap: boolean;
-  /** event.timeStamp of the press (ms). */
-  t0: number;
   samples: PointerSample[];
 }
 
@@ -132,7 +127,8 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
   const pointers = new Map<number, Tracked>();
   let mode: Mode = 'none';
   let lastTap: { x: number; y: number; t: number; type: PointerKind } | null = null;
-  let two = { a: -1, b: -1, mx: 0, my: 0, dist: 0 };
+  let firstId: number, secondId: number;
+  let lastX: number, lastY: number, lastDistance: number;
 
   /** The pointer whose press was announced as `verb.press` down, or null. */
   let press: Tracked | null = null;
@@ -140,26 +136,26 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
   const slop = (type: PointerKind) => tokens.slopPx[type] ?? 8;
 
   function stroke(p: Tracked, phase: 'start' | 'move' | 'end', x = p.x, y = p.y): void {
-    sink.emit({ type: 'verb.stroke', clientX: x, clientY: y, phase, pointerType: p.type });
+    sink.emit({ type: 'verb.stroke', clientX: x, clientY: y, phase, pointerType: p.pointerType });
   }
 
   function beginPress(p: Tracked): void {
     if (sink.verb() === 'orbit') return;
-    if (p.type === 'mouse' && (p.button !== 0 || p.shiftKey)) return;
+    if (p.pointerType === 'mouse' && (p.button !== 0 || p.shiftKey)) return;
     press = p;
-    sink.emit({ type: 'verb.press', clientX: p.x, clientY: p.y, phase: 'down', pointerType: p.type });
+    sink.emit({ type: 'verb.press', clientX: p.x, clientY: p.y, phase: 'down', pointerType: p.pointerType });
   }
 
   function endPress(): void {
     const p = press;
     if (!p) return;
     press = null;
-    sink.emit({ type: 'verb.press', clientX: p.x, clientY: p.y, phase: 'up', pointerType: p.type });
+    sink.emit({ type: 'verb.press', clientX: p.x, clientY: p.y, phase: 'up', pointerType: p.pointerType });
   }
 
   function dragKind(p: Tracked): GestureDrag {
     const strokes = verbStrokes(sink.verb());
-    if (p.type === 'mouse') {
+    if (p.pointerType === 'mouse') {
       if (p.button === 1) return 'dolly';
       if (p.button === 2) return strokes ? 'orbit' : 'pan';
       if (p.shiftKey) return 'pan';
@@ -173,20 +169,22 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
     else if (kind === 'dolly') sink.dollyBy(dy);
   }
 
-  /** Another finger took over. End the current drag before changing modes. */
-  function endSingle(): void {
-    endPress();
-    if (mode === 'orbit' || mode === 'pan' || mode === 'dolly' || mode === 'two') sink.endDrag(null);
-    else if (mode === 'stroke') {
-      const p = pointers.values().next().value;
-      if (p) stroke(p, 'end');
-    }
+  function drag(): GestureDrag | null {
+    return mode === 'none' || mode === 'pending' || mode === 'inert' ? null : mode;
+  }
+
+  /** Only a released orbit can coast. Cancellations and takeovers stop. */
+  function endDrag(p: Tracked, e: GesturePointer | null): void {
+    if (mode === 'stroke') stroke(p, 'end');
+    else if (drag()) sink.endDrag(mode === 'orbit' && e
+      ? releaseVelocity(p.samples, e.t, { windowMs: tokens.flickWindowMs, pauseMs: tokens.flickPauseMs })
+      : null);
   }
 
   function beginTwo(): void {
-    const [a, b] = Array.from(pointers.values());
-    two = { a: a.id, b: b.id, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) };
     if (sink.canManipulate()) {
+      [firstId, secondId] = pointers.keys();
+      moveTwo(true);
       sink.startDrag();
       mode = 'two';
     } else {
@@ -194,23 +192,26 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
     }
   }
 
-  function moveTwo(): void {
-    const a = pointers.get(two.a);
-    const b = pointers.get(two.b);
-    if (!a || !b) return;
+  function moveTwo(initial = false): void {
+    // Entered only with two tracked pointers. Reset the midpoint each
+    // time the pair changes, including after a third finger lifts.
+    const a = pointers.get(firstId)!;
+    const b = pointers.get(secondId)!;
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
-    if (dist > 1 && two.dist > 1) sink.zoomBy(Math.log(two.dist / dist), mx, my);
-    const dx = mx - two.mx;
-    const dy = my - two.my;
-    if (dx !== 0 || dy !== 0) {
-      if (verbStrokes(sink.verb())) sink.orbitBy(dx, dy);
-      else sink.panBy(dx, dy);
+    if (!initial) {
+      if (dist > 1 && lastDistance > 1) sink.zoomBy(Math.log(lastDistance / dist), mx, my);
+      const dx = mx - lastX;
+      const dy = my - lastY;
+      if (dx !== 0 || dy !== 0) {
+        if (verbStrokes(sink.verb())) sink.orbitBy(dx, dy);
+        else sink.panBy(dx, dy);
+      }
     }
-    two.mx = mx;
-    two.my = my;
-    two.dist = dist;
+    lastX = mx;
+    lastY = my;
+    lastDistance = dist;
   }
 
   /** A pointer (the only one left) starts over as a fresh press that can no longer tap. */
@@ -225,32 +226,32 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
   }
 
   function tap(p: Tracked, t: number, shiftKey: boolean): GestureRelease {
-    if (p.type === 'mouse' && p.button === 2) {
+    if (p.pointerType === 'mouse' && p.button === 2) {
       if (Math.hypot(p.x - p.sx, p.y - p.sy) <= tokens.rightClickMaxPx) {
         sink.emit({ type: 'play.toggleTray', source: 'contextmenu' });
       }
       return 'none';
     }
-    if (p.type === 'mouse' && p.button !== 0) return 'none';
+    if (p.pointerType === 'mouse' && p.button !== 0) return 'none';
     // Burst owns taps: every one pops (rapid taps are rapid pops, never a
     // double-tap), and none selects.
     if (sink.verb() === 'burst') {
       lastTap = null;
-      sink.emit({ type: 'verb.tap', clientX: p.sx, clientY: p.sy, pointerType: p.type });
+      sink.emit({ type: 'verb.tap', clientX: p.sx, clientY: p.sy, pointerType: p.pointerType });
       return 'tap';
     }
     const previous = lastTap;
     if (
       previous &&
-      previous.type === p.type &&
+      previous.type === p.pointerType &&
       t - previous.t <= tokens.doubleTapMs &&
       Math.hypot(p.sx - previous.x, p.sy - previous.y) <= tokens.doubleTapPx
     ) {
       lastTap = null;
-      sink.emit({ type: 'canvas.doubleTap', clientX: p.sx, clientY: p.sy, pointerType: p.type });
+      sink.emit({ type: 'canvas.doubleTap', clientX: p.sx, clientY: p.sy, pointerType: p.pointerType });
     } else {
-      lastTap = { x: p.sx, y: p.sy, t, type: p.type };
-      sink.emit({ type: 'canvas.tap', clientX: p.sx, clientY: p.sy, pointerType: p.type, shiftKey: p.shiftKey || shiftKey });
+      lastTap = { x: p.sx, y: p.sy, t, type: p.pointerType };
+      sink.emit({ type: 'canvas.tap', clientX: p.sx, clientY: p.sy, pointerType: p.pointerType, shiftKey: p.shiftKey || shiftKey });
     }
     return 'tap';
   }
@@ -262,15 +263,9 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
     if (pointers.size === 0) {
       if (mode === 'pending') {
         // Under Heat a long still press was a hold (it warmed), not a tap.
-        const held = e !== null && sink.verb() === 'heat' && e.t - p.t0 >= HOLD_NO_TAP_MS;
-        result = p.caught || held ? 'swallow' : p.noTap || !e ? 'swallow' : tap(p, e.t, e.shiftKey);
-      } else if (mode === 'orbit') {
-        sink.endDrag(e ? releaseVelocity(p.samples, e.t, { windowMs: tokens.flickWindowMs, pauseMs: tokens.flickPauseMs }) : null);
-      } else if (mode === 'pan' || mode === 'dolly' || mode === 'two') {
-        sink.endDrag(null);
-      } else if (mode === 'stroke') {
-        stroke(p, 'end');
-      }
+        const held = e !== null && sink.verb() === 'heat' && e.t - p.t >= HOLD_NO_TAP_MS;
+        if (e && !held && !p.noTap) result = tap(p, e.t, e.shiftKey);
+      } else endDrag(p, e);
       mode = 'none';
       sink.endGesture();
       return result;
@@ -290,36 +285,31 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
       if (pointers.has(e.id)) return { tracked: true, caught: false };
       if (e.pointerType === 'mouse' && pointers.size > 0) return { tracked: false, caught: false };
       const p: Tracked = {
-        id: e.id,
-        type: e.pointerType,
-        button: e.button,
-        shiftKey: e.shiftKey,
+        ...e,
         sx: e.x,
         sy: e.y,
-        x: e.x,
-        y: e.y,
-        caught: false,
-        noTap: pointers.size > 0,
-        t0: e.t,
+        noTap: false,
         samples: [{ x: e.x, y: e.y, t: e.t }],
       };
       if (pointers.size === 0) {
         sink.emit({ type: 'camera.gestureStart', pointerType: e.pointerType });
-        if (sink.isMoving()) {
+        const caught = sink.isMoving();
+        if (caught) {
           sink.catchMotion();
-          p.caught = true;
+          p.noTap = true;
           lastTap = null;
         }
         sink.beginGesture();
         pointers.set(e.id, p);
         mode = 'pending';
         beginPress(p);
-        return { tracked: true, caught: p.caught };
+        return { tracked: true, caught };
       }
-      // Another finger: whatever one finger was doing ends, and nothing taps.
-      endSingle();
+      // Another finger ends this drag. Only restartSingle can return a
+      // remaining pointer to 'pending', and it disables taps then.
+      endPress();
+      endDrag(pointers.values().next().value!, null);
       pointers.set(e.id, p);
-      for (const q of pointers.values()) q.noTap = true;
       if (pointers.size === 2) beginTwo();
       else mode = 'inert';
       return { tracked: true, caught: false };
@@ -347,8 +337,7 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
       p.y = e.y;
       switch (mode) {
         case 'pending': {
-          if (Math.hypot(p.x - p.sx, p.y - p.sy) <= slop(p.type)) return;
-          p.noTap = true;
+          if (Math.hypot(p.x - p.sx, p.y - p.sy) <= slop(p.pointerType)) return;
           const kind = dragKind(p);
           if (kind === 'stroke') {
             mode = 'stroke';
@@ -392,7 +381,6 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
     cancel(id) {
       const p = pointers.get(id);
       if (!p) return;
-      p.noTap = true;
       release(p, null);
     },
 
@@ -413,9 +401,12 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
       return pointers.has(id);
     },
 
-    drag() {
-      return mode === 'orbit' || mode === 'pan' || mode === 'dolly' || mode === 'stroke' || mode === 'two' ? mode : null;
+    hasTouch() {
+      for (const p of pointers.values()) if (p.pointerType !== 'mouse') return true;
+      return false;
     },
+
+    drag,
   };
 }
 
@@ -477,17 +468,6 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer,
 
   let swallowClickUntil = 0;
   let gestureScale = 1;
-  // Touch and pen pointers the machine took. iOS and iPadOS fire GestureEvents
-  // for a touch pinch too; while a finger is down the pinch is the pointer
-  // path's, and a second zoom from gesturechange would overshoot.
-  const touchIds = new Set<number>();
-  const touchDown = (): boolean => {
-    for (const id of touchIds) {
-      if (machine.isTracking(id)) return true;
-      touchIds.delete(id);
-    }
-    return false;
-  };
 
   const isCanvasTarget = (target: EventTarget | null): boolean =>
     target === element || (canvas !== null && (target === canvas || target === canvas.parentElement));
@@ -526,10 +506,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer,
     } catch {
       /* the pointer is already gone */
     }
-    if (down.pointerType !== 'mouse') {
-      touchIds.add(down.id);
-      marks?.down(down.id, down.x, down.y);
-    }
+    if (down.pointerType !== 'mouse') marks?.down(down.id, down.x, down.y);
     if (caught) marks?.catchAt(down.x, down.y);
     if (down.pointerType === 'mouse') viewer?.endHover();
     return true;
@@ -551,11 +528,12 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer,
     viewer?.hover(e, isCanvasTarget(e.target));
   };
 
-  const finish = (e: PointerEvent, cancelled: boolean) => {
+  const finish = (e: PointerEvent) => {
+    if (e.type !== 'lostpointercapture') viewer?.presses.delete(e.pointerId);
     if (!machine.isTracking(e.pointerId)) return;
-    const result = cancelled ? (machine.cancel(e.pointerId), 'swallow') : machine.up(normalize(e));
+    const result = e.type === 'pointerup' ? machine.up(normalize(e)) : machine.cancel(e.pointerId);
     if (result !== 'tap') swallowClickUntil = performance.now() + CLICK_SWALLOW_MS;
-    if (touchIds.delete(e.pointerId)) marks?.up(e.pointerId);
+    if (e.pointerType !== 'mouse') marks?.up(e.pointerId);
     try {
       if (element.hasPointerCapture(e.pointerId)) element.releasePointerCapture(e.pointerId);
     } catch {
@@ -563,17 +541,6 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer,
     }
   };
 
-  const onPointerUp = (e: PointerEvent) => {
-    viewer?.presses.delete(e.pointerId);
-    finish(e, false);
-  };
-  const onPointerCancel = (e: PointerEvent) => {
-    viewer?.presses.delete(e.pointerId);
-    finish(e, true);
-  };
-  const onLostCapture = (e: PointerEvent) => {
-    finish(e, true);
-  };
   const onClickCapture = (e: MouseEvent) => {
     if (swallowClickUntil === 0) return;
     const live = performance.now() <= swallowClickUntil;
@@ -620,13 +587,12 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer,
     if (!(g.scale > 0)) return;
     const factor = gestureScale / g.scale;
     gestureScale = g.scale;
-    if (touchDown()) return;
+    if (machine.hasTouch()) return;
     if (Number.isFinite(factor) && factor !== 1) onZoom(factor, g.clientX, g.clientY);
   };
 
   const onBlur = () => {
     viewer?.presses.clear();
-    touchIds.clear();
     machine.cancelAll();
     marks?.clear();
   };
@@ -638,9 +604,9 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer,
   const options = { signal: controller.signal };
   element.addEventListener('pointerdown', onPointerDown, options);
   element.addEventListener('pointermove', onPointerMove, options);
-  element.addEventListener('pointerup', onPointerUp, options);
-  element.addEventListener('pointercancel', onPointerCancel, options);
-  element.addEventListener('lostpointercapture', onLostCapture, options);
+  element.addEventListener('pointerup', finish, options);
+  element.addEventListener('pointercancel', finish, options);
+  element.addEventListener('lostpointercapture', finish, options);
   if (viewer) element.addEventListener('pointerleave', viewer.endHover, options);
   element.addEventListener('wheel', onWheel, { ...options, passive: false });
   element.addEventListener('contextmenu', onContextMenu, options);

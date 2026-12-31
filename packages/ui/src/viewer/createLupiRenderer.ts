@@ -202,6 +202,15 @@ export function getLupiRendererRuntime(): LupiRendererRuntime | null {
   return runtime;
 }
 
+function forgetRenderer(renderer: THREE.WebGPURenderer) {
+  if (runtimeRenderer !== renderer) return;
+  if (typeof window !== 'undefined' && Object.getOwnPropertyDescriptor(window, '__lupiRenderer')?.value === runtime) {
+    delete window.__lupiRenderer;
+  }
+  runtime = null;
+  runtimeRenderer = null;
+}
+
 /**
  * Dispose the renderer of an unmounted canvas. R3F v10 does not dispose a
  * WebGPURenderer on unmount (r3f #3926), so without this each viewer visit
@@ -212,6 +221,9 @@ export function getLupiRendererRuntime(): LupiRendererRuntime | null {
 export function disposeLupiRenderer(canvas: HTMLCanvasElement): void {
   const pending = rendererByCanvas.get(canvas);
   if (!pending || disposing.has(canvas)) return;
+  // Release our public handle immediately so a new local session can
+  // register for renderer demand during the delayed device teardown.
+  if (!canvas.isConnected && runtimeRenderer?.domElement === canvas) forgetRenderer(runtimeRenderer);
   disposing.add(canvas);
   setTimeout(() => {
     disposing.delete(canvas);
@@ -219,11 +231,7 @@ export function disposeLupiRenderer(canvas: HTMLCanvasElement): void {
     rendererByCanvas.delete(canvas);
     pending
       .then((renderer) => {
-        if (runtimeRenderer === renderer) {
-          runtime = null;
-          runtimeRenderer = null;
-          if (typeof window !== 'undefined') window.__lupiRenderer = null;
-        }
+        forgetRenderer(renderer);
         return renderer.dispose();
       })
       .catch(() => {

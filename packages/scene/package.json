@@ -13,6 +13,7 @@
     "./scaleReading": "./src/scaleReading.ts",
     "./SoftwareAtoms": "./src/SoftwareAtoms.tsx",
     "./Bonds": "./src/Bonds.tsx",
+    "./artifactDistanceBonds": "./src/artifactDistanceBonds.ts",
     "./bondDetectCpu": "./src/bondDetectCpu.ts",
     "./SimulationCell": "./src/SimulationCell.tsx",
     "./AnomalyTracker": "./src/AnomalyTracker.tsx",

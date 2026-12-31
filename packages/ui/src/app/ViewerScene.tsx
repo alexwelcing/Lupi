@@ -1,4 +1,4 @@
-import { type ComponentProps, memo, useCallback, useMemo, useState, useEffect } from 'react';
+import { type ComponentProps, lazy, memo, Suspense, useCallback, useMemo, useState, useEffect } from 'react';
 import { OrbitControls } from '@react-three/drei/webgpu';
 import * as THREE from 'three';
 import { useStore } from '../store';
@@ -39,10 +39,7 @@ import {
 import { AnomalyTracker } from '@atlas/scene/AnomalyTracker';
 import { GhostAtoms } from '../GhostAtoms';
 import { AtomPicker } from '@atlas/scene/AtomPicker';
-import { AnnotationsLayer } from '../AnnotationsLayer';
-import { KnowledgeLabelsLayer } from '../KnowledgeLabelsLayer';
 import { SelectionMarkers } from '../SelectionMarkers';
-import { AtomInfoHUD } from '../AtomInfoHUD';
 import { MeasurementLayer } from '../MeasurementLayer';
 import {
   captureMeasurement,
@@ -93,6 +90,11 @@ import type { PickBonds } from '@atlas/scene';
 import type { BgMedia, BgPreset } from '../backgroundPresets';
 import { MAX_INTERACTIVE_PICKING_ATOMS } from '../deviceCapabilities';
 import { atomLevelOfDetail, LARGE_SCENE_ATOM_THRESHOLD } from './atomLevelOfDetail';
+
+// Keep the scene interactive while an individual overlay loads for the first time.
+const AnnotationsLayer = lazy(() => import('../AnnotationsLayer').then(m => ({ default: m.AnnotationsLayer })));
+const KnowledgeLabelsLayer = lazy(() => import('../KnowledgeLabelsLayer').then(m => ({ default: m.KnowledgeLabelsLayer })));
+const AtomInfoHUD = lazy(() => import('../AtomInfoHUD').then(m => ({ default: m.AtomInfoHUD })));
 
 /**
  * `?controls=orbit` brings back drei's OrbitControls in place of the Lupi
@@ -915,18 +917,25 @@ export function ViewerScene({
             />
           )}
 
-          <AnnotationsLayer
-            frame={currentFrame}
-            annotations={visibleAnnotations}
-            style={labelStyle}
-            onDismiss={(id) => useStore.getState().removeAnnotation(id)}
-          />
-          <KnowledgeLabelsLayer
-            labels={knowledgeLabels}
-            visibleKinds={knowledgeLabelKinds}
-            visible={showKnowledgeLabels}
-            frame={currentFrame}
-          />
+          {visibleAnnotations.length > 0 && (
+            <Suspense fallback={null}>
+              <AnnotationsLayer
+                frame={currentFrame}
+                annotations={visibleAnnotations}
+                style={labelStyle}
+                onDismiss={(id) => useStore.getState().removeAnnotation(id)}
+              />
+            </Suspense>
+          )}
+          {showKnowledgeLabels && knowledgeLabels.length > 0 && knowledgeLabelKinds.size > 0 && (
+            <Suspense fallback={null}>
+              <KnowledgeLabelsLayer
+                labels={knowledgeLabels}
+                visibleKinds={knowledgeLabelKinds}
+                frame={currentFrame}
+              />
+            </Suspense>
+          )}
           <AtomFeedback
             hiddenTypes={hiddenTypeSet}
             frame={currentFrame}
@@ -945,14 +954,18 @@ export function ViewerScene({
             hiddenAtomTypes={hiddenTypeSet}
             playing={playing}
           />}
-          <AtomInfoHUD
-            frame={currentFrame}
-            selectedAtoms={visibleSelectedAtoms}
-            activeProperty={colorProperty ?? undefined}
-            onDismissCard={(atomIndex) => useStore.getState().setSelectedAtoms(
-              (prev) => prev.filter(idx => idx !== atomIndex),
-            )}
-          />
+          {visibleSelectedAtoms.length > 0 && (
+            <Suspense fallback={null}>
+              <AtomInfoHUD
+                frame={currentFrame}
+                selectedAtoms={visibleSelectedAtoms}
+                activeProperty={colorProperty ?? undefined}
+                onDismissCard={(atomIndex) => useStore.getState().setSelectedAtoms(
+                  (prev) => prev.filter(idx => idx !== atomIndex),
+                )}
+              />
+            </Suspense>
+          )}
           <CameraFocus frame={currentFrame} enabled={!flythroughPreview} />
           <PlayLayer
             frame={currentFrame}
