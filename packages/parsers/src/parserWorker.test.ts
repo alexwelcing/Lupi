@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseXyzFile } from './index';
+import { parseFile, parseXyzFile, parseXyzText } from './index';
 import { discardParserWorker, parserWorker, prepareParserWorker } from './parserWorker';
 
 const created: StubWorker[] = [];
@@ -23,6 +23,27 @@ afterEach(() => {
 });
 
 describe('file import intent', () => {
+  it('reuses the format probe for a complete small XYZ with its source metadata', async () => {
+    const text = '3\r\ncharge=0 multiplicity=1\r\nO 0 0 0\r\nH -0.8 0.5 0\r\nH 0.8 0.5 0\r\n';
+    const { trajectory } = await parseFile(new File([text], 'water.lammpstrj'));
+    expect(created).toHaveLength(0);
+    expect(trajectory?.frames).toEqual(parseXyzText(text).frames);
+    expect(trajectory?.atomTypes).toEqual([1, 8]);
+    expect(trajectory?.globalBounds.min).toEqual([Math.fround(-0.8), 0, 0]);
+    expect(trajectory?.globalBounds.max).toEqual([Math.fround(0.8), 0.5, 0]);
+  });
+
+  it.each([
+    '1\n\nC 0 0 0\n1\n\nH 1 1 1',
+    '1\nProperties=species:S:1:pos:R:3:forces:R:3\nC 0 0 0 1 2 3',
+    '1\n' + 'x'.repeat(4096) + '\nC 0 0 0',
+  ])('keeps trajectories, property layouts and partial probes on the worker', async text => {
+    const result = parseFile(new File([text], 'input.xyz'));
+    await vi.waitFor(() => expect(created[0]?.postMessage).toHaveBeenCalledOnce());
+    created[0].onerror?.({ message: 'worker dispatched' });
+    await expect(result).rejects.toThrow('worker dispatched');
+  });
+
   it('does no work before intent, starts once, and releases a cancelled file picker', () => {
     expect(created).toHaveLength(0);
     prepareParserWorker();

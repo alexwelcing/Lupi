@@ -1,10 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockTrajectory } from '@atlas/core/test-utils';
 import { useStore } from './store';
 import { resetStore } from './test-utils';
 import { ViewerPanelBody } from './ViewerPanelBody';
 import { scienceBundleForPathIndex } from './science/scienceBundle';
+
+async function renderSciencePanel() {
+  render(<ViewerPanelBody activePanel="science" studioDeck={null} />);
+  await act(() => vi.dynamicImportSettled());
+}
 
 /**
  * The heart of the integration: the viewer frame and the panel's selected
@@ -23,9 +28,9 @@ describe('ViewerPanelBody science frame ↔ image sync', () => {
     });
   });
 
-  it('renders the store frame as the selected zero-based NEB image', () => {
+  it('renders the store frame as the selected zero-based NEB image', async () => {
     useStore.getState().setFrame(2);
-    render(<ViewerPanelBody activePanel="science" studioDeck={null} />);
+    await renderSciencePanel();
 
     // Zero-based: image 2 of 4 (5 images), never "FRAME 3/5".
     expect(screen.getByText(/NEB image 2 of 4/)).toBeTruthy();
@@ -37,9 +42,9 @@ describe('ViewerPanelBody science frame ↔ image sync', () => {
     expect(screen.getByText(/manifest: sha256:a80daede7aafdd15/)).toBeTruthy();
   });
 
-  it('surfaces the loaded run provenance and supersedes chain in the panel chrome', () => {
+  it('surfaces the loaded run provenance and supersedes chain in the panel chrome', async () => {
     const bundle = scienceBundleForPathIndex(16)!;
-    render(<ViewerPanelBody activePanel="science" studioDeck={null} />);
+    await renderSciencePanel();
 
     const provenance = screen.getByTestId('science-run-provenance');
     expect(provenance.textContent).toContain(`Source campaign: ${bundle.path.revision.campaignId}`);
@@ -48,9 +53,9 @@ describe('ViewerPanelBody science frame ↔ image sync', () => {
     expect(provenance.textContent).toContain('Supersedes chain: none');
   });
 
-  it('writes panel image selection back to the store frame', () => {
+  it('writes panel image selection back to the store frame', async () => {
     useStore.getState().setFrame(0);
-    render(<ViewerPanelBody activePanel="science" studioDeck={null} />);
+    await renderSciencePanel();
 
     fireEvent.click(screen.getByText('next image →'));
     expect(useStore.getState().frame).toBe(1);
@@ -60,9 +65,9 @@ describe('ViewerPanelBody science frame ↔ image sync', () => {
     expect(useStore.getState().frame).toBe(0);
   });
 
-  it('moves the scene frame when a plot is clicked', () => {
+  it('moves the scene frame when a plot is clicked', async () => {
     useStore.getState().setFrame(4);
-    render(<ViewerPanelBody activePanel="science" studioDeck={null} />);
+    await renderSciencePanel();
 
     // jsdom rects are zero-sized, so a mousemove at (0,0) resolves to image 0.
     const plot = screen.getByTestId('science-t1-panel').querySelector('svg')!;
@@ -71,10 +76,10 @@ describe('ViewerPanelBody science frame ↔ image sync', () => {
     expect(useStore.getState().frame).toBe(0);
   });
 
-  it('clamps an out-of-range store frame to the last NEB image', () => {
+  it('clamps an out-of-range store frame to the last NEB image', async () => {
     // Frame beyond imageCount - 1 must display clamped, never a 1-based lie.
     useStore.setState({ frame: 9 });
-    render(<ViewerPanelBody activePanel="science" studioDeck={null} />);
+    await renderSciencePanel();
     expect(screen.getByText(/NEB image 4 of 4/)).toBeTruthy();
   });
 

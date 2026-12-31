@@ -1,6 +1,7 @@
 import type { Frame, Trajectory } from '@atlas/core/types';
 import { atomicTypeMapForExternalResearchLoadUrl } from '@atlas/core';
 import { isOmol25Url, OMOL25_FEATURED_PATH_RE } from '@atlas/core/omol25';
+import { autoDetectLoader } from '@atlas/parsers/moleculeUrl';
 import { useStore } from './store';
 import { track, ANALYTICS_EVENTS } from './analytics';
 import { takeOpenEntry } from './analytics/openEntry';
@@ -145,13 +146,13 @@ export async function loadMoleculeSource(loadUrl: string, options: LoadMoleculeS
   useStore.getState().setLoading(true, 0);
 
   try {
-    const { isGlimbinUrl, autoDetectLoader, StreamingLoader } = await import('@atlas/parsers/StreamingLoader');
-    assertViewerLoadCurrent(options.isCurrent);
     const fetchOptions: Pick<RequestInit, 'redirect'> = options.strictRemote ? { redirect: 'error' } : {};
-    const loaderType = isGlimbinUrl(loadUrl) ? 'streaming' : await autoDetectLoader(loadUrl, fetchOptions);
+    const loaderType = await autoDetectLoader(loadUrl, fetchOptions);
     assertViewerLoadCurrent(options.isCurrent);
 
     if (loaderType === 'streaming') {
+      const { StreamingLoader } = await import('@atlas/parsers/StreamingLoader');
+      assertViewerLoadCurrent(options.isCurrent);
       const loader = new StreamingLoader(loadUrl, {
         onProgress: (phase, progress) => {
           if (!viewerLoadIsCurrent(options.isCurrent)) return;

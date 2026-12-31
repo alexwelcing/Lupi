@@ -15,7 +15,6 @@ import {
 } from './loadMoleculeSource';
 
 const seams = vi.hoisted(() => ({
-  streaming: false,
   constructorArgs: [] as unknown[][],
   parseFile: vi.fn(),
   detectFileType: vi.fn(),
@@ -28,8 +27,6 @@ vi.mock('@atlas/parsers', () => ({
   transcodeDumpFile: seams.transcodeDumpFile,
 }));
 vi.mock('@atlas/parsers/StreamingLoader', () => ({
-  isGlimbinUrl: () => seams.streaming,
-  autoDetectLoader: async () => seams.streaming ? 'streaming' : 'legacy',
   StreamingLoader: class {
     constructor(...args: unknown[]) { seams.constructorArgs.push(args); }
     async fetchHeader() { return {}; }
@@ -58,7 +55,6 @@ describe('loadMoleculeSource strict remote mode', () => {
 
   beforeEach(() => {
     resetStore();
-    seams.streaming = false;
     seams.constructorArgs.length = 0;
     seams.parseFile.mockReset();
     seams.parseFile.mockResolvedValue({ trajectory: createMockTrajectory(1, 1), thermo: null });
@@ -149,14 +145,12 @@ describe('loadMoleculeSource strict remote mode', () => {
   });
 
   it('passes redirect:error into every StreamingLoader request seam', async () => {
-    seams.streaming = true;
     await loadMoleculeSource('https://lupi.live/gallery/trajectory.glimbin', { strictRemote: true });
     expect(seams.constructorArgs).toHaveLength(1);
     expect(seams.constructorArgs[0][3]).toEqual({ redirect: 'error' });
   });
 
   it.each(['fetchHeader', 'fetchIndex'] as const)('stops a superseded stream after %s', async (phase) => {
-    seams.streaming = true;
     const header = vi.spyOn(StreamingLoader.prototype, 'fetchHeader');
     const index = vi.spyOn(StreamingLoader.prototype, 'fetchIndex');
     const frame = vi.spyOn(StreamingLoader.prototype, 'fetchFrame');

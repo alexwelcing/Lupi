@@ -20,7 +20,7 @@
  * so the file has exactly one frame per 1/30 s, however long each took to
  * draw. A keyframe every 2 s keeps scrubbing cheap.
  */
-import { ArrayBufferTarget, Muxer, type MuxerOptions } from 'mp4-muxer';
+import type { ArrayBufferTarget, MuxerOptions } from 'mp4-muxer';
 import { CLIP_FPS, clipFrameDuration, clipFrameTimestamp } from './clipSchedule';
 
 /** The clip's bitrate (bits per second), as the recorded clip used. */
@@ -147,7 +147,8 @@ export interface ClipEncoder {
 }
 
 /** A VideoEncoder and an MP4 muxer for one clip. */
-export function createClipEncoder(choice: ClipCodecChoice, width: number, height: number): ClipEncoder {
+export async function createClipEncoder(choice: ClipCodecChoice, width: number, height: number): Promise<ClipEncoder> {
+  const { ArrayBufferTarget, Muxer } = await import('mp4-muxer');
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({ target, ...clipMuxerOptions(choice, width, height) });
   let failure: unknown = null;
