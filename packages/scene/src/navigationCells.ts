@@ -18,9 +18,16 @@ export interface NavigationCells {
 
 const STRIDE = 7;
 
+interface Grid {
+  dim: number;
+  bins: Uint32Array;
+  sums: Float64Array;
+  nonempty: number;
+}
+
 /** Build once, off the input thread. Use the visible coordinates, never a
  * possibly padded, missing or periodic simulation box. No stride sampling. */
-export function navigationCells({ positions: xyz, slots, styles }: NavigationInput, dim: number): NavigationCells {
+export function navigationLevels({ positions: xyz, slots, styles }: NavigationInput): NavigationCells[] {
   let x0 = Infinity, y0 = Infinity, z0 = Infinity;
   let x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (let i = 0, j = 0; i < slots.length; i++, j += 3) {
@@ -29,26 +36,39 @@ export function navigationCells({ positions: xyz, slots, styles }: NavigationInp
     y0 = Math.min(y0, xyz[j+1]); y1 = Math.max(y1, xyz[j+1]);
     z0 = Math.min(z0, xyz[j+2]); z1 = Math.max(z1, xyz[j+2]);
   }
-  const scale = dim / Math.max(1e-9, x1-x0, y1-y0, z1-z0);
-  const bins = new Uint32Array(dim ** 3);
-  const sums = new Float64Array(bins.length * (STRIDE + 1));
-  let represented = 0, nonempty = 0;
+  const extent = Math.max(1e-9, x1-x0, y1-y0, z1-z0);
+  // Accumulate both gesture resolutions in the same source pass. Their
+  // boundaries do not nest, so merging fine bins would move atoms.
+  const levels = [24, 36].map(dim => ({
+    dim, scale: dim/extent, nonempty: 0,
+    bins: new Uint32Array(dim ** 3),
+    sums: new Float64Array(dim ** 3 * (STRIDE+1)),
+  }));
+  let represented = 0;
   for (let i = 0, j = 0; i < slots.length; i++, j += 3) {
     const { radius, color } = styles[slots[i]];
     if (!(radius > 0)) continue;
     const x = xyz[j]-x0, y = xyz[j+1]-y0, z = xyz[j+2]-z0;
-    const a = Math.min(dim-1, (x*scale)|0);
-    const b = Math.min(dim-1, (y*scale)|0);
-    const c = Math.min(dim-1, (z*scale)|0);
-    const cell = (a*dim + b)*dim + c;
-    if (!bins[cell]++) nonempty++;
+    const moment = x*x+y*y+z*z;
     represented++;
-    const k = cell*(STRIDE+1);
-    sums[k] += x; sums[k+1] += y; sums[k+2] += z;
-    sums[k+3] += radius;
-    sums[k+4] += color[0]; sums[k+5] += color[1]; sums[k+6] += color[2];
-    sums[k+7] += x*x+y*y+z*z;
+    for (let level = 0; level < levels.length; level++) {
+      const { dim, scale, bins, sums } = levels[level];
+      const a = Math.min(dim-1, (x*scale)|0);
+      const b = Math.min(dim-1, (y*scale)|0);
+      const c = Math.min(dim-1, (z*scale)|0);
+      const cell = (a*dim + b)*dim + c;
+      if (!bins[cell]++) levels[level].nonempty++;
+      const k = cell*(STRIDE+1);
+      sums[k] += x; sums[k+1] += y; sums[k+2] += z;
+      sums[k+3] += radius;
+      sums[k+4] += color[0]; sums[k+5] += color[1]; sums[k+6] += color[2];
+      sums[k+7] += moment;
+    }
   }
+  return levels.map(grid => compact(grid, represented, x0, y0, z0));
+}
+
+function compact({ dim, bins, sums, nonempty }: Grid, represented: number, x0: number, y0: number, z0: number) {
   const sites = new Float32Array(nonempty * STRIDE);
   const counts = new Uint32Array(nonempty);
   const normals = new Float32Array(nonempty*3);
@@ -79,12 +99,28 @@ export function navigationCells({ positions: xyz, slots, styles }: NavigationInp
   return { sites, normals, counts, represented };
 }
 
-export function navigationBuffer(width: number, height: number) {
+export function navigationBuffer(width: number, height: number, rgba = new Uint8ClampedArray(width*height*4)) {
   const size = width*height;
+  const tiles = ((width+1)>>1)*((height+1)>>1);
   return {
-    width, height, rgba: new Uint8ClampedArray(size*4),
+    width, height, rgba, filled: new Uint8Array(tiles), back: new Float32Array(tiles),
     depth: new Float32Array(size), owner: new Int32Array(size), shade: new Float32Array(size),
   };
+}
+
+/** Each 2×2 tile remembers the farthest first hit. Subsequent writes
+ * only get nearer. A single hole or a nearer candidate requires the
+ * ordinary pixel test. Partial tiles at the edges never reject. */
+function occluded(buffer: ReturnType<typeof navigationBuffer>, pitch: number, front: number,
+  left: number, right: number, top: number, bottom: number) {
+  const { filled, back } = buffer;
+  for (let y = top>>1; y <= bottom>>1; y++) {
+    const end = y*pitch + (right>>1);
+    for (let t = y*pitch + (left>>1); t <= end; t++) {
+      if (filled[t] !== 4 || back[t] > front) return false;
+    }
+  }
+  return true;
 }
 
 /** Project into a bounded, independently depth-tested surface. Shade only
@@ -101,6 +137,10 @@ export function drawNavigation(
   const sx = p[0]*width*.5, sy = p[5]*height*.5;
   const ox = width*.5*(1 + (perspective ? -p[8] : p[12])) - .5;
   const oy = height*.5*(1 - (perspective ? -p[9] : p[13])) - .5;
+  const { filled, back } = buffer;
+  const pitch = (width+1)>>1;
+  filled.fill(0);
+  back.fill(0);
   depth.fill(Infinity);
   rgba.fill(0);
   let closest = Infinity, deepest = -Infinity;
@@ -124,6 +164,8 @@ export function drawNavigation(
     closest = Math.min(front, closest);
     deepest = Math.max(d + r, deepest);
     const top = Math.max(0, Math.ceil(v-radius)), bottom = Math.min(height-1, Math.floor(v+radius));
+    const left = Math.max(0, Math.ceil(u-radius)), right = Math.min(width-1, Math.floor(u+radius));
+    if (occluded(buffer, pitch, front, left, right, top, bottom)) continue;
     const light = .77 + .19*Math.max(0, normals[n]*lx + normals[n+1]*ly + normals[n+2]*lz);
     // Scanline span of the projected footprint. Reject occluded fragments
     // before the depth interpolation; use a parabolic cap in motion only.
@@ -136,6 +178,11 @@ export function drawNavigation(
         if (depth[k] <= rowDepth) continue;
         const dx = col-u, surface = rowDepth + dx*dx*curvature;
         if (surface >= depth[k] || surface > far) continue;
+        if (depth[k] === Infinity) {
+          const t = (row>>1)*pitch+(col>>1);
+          filled[t]++;
+          back[t] = Math.max(back[t], surface);
+        }
         depth[k] = surface;
         owner[k] = j;
         shade[k] = light;

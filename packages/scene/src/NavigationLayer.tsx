@@ -31,9 +31,8 @@ function makeSurface(width: number, height: number) {
   canvas.height = Math.max(1, Math.round(height*scale));
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  const buffer = navigationBuffer(canvas.width, canvas.height);
   const image = ctx.createImageData(canvas.width, canvas.height);
-  buffer.rgba = image.data;
+  const buffer = navigationBuffer(canvas.width, canvas.height, image.data);
   return {
     canvas, ctx, buffer, image, label, point: new Vector3(),
     hide() { canvas.remove(); label.remove(); },
