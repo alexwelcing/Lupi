@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockTrajectory } from '@atlas/core/test-utils';
@@ -28,11 +28,13 @@ vi.mock('./savedViews', async importOriginal => ({
   listUserSavedViews: vi.fn(async () => []),
   saveCurrentMolecularView: vi.fn(),
 }));
+vi.mock('./viewer/captureViewerThumbnail', () => ({ captureViewerThumbnail: vi.fn() }));
 vi.mock('./analytics', async importOriginal => ({
   ...(await importOriginal<typeof import('./analytics')>()),
   track: vi.fn(),
 }));
 
+import { listUserSavedViews } from './savedViews';
 import { SavedViewButton } from './SavedViewButton';
 
 let mobile = false;
@@ -50,6 +52,7 @@ function renderSave(compact = false) {
 
 beforeEach(() => {
   mobile = false;
+  vi.clearAllMocks();
   auth.user = null;
   auth.idToken = null;
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -74,23 +77,73 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('lupi.pendingSaveViewDraft');
   vi.unstubAllGlobals();
 });
 
 describe('SavedViewButton', () => {
-  it('opens an anchored popover inside the header on desktop', () => {
+  it('allows Escape while loading and retains the draft on subsequent opens', async () => {
+    auth.user = { uid: 'u1' };
+    auth.idToken = 'token';
+    render(<SavedViewButton />);
+    const trigger = screen.getByTestId('lupi-save-view-button');
+    fireEvent.click(trigger);
+    expect(screen.getByRole('status').textContent).toContain('Loading Save');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    await act(() => vi.dynamicImportSettled());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByTestId('lupi-save-view-panel')).toBeNull();
+    expect(listUserSavedViews).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Study A' } });
+    expect(listUserSavedViews).toHaveBeenCalledWith('u1');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(trigger);
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Study A');
+  });
+
+  it('preserves a one-render open request and marks the current owner before the panel loads', async () => {
+    auth.user = { uid: 'u1' };
+    useStore.setState({ activeSavedView: { ownerId: 'u1', title: 'Study', slug: 'study', visibility: 'unlisted' } });
+    const view = render(<SavedViewButton />);
+    expect(screen.getByTestId('lupi-save-view-button').getAttribute('data-active')).toBe('true');
+    view.rerender(<SavedViewButton requestOpen />);
+    view.rerender(<SavedViewButton />);
+    expect(await screen.findByDisplayValue('Study')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Unlisted' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('opens a pending save once the account is available and consumes its draft just once', async () => {
+    const key = 'lupi.pendingSaveViewDraft';
+    localStorage.setItem(key, JSON.stringify({ title: 'My study', slug: 'my-study' }));
+    const view = render(<SavedViewButton />);
+    expect(screen.queryByTestId('lupi-save-view-panel')).toBeNull();
+    auth.user = { uid: 'u1' };
+    view.rerender(<SavedViewButton />);
+    expect(await screen.findByDisplayValue('My study')).toBeTruthy();
+    expect(screen.getByDisplayValue('my-study')).toBeTruthy();
+    expect(localStorage.getItem(key)).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    auth.user = { uid: 'u1' };
+    view.rerender(<SavedViewButton />);
+    expect(screen.queryByTestId('lupi-save-view-panel')).toBeNull();
+  });
+
+  it('opens an anchored popover inside the header on desktop', async () => {
     auth.user = { uid: 'u1' };
     auth.idToken = 'token';
     renderSave();
     fireEvent.click(screen.getByTestId('lupi-save-view-button'));
-    const panel = screen.getByTestId('lupi-save-view-panel');
+    const panel = await screen.findByTestId('lupi-save-view-panel');
     expect(screen.getByTestId('header').contains(panel)).toBe(true);
     expect(screen.queryByTestId('lupi-save-view-panel-backdrop')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
     expect(screen.getByText('Source')).toBeTruthy();
   });
 
-  it('opens a full-width bottom sheet portaled to <body> on a phone', () => {
+  it('opens a full-width bottom sheet portaled to <body> on a phone', async () => {
     mobile = true;
     auth.user = { uid: 'u1' };
     auth.idToken = 'token';
@@ -99,7 +152,7 @@ describe('SavedViewButton', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(trigger);
 
-    const sheet = screen.getByTestId('lupi-save-view-panel');
+    const sheet = await screen.findByTestId('lupi-save-view-panel');
     expect(sheet.getAttribute('role')).toBe('dialog');
     expect(sheet.getAttribute('aria-modal')).toBe('true');
     // Portaled: the sheet escapes the header (and its layout containment).
@@ -125,7 +178,7 @@ describe('SavedViewButton', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).style.fontSize).toBe('16px');
   });
 
-  it('stays open for taps inside the portaled sheet and closes from the backdrop, the close button and Escape', () => {
+  it('stays open for taps inside the portaled sheet and closes from the backdrop, the close button and Escape', async () => {
     mobile = true;
     auth.user = { uid: 'u1' };
     auth.idToken = 'token';
@@ -133,7 +186,7 @@ describe('SavedViewButton', () => {
     const trigger = screen.getByTestId('lupi-save-view-button');
 
     fireEvent.click(trigger);
-    fireEvent.pointerDown(screen.getByLabelText('Name'));
+    fireEvent.pointerDown(await screen.findByLabelText('Name'));
     expect(screen.queryByTestId('lupi-save-view-panel')).not.toBeNull();
 
     fireEvent.click(screen.getByTestId('lupi-save-view-panel-backdrop'));
@@ -150,11 +203,11 @@ describe('SavedViewButton', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('stacks full-width sign-in buttons for guests on a phone with no footer', () => {
+  it('stacks full-width sign-in buttons for guests on a phone with no footer', async () => {
     mobile = true;
     renderSave(true);
     fireEvent.click(screen.getByTestId('lupi-save-view-button'));
-    expect(screen.getByRole('button', { name: /Continue with Google/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Continue with Google/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Continue with GitHub/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });

@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { getStoreState, resetStore } from '../test-utils';
 import { useSavedViewQuerySync } from './useSavedViewQuerySync';
 import { loadSavedMolecularView, type SavedMolecularView } from '../savedViews';
+import { beginViewerLoad } from '../viewer/loadGuard';
+import { SavedViewEntry } from './SavedViewEntry';
 
 vi.mock('../savedViews', () => ({ loadSavedMolecularView: vi.fn() }));
 const mockedLoad = vi.mocked(loadSavedMolecularView);
@@ -31,6 +33,44 @@ describe('useSavedViewQuerySync', () => {
     expect(getStoreState().loading).toBe(false);
     expect(getStoreState().error).toBeNull();
     expect(document.title).toBe('My Molecule - Lupi');
+  });
+
+  it('does not start a saved query if another file wins during the import', async () => {
+    const view = render(<SavedViewEntry slug="slow" visible />);
+    await act(async () => {
+      beginViewerLoad();
+      await import('./SavedViewLoadState');
+    });
+    expect(mockedLoad).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('restores a view once even when the old file remains visible and the layout changes', async () => {
+    mockedLoad.mockResolvedValue({ title: 'Restored' } as SavedMolecularView);
+    const view = render(<SavedViewEntry slug="restored" visible={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(document.title).toBe('Restored - Lupi'));
+    view.rerender(<SavedViewEntry slug="restored" visible />);
+    view.rerender(<SavedViewEntry slug="restored" visible={false} />);
+    expect(mockedLoad).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('cannot reclaim the viewer on an automatic retry after a new file opens', async () => {
+    const current = beginViewerLoad();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } });
+    mockedLoad.mockImplementation(async () => {
+      beginViewerLoad();
+      document.title = 'Newer molecule';
+      throw new Error('Old download failed');
+    });
+    const { result } = renderHook(() => useSavedViewQuerySync('old', current), {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.failureCount).toBe(2);
+    expect(mockedLoad).toHaveBeenCalledTimes(1);
+    expect(document.title).toBe('Newer molecule');
+    expect(getStoreState().error).toBeNull();
   });
 
   it('preserves the anchored missing-view error contract for visible classification', async () => {

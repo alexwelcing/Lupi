@@ -2,11 +2,11 @@ import { writeMoleculeUrl } from './browseHistory';
 import { EXAMPLES } from '../gallery/catalog';
 import { loadGalleryExample } from '../gallery/loadGalleryExample';
 import { loadMoleculeSource } from '../loadMoleculeSource';
-import { loadSavedMolecularView } from '../savedViews';
 import { useStore } from '../store';
 import type { ViewerOpenRequest, ViewerOpenResult } from './openTypes';
 import {
   beginViewerLoad,
+  assertViewerLoadCurrent,
   ViewerLoadSupersededError,
 } from './loadGuard';
 
@@ -105,6 +105,8 @@ export async function openMolecule(request: ViewerOpenRequest): Promise<ViewerOp
 
   try {
     useStore.getState().setLoading(true, 0);
+    const { loadSavedMolecularView } = await import('../savedViews');
+    assertViewerLoadCurrent(isCurrent);
     const saved = await loadSavedMolecularView(request.slug, { isCurrent });
     if (!isCurrent()) return { ok: false, message: 'Viewer load was superseded by newer navigation.' };
     return resultFromCurrentFile(`Loaded saved view "${saved.slug}" but no molecule is active.`);
