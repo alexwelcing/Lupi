@@ -1006,8 +1006,7 @@ button:focus:not(:focus-visible) {
 
 @media (prefers-reduced-motion: reduce) {
   .lupine-command-panel,
-  .lupine-command-panel__loading span,
-  .lupine-command-slot {
+  .lupine-command-panel__loading span {
     animation: none;
     transition: none;
   }

@@ -1,5 +1,5 @@
 import { directControls } from './directControls';
-import { defineConfig, transformWithEsbuild, type Plugin } from 'vite';
+import { defineConfig, normalizePath, transformWithEsbuild, type Plugin } from 'vite';
 import { TRACKER_SOURCE } from '../mcp-worker/src/audience-tracker';
 import { tsImport } from 'tsx/esm/api';
 import react from '@vitejs/plugin-react';
@@ -261,6 +261,21 @@ function pruneExternalHostedAssets() {
   };
 }
 
+// The three home filters are synchronous, including the first keystroke.
+// Ship only their result lists. Development and tests use the live source.
+function finderChipsPlugin(): Plugin {
+  const file = path.resolve(__dirname, '../../packages/ui/src/landing/finderChips.ts');
+  return {
+    name: 'lupi-finder-chips',
+    apply: 'build',
+    async load(id) {
+      if (id !== normalizePath(file)) return;
+      const { CHIPS } = await tsImport(file, import.meta.url) as typeof import('../../packages/ui/src/landing/finderChips');
+      return `export const CHIPS = ${JSON.stringify(CHIPS)};`;
+    },
+  };
+}
+
 // Use the actual workspace parser and bond graph in Node, outside the
 // browser module graph. The same files are available under Vite dev.
 function directModelsPlugin(): Plugin {
@@ -476,6 +491,7 @@ export default defineConfig(({ command }) => ({
     wgslVitePlugin({ minify: true }),
     galleryAssetUploadPlugin(),
     directModelsPlugin(),
+    finderChipsPlugin(),
     moleculePagesDevPlugin(),
     dailyDevPlugin(),
     pruneExternalHostedAssets(),

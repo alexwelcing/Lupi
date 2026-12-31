@@ -1,4 +1,5 @@
-import { directModelUrl, type DirectModel } from '@atlas/ui/direct/model';
+import type { DirectModel } from '@atlas/ui/direct/model';
+import { directModelUrl } from '@atlas/ui/direct/modelUrl';
 import { readSettingsStorage } from '@atlas/ui/settingsStorage';
 import { peekBaton } from '@atlas/ui/relay/baton';
 import type { DirectViewRequest } from '@atlas/ui/direct/handoff';

@@ -123,3 +123,7 @@
     border-radius: 2px 2px 0 0;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .lupine-command-slot { animation: none; transition: none; }
+}

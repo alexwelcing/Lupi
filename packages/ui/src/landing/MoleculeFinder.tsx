@@ -1,6 +1,5 @@
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { FACT_THRESHOLD } from '@atlas/core';
-import { factsFor } from '../library/libraryFacts';
+import { CHIPS } from './finderChips';
 import { OMOL25_NEUTRAL_VALIDATION_ROWS } from '@atlas/core/omol25';
 import { useStore } from '../store';
 import { openPubChemMolecule, pubchemAutocomplete } from '../molecules/pubchemLoad';
@@ -53,12 +52,7 @@ export type FinderResult =
 const PUBCHEM_DEBOUNCE_MS = 150;
 const LOCAL_LIMIT = 6;
 const PUBCHEM_LIMIT = 8;
-const CHIPS = [
-  { id: 'carbon_form', label: 'Pure carbon' },
-  { id: 'amino_acid', label: 'Amino acids & peptides' },
-  { id: 'floats', label: 'Can float on water' },
-] as const;
-type FinderFacet = (typeof CHIPS)[number]['id'];
+type FinderFacet = (typeof CHIPS)[number];
 const OMOL_INDEX_ROWS = OMOL25_NEUTRAL_VALIDATION_ROWS.toLocaleString('en-US');
 
 let relaySerial = 0;
@@ -258,7 +252,7 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
   const local = useMemo(() => {
     if (!showList) return [];
     const pool = facet
-      ? LOCAL_MOLECULES.filter((m) => (factsFor(`gallery:${m.id}`)?.[facet] ?? 0) >= FACT_THRESHOLD)
+      ? LOCAL_MOLECULES.filter((m) => facet.matches.includes(m.id))
       : LOCAL_MOLECULES;
     if (!query) return facet ? pool : pool.slice(0, LOCAL_LIMIT);
     return searchLocalMolecules(query, facet ? pool.length : LOCAL_LIMIT, pool);
@@ -429,14 +423,14 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
         </button>
       </div>
       <div className="finder-chips" role="group" aria-label="Gallery filters">
-        {CHIPS.map(({ id, label }) => (
+        {CHIPS.map(chip => (
           <button
-            key={id}
+            key={chip.id}
             type="button"
-            aria-pressed={facet === id}
-            onClick={() => update(text, facet === id ? null : id)}
+            aria-pressed={facet === chip}
+            onClick={() => update(text, facet === chip ? null : chip)}
           >
-            {label}
+            {chip.label}
           </button>
         ))}
       </div>
@@ -454,7 +448,7 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
           <p className="finder-note" role="status">
             {resultNote()}
           </p>
-          {facet === 'floats' && <p className="finder-note">This describes the bulk material near 25 °C and 1 atm.</p>}
+          {facet?.id === 'floats' && <p className="finder-note">This describes the bulk material near 25 °C and 1 atm.</p>}
           <ul className="finder-results" id={`${listId}-list`} role="listbox" aria-label="Molecule matches">
             {results.map((result, index) => (
               <li

@@ -7,6 +7,9 @@
 import motionLoopManifestJson from '../../../tools/lupi-motion-loops.json';
 import publicationBackgroundManifestJson from '../../../tools/lupi-publication-backgrounds.json';
 import worldBackgroundManifestJson from '../../../tools/lupi-world-backgrounds.json';
+import { PAPER_PLATE_COLOR, PAPER_PLATE_PRESET_ID, SAGE_PLATE_COLOR, SAGE_PLATE_PRESET_ID } from './backgroundPlates';
+
+export { PAPER_PLATE_COLOR, PAPER_PLATE_PRESET_ID, SAGE_PLATE_COLOR, SAGE_PLATE_PRESET_ID };
 
 export const MATH_BACKGROUND_IDS = [
   'manifold-field',
@@ -235,13 +238,6 @@ const WORLD_PRESETS: Record<string, BgPreset> = Object.fromEntries(
     },
   ]),
 );
-
-/** The viewer's default plate: the home page's dark sage, flat. */
-export const SAGE_PLATE_PRESET_ID = 'sage-plate';
-export const SAGE_PLATE_COLOR = '#101817';
-/** The Sketch look's plate: Lupi Daily's paper (daily/art.ts DAILY_PAPER), flat. */
-export const PAPER_PLATE_PRESET_ID = 'paper-plate';
-export const PAPER_PLATE_COLOR = '#e7ebe3';
 
 export const BG_PRESETS: Record<string, BgPreset> = {
   [SAGE_PLATE_PRESET_ID]: { top: SAGE_PLATE_COLOR, bottom: SAGE_PLATE_COLOR, label: 'Sage Plate', category: 'gradient' },
