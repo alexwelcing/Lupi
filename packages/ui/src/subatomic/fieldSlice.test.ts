@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { createNeutralGrid } from '@atlas/core/subatomic';
-import { detailQueue, fieldSlice, OVERLAY_STYLES, RAMPS, RAMP_SIZE, rasterSlice, textureAxes } from './fieldSlice';
+import { canRefine, detailQueue, fieldPixels, fieldSlice, OVERLAY_STYLES, RAMPS, RAMP_SIZE, rasterSection, rasterSlice, textureAxes } from './fieldSlice';
 import { createFieldSurface } from './fieldSurface';
 import { interpolate, type Vec3 } from './data';
 import type { Section } from './volume';
@@ -80,6 +80,11 @@ describe('live field geometry', () => {
       }
       rasterSlice(actual, w, h, sample, layer, slice);
       expect(actual).toEqual(expected);
+      actual.fill(0xffffffff);
+      rasterSlice(actual, w, h, sample, layer, slice, 0, 17);
+      expect(actual[17*w]).toBe(0xffffffff);
+      rasterSlice(actual, w, h, sample, layer, slice, 17);
+      expect(actual).toEqual(expected);
     }
     const orbit = new THREE.PerspectiveCamera(53, w/h, .1, 500);
     orbit.position.set(14, -8, -28);
@@ -94,6 +99,42 @@ describe('live field geometry', () => {
     compare(flat, at);
     flat.position.y += 100;
     compare(flat, at);
+  });
+});
+
+describe('refined field raster', () => {
+  const plane = fieldSlice(new THREE.PerspectiveCamera(), [0, 0, -2], 4)!.plane;
+  const color = (layer: 'density' | 'potential', value: number) =>
+    RAMPS[layer][Math.round(OVERLAY_STYLES[layer].fraction(value)*(RAMP_SIZE-1))];
+
+  it('shares the atom count and spacing cutoffs with the live overlay', () => {
+    expect(fieldPixels(1024)).toBe(192);
+    expect(fieldPixels(1025)).toBe(96);
+    expect(canRefine({ ...plane, step: .16 })).toBe(true);
+    expect(canRefine({ ...plane, step: .16001 })).toBe(false);
+  });
+
+  it('crops top-first worker rows in landscape and columns in portrait', () => {
+    const density = Float32Array.from({ length: 16 }, (_, i) => (i+1)/16);
+    const section = { ...plane, step: .125, density, potential: new Float32Array(16) };
+    const out = new Uint32Array(8);
+    rasterSection(out, 4, 2, section, 'density', { plane: section, spanX: .5, spanY: .25 });
+    expect([...out]).toEqual([4,5,6,7,8,9,10,11].map(i => color('density', density[i])));
+    rasterSection(out, 2, 4, section, 'density', { plane: section, spanX: .25, spanY: .5 });
+    expect([...out]).toEqual([1,2,5,6,9,10,13,14].map(i => color('density', density[i])));
+  });
+
+  it('bounds a singularity before interpolation and masks beyond the outer half-texel', () => {
+    const section = { ...plane, width: 2, height: 2, step: .125,
+      density: new Float32Array(4), potential: Float32Array.of(Infinity, 0, 0, 40) };
+    const out = new Uint32Array(25).fill(0xffffffff);
+    rasterSection(out, 5, 5, section, 'potential', { plane: section, spanX: .625, spanY: .625 });
+    expect(out[6]).toBe(color('potential', 240));
+    expect(out[12]).toBe(color('potential', (240+40)/4));
+    expect(out[18]).toBe(color('potential', 40));
+    expect(out[5]).toBe(0);
+    expect(out[23]).toBe(0);
+    expect(section.potential[0]).toBe(Infinity);
   });
 });
 
@@ -140,4 +181,28 @@ it.each([true, false])('builds the field shader in Three (WebGL fallback = %s)',
   builder.build();
   expect(builder.fragmentShader).toContain(forceWebGL ? 'sampler3D' : 'texture_3d');
   surface.dispose();
+});
+
+it('writes independent high resolution strips on the same pixel grid as a full section', () => {
+  const section = { ...fieldSlice(new THREE.PerspectiveCamera(), at, 3)!.plane,
+    density: Float32Array.of(1, 0, 3, 2, 4, .2, .8, 1, 2), potential: new Float32Array(9) };
+  const view = { plane: section, spanX: 3*section.step, spanY: 2*section.step };
+  const one = new Uint32Array(107*53);
+  const parts = new Uint32Array(one.length).fill(0xffffffff);
+  rasterSection(one, 107, 53, section, 'density', view);
+  rasterSection(parts, 107, 53, section, 'density', view, 0, 30);
+  expect(parts[30*107]).toBe(0xffffffff);
+  rasterSection(parts, 107, 53, section, 'density', view, 30, 53);
+  expect(parts).toEqual(one);
+});
+
+it('can finish a grid-only view immediately when the camera settles', () => {
+  vi.useFakeTimers();
+  const plane = fieldSlice(new THREE.PerspectiveCamera(), at, 12)!.plane;
+  expect(canRefine(plane)).toBe(false);
+  const accept = vi.fn();
+  const queue = detailQueue((_, id) => queue.receive(id, null), accept);
+  queue.move(plane);
+  vi.runAllTimers();
+  expect(accept).toHaveBeenCalledExactlyOnceWith(null);
 });

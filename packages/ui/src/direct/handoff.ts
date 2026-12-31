@@ -1,4 +1,5 @@
 import type { Trajectory } from '@atlas/core/types';
+import type { FieldLayer } from '../subatomic/fieldSlice';
 import type { ViewerCommand } from '../app/ViewerCommandDeck';
 import { markArrivalSeen } from '../play/arrivalRules';
 import { hasFirstFrame, onFirstFrame } from '../relay/firstFrame';
@@ -8,7 +9,7 @@ import { openMolecule } from '../viewer/openMolecule';
 export type HeaderCommand = 'share' | 'save' | 'account';
 export interface AtomAction { atom: number; annotate?: boolean; focus?: boolean }
 export type DirectCommand = Exclude<ViewerCommand, 'science'> | HeaderCommand
-  | 'fields' | 'subatomic' | 'play' | AtomAction
+  | 'subatomic' | 'play' | AtomAction
   | { key: string; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean };
 
 type Vec3 = [number, number, number];
@@ -18,6 +19,7 @@ export interface DirectPose {
   cameraFov: number;
   cameraViewportAspect: number;
   selectedAtom?: number | null;
+  fieldLayer?: FieldLayer;
 }
 
 export interface DirectViewRequest {
@@ -37,7 +39,7 @@ export const isDirectSelection = (selection: number[]) => selections.has(selecti
 
 // The map doubles as the load token. A failed first frame must never keep
 // the trajectory alive after the user opens another file.
-let pending = new WeakMap<Trajectory, DirectCommand>();
+let pending = new WeakMap<Trajectory, { command?: DirectCommand; fieldLayer?: FieldLayer }>();
 
 export function clearDirectView() {
   pending = new WeakMap();
@@ -57,7 +59,7 @@ export async function prepareDirectView(request: DirectViewRequest): Promise<Tra
   if (!result.ok) throw new Error(result.message);
   if (!file || activeCardId !== id) return null;
 
-  const { cameraPosition, cameraTarget, cameraFov, cameraViewportAspect, selectedAtom } = request.pose();
+  const { cameraPosition, cameraTarget, cameraFov, cameraViewportAspect, selectedAtom, fieldLayer } = request.pose();
   const atomAction = typeof command === 'object' && 'atom' in command;
   const pick = atomAction ? command.atom : selectedAtom;
   const valid = pick != null && Number.isInteger(pick) && pick >= 0 && pick < result.atomCount;
@@ -68,24 +70,26 @@ export async function prepareDirectView(request: DirectViewRequest): Promise<Tra
   useStore.setState({
     cameraPosition, cameraTarget, cameraFov, cameraViewportAspect, cameraPreset: 'free', selectedAtoms,
   });
-  if (command !== undefined && (valid || !atomAction)) {
-    pending.set(file.trajectory, command);
-  }
+  const action = valid || !atomAction ? command : undefined;
+  if (action !== undefined || fieldLayer) pending.set(file.trajectory, { command: action, fieldLayer });
   return file.trajectory;
 }
 
 /** The frame can precede the React effect. Consume once in either order,
  * never against another file or a StrictMode remount. */
-export function onDirectCommand(trajectory: Trajectory | undefined, run: (command: DirectCommand) => void) {
+export function onDirectCommand(trajectory: Trajectory | undefined, run: (command: DirectCommand) => void,
+  restoreField?: (layer: FieldLayer) => void) {
   if (!trajectory || !pending.has(trajectory)) return;
   let stop: (() => void) | undefined;
   const deliver = (key: object) => {
     if (key !== trajectory) return;
     stop?.();
-    const command = pending.get(trajectory);
-    if (command === undefined) return;
+    const request = pending.get(trajectory);
+    if (!request) return;
     pending.delete(trajectory);
-    if (useStore.getState().file?.trajectory === trajectory) run(command);
+    if (useStore.getState().file?.trajectory !== trajectory) return;
+    if (request.fieldLayer) restoreField?.(request.fieldLayer);
+    if (request.command !== undefined) run(request.command);
   };
   if (hasFirstFrame(trajectory)) return deliver(trajectory);
   stop = onFirstFrame(deliver);

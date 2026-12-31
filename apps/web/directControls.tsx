@@ -17,7 +17,7 @@ export function directControls() {
   return renderToStaticMarkup(<>
     <div className="direct-stage">
       <div className="direct-shadow" />
-      <canvas aria-label="3D molecule" tabIndex={0} />
+      <canvas tabIndex={0} />
     </div>
     <header className="lupine-status-bar">
       <a className="viewer-action" href="/" aria-label="Return to Lupi home">

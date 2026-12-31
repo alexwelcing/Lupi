@@ -1,4 +1,6 @@
 import type { Frame } from '@atlas/core';
+import { nucleusForAtom } from '@atlas/core/subatomic';
+import type { FieldOverlayStatus } from './fieldPanel';
 import type { Vec3 } from './data';
 import { snapshot, type Reading, type Section, type SectionPlane, type VolumeInfo, type VolumeReply, type VolumeRequest } from './volume';
 
@@ -6,6 +8,16 @@ export interface VolumeSession {
   info: VolumeInfo;
   section(plane: SectionPlane): Promise<Section | null>;
   probe(at: Vec3): Promise<Reading | null>;
+}
+
+export function fieldStatus(frame: Frame, { grid, totals }: VolumeInfo, index: number,
+  detail?: SectionPlane): FieldOverlayStatus {
+  const nucleus = nucleusForAtom(frame, index)!;
+  return {
+    kind: detail ? 'direct' : 'grid', site: nucleus.symbol + ' ' + (index+1), nucleus,
+    count: grid.atomCount, step: detail?.step ?? grid.step,
+    sigma: grid.smoothingSigma, periodic: !!frame.periodic, charged: totals.charge !== 0,
+  };
 }
 
 type Listener = (result: VolumeSession | string) => void;

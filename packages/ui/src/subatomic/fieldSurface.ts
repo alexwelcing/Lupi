@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { log, mix, positionGeometry, texture, texture3D, uniform, uv, varying, vec2, vec4 } from 'three/tsl';
 import type { NeutralGrid } from '@atlas/core/subatomic';
-import { OVERLAY_STYLES, RAMPS, RAMP_SIZE, rasterSlice, textureAxes, type FieldLayer, type Slice } from './fieldSlice';
+import { fieldPixels, OVERLAY_STYLES, RAMPS, RAMP_SIZE, rasterSlice, textureAxes, type FieldLayer, type Slice } from './fieldSlice';
 import type { Section } from './volume';
 
 // Half-floats support hardware linear filtering without requiring WebGPU's
@@ -22,7 +22,7 @@ export function createFieldSurface(grid: NeutralGrid) {
   const volume = new THREE.Data3DTexture(data, nz, ny, nx);
   volume.format = THREE.RGFormat;
   volume.type = THREE.HalfFloatType;
-  const pixels = grid.atomCount <= 1024 ? 192 : 96;
+  const pixels = fieldPixels(grid.atomCount);
   const detailData = new Uint16Array(2*pixels*pixels);
   const detail = new THREE.DataTexture(detailData, pixels, pixels, THREE.RGFormat, THREE.HalfFloatType);
   for (const map of [volume, detail]) {

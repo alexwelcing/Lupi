@@ -2,12 +2,11 @@ import { lazy, Suspense, useCallback, useState } from 'react';
 import type { Frame } from '@atlas/core/types';
 import { useStore, type LoadedFile } from '../store';
 import { playStore } from '../play/playStore';
-import type { FieldLayer, FieldOverlayStatus } from '../subatomic/FieldOverlay';
+import type { FieldControlsProps, FieldLayer, FieldOverlayStatus } from '../subatomic/fieldPanel';
 
 export type { FieldLayer, FieldOverlayStatus };
-const load = () => import('../subatomic/FieldOverlay');
-const Overlay = lazy(() => load().then(module => ({ default: module.FieldOverlay })));
-const Legend = lazy(() => load().then(module => ({ default: module.FieldLegend })));
+const Overlay = lazy(() => import('../subatomic/FieldOverlay').then(module => ({ default: module.FieldOverlay })));
+const Controls = lazy(() => import('../subatomic/FieldControls').then(module => ({ default: module.FieldControls })));
 
 export function useLiveFields(file: LoadedFile | null | undefined, playing: boolean) {
   const [active, setActive] = useState<{ file: LoadedFile; layer: FieldLayer } | null>(null);
@@ -46,26 +45,10 @@ export function LiveField(props: {
   );
 }
 
-export function FieldControls({ layer, change, close, status }: {
-  layer: FieldLayer;
-  change: (layer: FieldLayer) => void;
-  close: () => void;
-  status: FieldOverlayStatus | null;
-}) {
+export function FieldControls(props: FieldControlsProps) {
   return (
-    <section id="viewer-fields" className="viewer-fields" aria-label="Field slice">
-      <div className="viewer-fields-actions">
-        <button type="button" aria-pressed={layer === 'density'} onClick={() => change('density')}>Density</button>
-        <button type="button" aria-pressed={layer === 'potential'} onClick={() => change('potential')}>Potential</button>
-        <button type="button" aria-label="Close fields" onClick={close}>
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="m3 3 10 10M13 3 3 13" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          </svg>
-        </button>
-      </div>
-      <Suspense fallback="Loading field…">
-        <Legend status={status} layer={layer} />
-      </Suspense>
-    </section>
+    <Suspense fallback={<div id="viewer-fields" className="viewer-fields" role="status">Loading field…</div>}>
+      <Controls {...props} />
+    </Suspense>
   );
 }

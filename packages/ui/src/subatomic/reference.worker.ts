@@ -1,9 +1,9 @@
 import { createElectronField } from '@atlas/core/subatomic';
 import type { Region, Vec3 } from './data';
 
-type Request = { region: Region; charge: number; mode?: 'auto' | 'neutral' };
+export type ReferenceRequest = { region: Region; charge: number; mode?: 'auto' | 'neutral'; task: 'cloud' | 'potential' };
 
-self.onmessage = ({ data }: MessageEvent<Request>) => {
+self.onmessage = ({ data }: MessageEvent<ReferenceRequest>) => {
   const { region: { sites, periodic, cropped, isolationUnknown }, charge, mode = 'auto' } = data;
   const positions = Float32Array.from(sites.flatMap(s => s.at));
   const field = createElectronField({
@@ -28,21 +28,25 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
     self.postMessage({ abstained: true, reason });
     return;
   }
-  const neutral = ['Neutral free atoms'];
-  if (charge !== 0) neutral.push('net charge omitted');
-  if (field.eeqFailure === 'unsupported') neutral.push('EEQ unavailable for these elements');
-  if (cropped) neutral.push('cropped region');
-  if (periodic) neutral.push('periodic copies omitted');
-  if (isolationUnknown) neutral.push('boundaries unknown');
-  const method = {
-    neutral: neutral.join(' · '),
-    equalized: 'EEQ · scaled free atoms',
-    monatomic: 'Charge-scaled atom',
-  }[field.chargeModel];
-  const points = field.sampleCloud(60_000);
-  self.postMessage({ method, points }, { transfer: [points.buffer] });
+  if (data.task === 'cloud') {
+    const neutral = ['Neutral free atoms'];
+    if (charge !== 0) neutral.push('net charge omitted');
+    if (field.eeqFailure === 'unsupported') neutral.push('EEQ unavailable for these elements');
+    if (cropped) neutral.push('cropped region');
+    if (periodic) neutral.push('periodic copies omitted');
+    if (isolationUnknown) neutral.push('boundaries unknown');
+    const method = {
+      neutral: neutral.join(' · '),
+      equalized: 'EEQ · scaled free atoms',
+      monatomic: 'Charge-scaled atom',
+    }[field.chargeModel];
+    const points = field.sampleCloud(60_000);
+    self.postMessage({ method, points }, { transfer: [points.buffer] });
+    return;
+  }
 
-  // A second message lets the point cloud appear before the grid is ready.
+  // The Potential tab uses the same deterministic fit without generating
+  // or transferring another copy of the electron cloud.
   const axes = [0, 1, 2].map(i => sites.map(s => s.at[i]));
   const origin = axes.map(a => Math.min(...a) - 3) as Vec3;
   const lengths = axes.map((a, i) => Math.max(...a) + 3 - origin[i]);

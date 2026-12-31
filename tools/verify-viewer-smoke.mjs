@@ -764,8 +764,8 @@ async function scenarioFallback({ page, check, save, outcome }) {
   await page.goto(outcome.url, { waitUntil: 'commit', timeout });
   const direct = page.locator('.direct-view canvas');
   await direct.waitFor({ state: 'visible', timeout });
-  const layer = page.locator('.direct-view [data-command="fields"]');
-  await layer.click();
+  // Fields and Subatomic both work on the direct 2D surface.
+  await page.locator('.direct-view [data-command="visuals"]').click();
   const fallback = page.locator('[data-testid="renderer-fallback"]').first();
   const shown = await fallback.waitFor({ state: 'visible', timeout }).then(() => true, () => false);
   const text = shown ? (await fallback.innerText().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 160) : '';
