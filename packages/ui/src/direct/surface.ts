@@ -146,17 +146,22 @@ export function createSurface(
   // only the finished image replaces the current frame. The depth buffer
   // covers one strip instead of a second full-size supersampled image.
   function refine() {
-    image = undefined;
-    draw = undefined;
     const [w, h] = size(2_000_000, 2);
     const result = new ImageData(w, h);
-    const rows = Math.max(1, Math.floor(96_000 / w));
+    const rows = Math.min(h, Math.max(1, Math.floor(96_000 / w)));
+    // putImageData has copied the motion pixels to the canvas. Recycle
+    // their storage for strip depth until this pass completes or is cancelled.
+    const depth = image && image.data.length >= 4*w*rows
+      ? new Float32Array(image.data.buffer, 0, w*rows)
+      : new Float32Array(w*rows);
+    image = undefined;
+    draw = undefined;
     let y = 0;
     function strip() {
       const n = Math.min(rows, h - y);
       const part = new ImageData(result.data.subarray(4*w*y, 4*w*(y+n)), w, n);
       const p = projection(width, height*n/h, 0, height*((y+n/2)/h - .5));
-      moleculeRaster(part, slots.length)(positions, slots, styles, bonds, view, p, near, far);
+      moleculeRaster(part, slots.length, undefined, depth)(positions, slots, styles, bonds, view, p, near, far);
       y += n;
       if (y < h) {
         settle = window.setTimeout(strip, 0);

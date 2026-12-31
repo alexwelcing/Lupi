@@ -10,9 +10,12 @@ type Matrix = { elements: ArrayLike<number> };
  * Optional picking over a small view offset records the frontmost atom
  * (or the owner of that half of a stick) plus one. Zero means background.
  */
-export function moleculeRaster(image: ImageData, atomCount: number, hits?: Uint32Array) {
+export function moleculeRaster(
+  image: ImageData, atomCount: number, hits?: Uint32Array, scratch?: Float32Array,
+) {
   const { width, height, data } = image;
-  const depth = new Float32Array(width * height);
+  const count = width * height;
+  const depth = scratch && scratch.length >= count ? scratch : new Float32Array(count);
   const centers = new Float64Array(3 * atomCount);
 
   return function draw(
@@ -29,7 +32,7 @@ export function moleculeRaster(image: ImageData, atomCount: number, hits?: Uint3
     // whole shapes against the four side planes before visiting any pixels.
     const lo = -ox/sx, hi = (width-1-ox)/sx, low = (oy-height+1)/sy, high = oy/sy;
     const l = Math.hypot(1,lo), h = Math.hypot(1,hi), d = Math.hypot(1,low), u = Math.hypot(1,high);
-    depth.fill(far);
+    depth.fill(far, 0, count);
     data.fill(0);
     hits?.fill(0);
 
@@ -40,6 +43,18 @@ export function moleculeRaster(image: ImageData, atomCount: number, hits?: Uint3
       centers[j] = x*m[0]+y*m[4]+z*m[8]+m[12];
       centers[j+1] = x*m[1]+y*m[5]+z*m[9]+m[13];
       centers[j+2] = -(x*m[2]+y*m[6]+z*m[10]+m[14]);
+    }
+
+    function shade(k: number, color: ArrayLike<number>, stick: boolean, lx: number, ly: number, lz: number, fade: number) {
+      const light = (stick ? .72 : 1) * (.56 + .42*ly + .21*lz);
+      const spec = Math.max(0, .21*lx + .34*ly + .916*lz);
+      const s4 = spec*spec*spec*spec;
+      const s12 = s4*s4*s4;
+      const shine = (stick ? 28 : 116)*s12*s12*s12*s12;
+      data[4*k] = color[0]*255*light + shine;
+      data[4*k+1] = color[1]*255*light + shine;
+      data[4*k+2] = color[2]*255*light + shine;
+      data[4*k+3] = 255*fade;
     }
 
     function paint(a: number, b: number, r: number, kind: number) {
@@ -73,6 +88,38 @@ export function moleculeRaster(image: ImageData, atomCount: number, hits?: Uint3
       const top = full ? 0 : Math.max(0, Math.ceil(oy-sy*Math.max(va+ra,vb+rb)));
       const bottom = full ? height-1 : Math.min(height-1, Math.floor(oy-sy*Math.min(va-ra,vb-rb)));
       if (left > right || top > bottom) return;
+
+      // For perspective spheres solve the tangent cone once per scanline.
+      // At fixed v the ray discriminant is quadratic in u, with leading
+      // coefficient -q. The near-plane test above guarantees q > 0.
+      // Round out and keep the per-ray test for edge pixels and picking.
+      if (!stick && perspective) {
+        const q = ay*ay + az*az - r*r;
+        const c = ax*ax + ay*ay + az*az - r*r;
+        for (let row = top; row <= bottom; row++) {
+          const v = (oy-row)/sy;
+          const d2 = c*((1+v*v)*r*r - (ay-v*az)**2);
+          if (d2 < -1e-12*c*c) continue;
+          const mid = ox + sx*ax*(v*ay+az)/q;
+          const extent = sx*Math.sqrt(Math.max(0, d2))/q;
+          const start = Math.max(left, Math.floor(mid-extent));
+          const end = Math.min(right, Math.ceil(mid+extent));
+          for (let col = start, k = row*width+start; col <= end; col++, k++) {
+            if (depth[k] <= front) continue;
+            const u = (col-ox)/sx;
+            const qa = 1 + u*u + v*v;
+            const qb = u*ax + v*ay + az;
+            const disc = qb*qb - qa*c;
+            if (disc < 0) continue;
+            const t = (qb-Math.sqrt(disc))/qa;
+            if (t <= near || t >= depth[k]) continue;
+            depth[k] = t;
+            if (hits) hits[k] = a+1;
+            shade(k, ca, false, (u*t-ax)/r, (v*t-ay)/r, (az-t)/r, 1);
+          }
+        }
+        return;
+      }
 
       // A long, oblique stick occupies only a thin strip of its rectangle.
       const slope = stick && !full && vb !== va ? (ub-ua)/(vb-va) : 0;
@@ -115,15 +162,7 @@ export function moleculeRaster(image: ImageData, atomCount: number, hits?: Uint3
           const lz = cap ? -cap*nz : (az+h*nz-t)/r;
           if (hits) hits[k] = 1 + (h < length*.5 ? a : b);
           const color = h < length*.5 ? ca : cb;
-          const light = (stick ? .72 : 1) * (.56 + .42*ly + .21*lz);
-          const spec = Math.max(0, .21*lx + .34*ly + .916*lz);
-          const s4 = spec*spec*spec*spec;
-          const s12 = s4*s4*s4;
-          const shine = (stick ? 28 : 116)*s12*s12*s12*s12;
-          data[4*k] = color[0]*255*light + shine;
-          data[4*k+1] = color[1]*255*light + shine;
-          data[4*k+2] = color[2]*255*light + shine;
-          data[4*k+3] = 255*fade;
+          shade(k, color, stick, lx, ly, lz, fade);
         }
       }
     }
