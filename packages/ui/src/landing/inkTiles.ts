@@ -74,7 +74,7 @@ export function loadInkTiles(): Promise<Map<string, InkTile>> {
   return pending;
 }
 
-/** Fetch the manifest when the browser is idle (the wall and finder call this on mount). */
+/** Warm the shared pose manifest when the browser is idle. */
 export function preloadInkTiles(): void {
   if (tiles || pending || typeof window === 'undefined') return;
   const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })

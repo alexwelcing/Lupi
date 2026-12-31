@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { prepareParserWorker } from '@atlas/parsers/parserWorker';
 import { useStore } from '../store';
+import { useNearViewport } from './useNearViewport';
 
 function prepareImport() {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
@@ -12,27 +13,13 @@ function prepareImport() {
 export function DropZoneSection() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
-  const [visible, setVisible] = useState(false);
-  const sectionRef = useRef<HTMLDivElement>(null);
+  const [sectionRef, visible] = useNearViewport<HTMLDivElement>('0px');
   const loading = useStore(state => state.loading);
   const loadProgress = useStore(state => state.loadProgress);
   const error = useStore(state => state.error);
   const setFile = useStore(state => state.setFile);
   const setLoading = useStore(state => state.setLoading);
   const setError = useStore(state => state.setError);
-
-  useEffect(() => {
-    const el = sectionRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) setVisible(true);
-      },
-      { threshold: 0.2 },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     const handler = (e: CustomEvent) => {

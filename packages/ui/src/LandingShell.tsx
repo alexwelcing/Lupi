@@ -12,7 +12,7 @@ export function LandingShell({
   onPrefetchViewer,
 }: {
   onEnterViewer: MountViewer;
-  /** Warm the viewer chunks once a visitor shows intent (the hero's first spin). */
+  /** Warm the viewer chunks in parallel with opening a molecule. */
   onPrefetchViewer?: () => void;
 }) {
   const { viewer } = useBrowseSession(onEnterViewer);

@@ -99,9 +99,8 @@ const RELAY_SELECTOR = '[data-lupi-relay]:not([data-ending])';
 let viewerPrefetched = false;
 
 /**
- * Warm the viewer once a visitor shows intent (the hero's first real spin or
- * hover dwell, a tile or finder pick): the same modules the real loads use,
- * so they come from cache. Skipped on Save-Data and 2G connections.
+ * A hero tap, tile or finder pick can start the viewer download alongside
+ * the molecule file. Skip this on Save-Data and 2G connections.
  */
 function prefetchViewer() {
   if (viewerPrefetched) return;

@@ -9,7 +9,7 @@ import { LandingIntentContext } from './landingIntent';
 import { beginRelay, endRelay, peekBaton, setBaton, type RelayBaton } from '../relay/baton';
 import { hasFirstFrame } from '../relay/firstFrame';
 import { hasMoleculePage, moleculePagePath } from '../moleculePage/pages';
-import { inkTileFor, inkTileSrc, inkTileViewDir, prefetchInkModel, preloadInkTiles } from './inkTiles';
+import { inkTileFor, inkTileSrc, inkTileViewDir, prefetchInkModel } from './inkTiles';
 import {
   OMOL_INDEXED_ROWS,
   findOmolPicks,
@@ -209,6 +209,12 @@ function FinderArrow() {
   );
 }
 
+// The wall already warms the shared pose manifest. Fetch only the drawing
+// a pointer or keyboard reaches, never all the matches for each keystroke.
+function warmDrawing(result: FinderResult | undefined) {
+  if (result?.kind === 'local') prefetchInkModel(result.molecule.id);
+}
+
 function finderRowContent(result: FinderResult) {
   const ink =
     result.kind === 'local' ? inkTileSrc(result.molecule.id) : result.kind === 'omol' ? result.pick.ink : null;
@@ -264,14 +270,6 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
     ? (ambiguous ? sameFormula : local).map(localResult)
     : mergeFinderResults(query, local, remote);
   const active = selection ?? (galleryOnly && results.length !== 1 ? -1 : 0);
-
-  // The ink tiles' poses arrive at idle, before a pick; the drawings of the
-  // matches on show arrive as they appear (a couple of kB each), so the relay
-  // can turn the one picked.
-  useEffect(() => preloadInkTiles(), []);
-  useEffect(() => {
-    for (const molecule of local) if (inkTileSrc(molecule.id)) prefetchInkModel(molecule.id);
-  }, [local]);
 
   useEffect(() => {
     if (!showList || galleryOnly || query.length < 2 || pubchemCid(query)) return;
@@ -362,6 +360,7 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
       setShowList(true);
       const index = Math.max(0, Math.min(active + (event.key === 'ArrowDown' ? 1 : -1), results.length - 1));
       setSelection(index);
+      warmDrawing(results[index]);
       document.getElementById(`${listId}-${index}`)?.scrollIntoView?.({ block: 'nearest' });
     } else if (event.key === 'Enter') {
       event.preventDefault();
@@ -473,6 +472,8 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
                     className="finder-row"
                     href={result.kind === 'omol' ? omolPickHref(result.pick) : moleculePagePath(result.molecule.id)}
                     aria-disabled={busy || undefined}
+                    onPointerEnter={() => warmDrawing(result)}
+                    onFocus={() => warmDrawing(result)}
                     onClick={(event) => {
                       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
                         return;
