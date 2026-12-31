@@ -12,7 +12,7 @@ import { HOME_SEO, useSeo } from '../seo';
 import './student-home.css';
 import './explore.css';
 
-export function LandingPage() {
+export function LandingPage({ onReady }: { onReady?: () => void } = {}) {
   useSeo(HOME_SEO);
   const firstVisit = useRef(true);
   useEffect(() => {
@@ -21,12 +21,14 @@ export function LandingPage() {
     // Activity restarts effects on return from 3D; let the shell restore scroll.
     if (!firstVisit.current) return;
     firstVisit.current = false;
+    // The built page already handled section links. Preserve scroll on activation.
+    if (onReady) return onReady();
     const alloy = new URLSearchParams(window.location.search).get('sample') === 'fcc-alloy-01';
     const anchor = window.location.hash.slice(1);
     const target = pairFromHash() ? 'molecules' : alloy ? 'research-samples'
       : anchor === 'learn' ? 'features' : anchor;
     if (target) document.getElementById(target)?.scrollIntoView?.({ block: 'start' });
-  }, []);
+  }, [onReady]);
   return (
     <main id="main" className="student-home explore">
       <section className="student-width explore-hero" aria-labelledby="home-title">

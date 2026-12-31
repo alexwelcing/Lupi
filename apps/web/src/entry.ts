@@ -1,6 +1,6 @@
 import type { DirectModel } from '@atlas/ui/direct/model';
 import { directModelUrl } from '@atlas/ui/direct/modelUrl';
-import { readSettingsStorage } from '@atlas/ui/settingsStorage';
+import { directSettings } from '@atlas/ui/settingsStorage';
 import { peekBaton } from '@atlas/ui/relay/baton';
 import type { DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { waitForBridge } from '@atlas/ui/direct/bridge';
@@ -9,31 +9,36 @@ type Opening = DirectViewRequest & { close(): void };
 
 async function full(opening?: Opening) {
   try {
-    const app = await import('./main');
+    const [app] = await Promise.all([import('./main'), import('./styles/global.css')]);
     await app.start(opening);
   } catch (error) {
     opening?.close();
     console.error('[lupi] Startup failed', error);
-    const retry = document.createElement('a');
-    retry.href = location.href;
-    retry.style.cssText = 'display:block;margin:20vh auto;text-align:center;color:#d5ef9c;font:16px system-ui';
-    retry.textContent = 'Couldn’t load Lupi. Retry';
-    document.querySelector('#root')!.replaceChildren(retry);
+    document.getElementById('root')!.innerHTML =
+      '<a href="" style="display:block;margin:20vh auto;text-align:center;color:#d5ef9c">Couldn’t load Lupi. Retry</a>';
   }
 }
 
 async function start() {
+  if (location.pathname !== '/' || location.hash || window.parent !== window || window.opener) return full();
+  if (import.meta.env.PROD && !location.search) {
+    try {
+      const home = await import('./home');
+      if (!location.search && !location.hash) return home.showHome(directModelUrl);
+    } catch (error) {
+      console.warn('[lupi] Starting the regular Home page', error);
+    }
+    return full();
+  }
   // Leave saved views, renderer options, drawing handoffs, embeds, URL tools
   // and files with any non-default chemistry to the regular viewer.
   const params = new URLSearchParams(location.search);
   const id = params.get('sim');
-  if (location.pathname !== '/' || location.hash || params.size !== 1 ||
-      window.parent !== window || window.opener) return full();
+  if (params.size !== 1) return full();
   const url = directModelUrl(id);
   if (!url || peekBaton()) return full();
-  const settings = readSettingsStorage();
-  const delta = settings?.persist ? settings.delta : {};
-  if (delta.ink || delta.eco || delta.bt || delta.bc || delta.brp) return full();
+  const delta = directSettings();
+  if (!delta) return full();
 
   const href = location.href;
   const controller = new AbortController();

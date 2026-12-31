@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { moleculeRaster } from '@atlas/scene/moleculeRaster';
 import { createSurface } from './surface';
 import { homeOpening } from './homeOpening';
-import * as comfort from '../motion/comfort';
+import * as comfort from '../motion/comfortState';
 import type { DirectStructure } from './model';
 
 it('matches an uncropped view after interrupting a refinement and moving the molecule', () => {

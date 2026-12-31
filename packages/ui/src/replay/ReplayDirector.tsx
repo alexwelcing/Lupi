@@ -31,7 +31,7 @@ import { playStore, type PlayVerb } from '../play/playStore';
 import { registerPlayDevHook } from '../play/devHooks';
 import { getToyReplaySink } from '../play/toyTape';
 import { hasFirstFrame, onFirstFrame } from '../relay/firstFrame';
-import { moleculePageIdFor } from '../moleculePage/pages';
+import { moleculePageIdFor } from '../moleculePage/pageLookup';
 import { consumeIntakeFailure } from './intake';
 import { installMomentDetector, offerMoment } from './moments';
 import { clipProgress, isClipRendering, lastClipReport, setClipScale, subscribeClipRendering } from './offlineClip';

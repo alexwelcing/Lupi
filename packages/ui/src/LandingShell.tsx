@@ -10,12 +10,14 @@ import './landing/student-home.css';
 export function LandingShell({
   onEnterViewer,
   onPrefetchViewer,
+  onReady,
 }: {
   onEnterViewer: MountViewer;
+  onReady?: (enter: () => void) => void;
   /** Warm the viewer chunks in parallel with opening a molecule. */
   onPrefetchViewer?: (galleryId?: string) => void;
 }) {
-  const { viewer } = useBrowseSession(onEnterViewer);
+  const { viewer, enterViewer } = useBrowseSession(onEnterViewer);
   const landingIntent = useMemo(
     () => ({ prefetchViewer: (id?: string) => onPrefetchViewer?.(id) }),
     [onPrefetchViewer],
@@ -32,7 +34,7 @@ export function LandingShell({
         </a>
         {!viewer && <SiteHeader current="home" />}
         <Activity mode={viewer ? 'hidden' : 'visible'}>
-          <LandingPage />
+          <LandingPage onReady={onReady && (() => onReady(enterViewer))} />
         </Activity>
       </div>
       {viewer}

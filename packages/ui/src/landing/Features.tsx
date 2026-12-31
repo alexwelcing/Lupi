@@ -1,21 +1,13 @@
-import { useState } from 'react';
+import { copyEndpoint } from './siteControls';
 
 const repo = 'https://github.com/alexwelcing/Lupi';
 
 /** An MCP URL is a server address for a client, not a page to visit. */
 function Endpoint({ path }: { path: string }) {
   const address = 'https://lupi.live/' + path;
-  const [label, setLabel] = useState('Copy URL');
   return <div className="server-address">
     <code>{address}</code>
-    <button type="button" aria-live="polite" onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(address);
-        setLabel('Copied');
-      } catch {
-        setLabel('Select the URL to copy');
-      }
-    }} onBlur={() => setLabel('Copy URL')}>{label}</button>
+    <button type="button" ref={copyEndpoint} aria-live="polite" suppressHydrationWarning>Copy URL</button>
   </div>;
 }
 

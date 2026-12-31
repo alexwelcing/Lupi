@@ -1,7 +1,10 @@
 /** Gallery drawings and the geometry used to turn them while the viewer loads. */
-import { getElementSpecBySymbol } from '@atlas/core';
+import { getElementSpecBySymbol } from '@atlas/core/elements';
 import { hasMoleculePage, MOLECULE_PAGE_IDS, moleculeInkPath } from '../moleculePage/pages';
 import { inkViewDir, type InkModel, type InkPose } from '../moleculePage/ink';
+import { fetchInkModel, inkModelFor } from './inkModels';
+
+export { inkModelFor, inkModelPath } from './inkModels';
 
 export interface InkTile {
   /** The drawing's opening pose (radians). */
@@ -37,63 +40,14 @@ export function inkTileViewDir(tile: InkTile): [number, number, number] {
   return inkViewDir(tile.pose);
 }
 
-// ─── The drawing's model ─────────────────────────────────────────────
-
-const models = new Map<string, InkModel>();
-const modelPending = new Map<string, Promise<InkModel | null>>();
-
-/** `/og/m/<id>-ink.json`: the drawing's model. */
-export function inkModelPath(id: string): string {
-  return `/og/m/${encodeURIComponent(id)}-ink.json`;
-}
-
-function isInkModel(raw: unknown): raw is InkModel {
-  const m = raw as Partial<InkModel> | null;
-  if (!m || !Array.isArray(m.p) || !Array.isArray(m.k) || !Array.isArray(m.kinds) ||
-      !Array.isArray(m.b) || !Array.isArray(m.detents)) return false;
-  const { p, k, kinds, b, bk, radius, opening } = m;
-  const indices = (values: number[], limit: number) =>
-    values.every(i => Number.isInteger(i) && i >= 0 && i < limit);
-
-  // Both the static image and the turntable dereference these arrays.
-  return k.length > 0 && p.length === k.length * 3 && p.every(Number.isFinite)
-    && indices(k, kinds.length) && b.length % 2 === 0 && indices(b, k.length)
-    && (bk === undefined || (Array.isArray(bk) && bk.length * 2 === b.length && indices(bk, 3)))
-    && kinds.every(kind => /^[A-Z][a-z]?$/.test(kind?.s) && /^#[a-f0-9]{6}$/i.test(kind?.c)
-      && Number.isFinite(kind.r) && kind.r > 0)
-    && typeof radius === 'number' && Number.isFinite(radius) && radius > 0
-    && Number.isFinite(opening?.azimuth) && Number.isFinite(opening?.elevation)
-    && m.detents.every(d => Number.isFinite(d?.azimuth) && Number.isFinite(d?.elevation) && typeof d.label === 'string');
-}
-
-/** Fetch a molecule's drawing model once (null when it has no page or the fetch fails). */
+/** Previews can trust their build-generated id. Arbitrary gallery picks may have no page. */
 export function loadInkModel(id: string): Promise<InkModel | null> {
-  const known = models.get(id);
-  if (known) return Promise.resolve(known);
-  const inFlight = modelPending.get(id);
-  if (inFlight) return inFlight;
-  if (!hasMoleculePage(id) || typeof fetch === 'undefined') return Promise.resolve(null);
-  const request = fetch(inkModelPath(id), { credentials: 'same-origin' })
-    .then((response) => (response.ok ? response.json() : null))
-    .then((raw) => {
-      if (!isInkModel(raw)) return null;
-      models.set(id, raw);
-      return raw;
-    })
-    .catch(() => null)
-    .finally(() => modelPending.delete(id));
-  modelPending.set(id, request);
-  return request;
+  return hasMoleculePage(id) ? fetchInkModel(id) : Promise.resolve(null);
 }
 
 /** Start fetching a tile's model (a finger or pointer reached it). */
 export function prefetchInkModel(id: string): void {
   void loadInkModel(id);
-}
-
-/** The drawing model when it has arrived. */
-export function inkModelFor(id: string): InkModel | null {
-  return models.get(id) ?? null;
 }
 
 /**

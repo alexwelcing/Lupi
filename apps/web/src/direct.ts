@@ -16,9 +16,12 @@ export function openDirect(
   delta: Record<string, unknown>,
   signal: AbortSignal,
   activate: (request?: DirectViewRequest) => void,
+  drawing?: (structure: DirectStructure, camera: ReturnType<typeof cameraPreferences>) => Parameters<typeof createSurface>[4],
 ) {
-  return openStructure(model.title, model.hasPage ? model.id : null, unpack(model),
-    cameraPreferences(delta), signal, (pose, command) => activate({
+  const structure = unpack(model);
+  const camera = cameraPreferences(delta);
+  return openStructure(model.title, model.hasPage ? model.id : null, structure,
+    drawing ? drawing(structure, camera) : camera, signal, (pose, command) => activate({
       id: model.id, source: new Blob([model.source], { type: 'text/plain' }), pose, command,
     }));
 }

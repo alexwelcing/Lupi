@@ -49,3 +49,10 @@ export function cameraPreferences(s: Record<string, unknown>) {
     cameraFov: sanitizeNumberRange(s.fov, 50, 1, 179),
   };
 }
+
+/** Changes to the bond recipe or rendering mode require the full viewer. */
+export function directSettings() {
+  const settings = readSettingsStorage();
+  const delta = settings?.persist ? settings.delta : {};
+  return delta.ink || delta.eco || delta.bt || delta.bc || delta.brp ? null : delta;
+}
