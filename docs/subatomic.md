@@ -5,9 +5,11 @@
 Choose **Fields** (the stacked layers on phones), then **Density** or
 **Potential**. Select an atom to pass a camera-facing slice through its
 position. Rotation, pan, zoom and selection use the existing viewer camera.
-The legend gives the units, spacing and site. It labels a representative
-isotope as an example when the source has no mass number. Playback pauses
-when opening the layer. Resuming playback or loading another file closes it.
+The scale shows units and the model name. Tap it to expand or collapse the
+site and spacing details. These start collapsed on short screens. When the
+source lacks a mass number, the legend labels the isotope as an example.
+Opening the layer pauses playback. Resuming playback or loading another
+file closes it.
 The layer is local to this inspection and excluded from saved thumbnails.
 
 The live layer uses the same whole-frame neutral free-atom reference on
@@ -83,9 +85,11 @@ types do not acquire invented elements.
 
 Above 128 atoms, frames with known elements and distances in Å use a
 whole-frame neutral free-atom reference. A worker computes both scalar
-fields once. Every supplied site contributes, including hidden atoms. The
-calculation omits periodic copies, net charge and charge transfer. For
-example, the salt benchmark uses neutral Na and Cl. Its potential cannot
+fields together. With **Fields** open, the inspector shares that worker and
+its grid. Returning to the molecule keeps the current slice. Closing the last
+view releases the worker. Every supplied site contributes, including hidden
+atoms. The calculation omits periodic copies, net charge and charge transfer.
+The salt benchmark uses neutral Na and Cl. Its potential cannot
 predict an ionic crystal's electric field, lattice energy or bond strength.
 The particle inventory still reports ΣZ − charge for the input frame.
 
@@ -116,9 +120,10 @@ result together. Display refresh and physical input latency are separate.
 While navigating a fully loaded, single-frame matte diagram, the viewer
 can group atoms in spatial cells. The threshold is 400,000 sites, or
 100,000 on software and the lowest device tier. Each visible site
-contributes to its cell's count, centroid, spread and mean color. A label
-identifies the grouped preview. A stationary camera returns to individual
-atoms. The grouping is for display only. Field calculations, picking,
+contributes to its cell's count, centroid, spread and mean color. During motion,
+the renderer can skip a group's pixels if nearer geometry already covers
+its entire projected area. A label identifies the grouped preview. Individual
+atoms return when motion stops. Field calculations, picking,
 measurements and captures keep the source geometry. Bonds, special
 materials, active vector overlays and trajectories keep the regular path.
 

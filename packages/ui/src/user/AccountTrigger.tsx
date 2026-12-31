@@ -21,10 +21,10 @@ export function AccountTrigger({ compact, expanded = false, signedInColor, loadi
     gap: 7,
     width: compact ? 40 : undefined,
     minHeight: 40,
-    padding: compact ? 0 : '9px 14px',
-    color: '#edf3e6',
-    background: '#23352b',
-    border: '1px solid #556b59',
+    padding: compact ? 0 : '0 12px',
+    color: expanded ? '#142619' : '#edf3e6',
+    background: expanded ? '#d5ef9c' : '#23352b',
+    border: '1px solid #425849',
     borderRadius: 7,
     cursor: loading ? 'wait' : 'pointer',
     font: '500 13px/1.4 system-ui,sans-serif',
@@ -38,7 +38,7 @@ export function AccountTrigger({ compact, expanded = false, signedInColor, loadi
   ) : 'Account';
   if (loading) return (
     <span role="status" aria-label="Loading account…" style={style}>
-      {compact ? label : 'Loading account…'}
+      {label}
     </span>
   );
   return (

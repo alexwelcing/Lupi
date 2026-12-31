@@ -7,6 +7,7 @@ import { LUPI_JOB, LUPI_PHASE, registerCaptureGuard, requestLupiFrames } from '@
 import { detailQueue, fieldSlice, OVERLAY_STYLES, RAMPS, RAMP_SIZE, type FieldLayer, type Slice } from './fieldSlice';
 import { createFieldSurface } from './fieldSurface';
 import { subscribeVolume, type VolumeSession } from './volumeSession';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import './fieldOverlay.css';
 
 export type { FieldLayer };
@@ -166,6 +167,7 @@ function gradient(layer: FieldLayer) {
 const gradients = { density: gradient('density'), potential: gradient('potential') };
 
 export function FieldLegend({ layer, status }: { layer: FieldLayer; status: FieldOverlayStatus | null }) {
+  const shortScreen = useMediaQuery('(max-height: 500px) and (max-width: 900px)');
   if (!status) return <div role="status">Building the whole-frame field…</div>;
   if (status.kind === 'error') return <div role="alert">{status.message}</div>;
   if (status.kind === 'paused') return <div role="status">Field paused while atoms move.</div>;
@@ -173,24 +175,30 @@ export function FieldLegend({ layer, status }: { layer: FieldLayer; status: Fiel
   const style = OVERLAY_STYLES[layer];
   const { symbol, massNumber, protons, neutrons, isotopeSource } = status.nucleus;
   return (
-    <div className="sub-live-key">
-      <div className="sub-live-title">
-        <strong>{layer === 'density' ? 'Electron density' : 'Electrostatic potential'}</strong>
-        <span>log · {style.units}</span>
-      </div>
-      <div className="sub-live-ramp" style={{ background: gradients[layer] }} />
-      <div className="sub-live-ticks">
-        <span>0</span>
-        {style.contours.map(tick => <span key={tick} style={{ left: style.fraction(tick)*100 + '%' }}>{tick}</span>)}
-        <span>{style.limit}+</span>
-      </div>
+    <details className="sub-live-key" open={!shortScreen} onToggle={event => {
+      // A short landscape panel has room for the key or the model notes.
+      const panel = event.currentTarget.parentElement;
+      if (shortScreen && panel) panel.scrollTop = event.currentTarget.open ? panel.scrollHeight : 0;
+    }}>
+      <summary>
+        <span className="sub-live-title">
+          <strong>{layer === 'density' ? 'Electron density' : 'Electrostatic potential'}</strong>
+          <span>log · {style.units}</span>
+        </span>
+        <span className="sub-live-ramp" style={{ background: gradients[layer] }} />
+        <span className="sub-live-ticks">
+          <span>0</span>
+          {style.contours.map(tick => <span key={tick} style={{ left: style.fraction(tick)*100 + '%' }}>{tick}</span>)}
+          <span>{style.limit}+</span>
+        </span>
+        <span className="sub-live-model">Neutral free atoms · {status.count.toLocaleString()} total</span>
+      </summary>
       <div>Slice at <strong>{status.site}</strong> · Select an atom to move it.</div>
       <div>{symbol}-{massNumber}{isotopeSource !== 'explicit' && ' example'}
         {' · '}{protons} {protons === 1 ? 'proton' : 'protons'} · {neutrons} {neutrons === 1 ? 'neutron' : 'neutrons'}</div>
       <div>{status.kind === 'direct' ? 'Direct samples' : 'Smoothed grid'} · {fmt(status.step)} Å spacing
         {status.kind === 'grid' && ' · σ ' + fmt(status.sigma) + ' Å'}</div>
-      <div>Neutral free atoms · {status.count.toLocaleString()} total</div>
       <div>No charge transfer{status.charged && ' or net charge'}.{status.periodic && ' No periodic copies.'}</div>
-    </div>
+    </details>
   );
 }
