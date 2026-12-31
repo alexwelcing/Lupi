@@ -18,9 +18,9 @@ export function openDirect(
   signal: AbortSignal,
   activate: (request?: DirectViewRequest) => void,
 ) {
-  // A missing graphics API has its own recovery UI. Don't allocate a probe
-  // context on browsers that already expose WebGPU.
-  if (!navigator.gpu && !canCreateWebGL2Context()) {
+  // navigator.gpu can exist even when no adapter is available. Without
+  // WebGL2, let the regular viewer resolve WebGPU or show its recovery UI.
+  if (!canCreateWebGL2Context()) {
     activate();
     return;
   }
