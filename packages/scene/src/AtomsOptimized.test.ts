@@ -112,7 +112,10 @@ describe('AtomsOptimized material resource policy', () => {
     const tier2 = atomMaterialForTier(resources, 2);
     expect(atomMaterialForTier(resources, 0)).toBe(tier0);
     expect(tier2).not.toBe(tier0);
-    for (const material of [tier0, atomMaterialForTier(resources, 1), tier2]) {
+    const lit = atomMaterialForTier(resources, 2, false, false);
+    expect(atomMaterialForTier(resources, 2, false, false)).toBe(lit);
+    expect(lit).not.toBe(tier2);
+    for (const material of [lit, tier0, atomMaterialForTier(resources, 1), tier2]) {
       expect((material as { isMeshBasicNodeMaterial?: boolean }).isMeshBasicNodeMaterial).toBe(true);
       expect(material.vertexNode).toBeTruthy();
       expect(material.depthNode).toBeTruthy();
@@ -241,7 +244,7 @@ describe('AtomsOptimized material resource policy', () => {
       const mesh = renderer.scene.findByType('Mesh').instance as AtomMesh;
       const position = mesh.geometry.attributes[ATOM_ATTR.position] as THREE.InstancedBufferAttribute;
       const data = mesh.geometry.attributes[ATOM_ATTR.data] as THREE.InstancedBufferAttribute;
-      expect(position.array.byteLength + data.array.byteLength).toBeLessThanOrEqual(16 * 1024);
+      expect(position.array.byteLength + data.array.byteLength).toBeLessThanOrEqual(16 * 16);
       expect(position.usage).not.toBe(THREE.DynamicDrawUsage);
       expect(data.usage).not.toBe(THREE.DynamicDrawUsage);
 
@@ -292,6 +295,14 @@ describe('AtomsOptimized material resource policy', () => {
       expect(Array.from((palette.image.data as Uint8Array).slice(0, 3))).toEqual([18, 52, 86]);
       expect((radii.image.data as Float32Array)[0]).toBeGreaterThan(0);
       expect((radii.image.data as Float32Array)[1]).toBe(0);
+
+      const dispose = vi.spyOn(mesh.geometry, 'dispose');
+      const small = makeFrame();
+      await renderer.update(React.createElement(AtomsOptimized, { frame: small }));
+      expect(dispose).toHaveBeenCalled();
+      expect(mesh.geometry.instanceCount).toBe(small.natoms);
+      expect(mesh.geometry.attributes[ATOM_ATTR.position].count).toBeLessThanOrEqual(16);
+      expect(mesh.geometry.attributes[ATOM_ATTR.position].array.slice(0, 6)).toEqual(small.positions);
     } finally {
       await renderer.unmount();
     }

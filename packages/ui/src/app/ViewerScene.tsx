@@ -55,7 +55,7 @@ import { LiveField, type FieldLayer, type FieldOverlayStatus } from './LiveField
 import { usePlayStore } from '../play/playStore';
 import { DisplayFollowDriver } from '../play/displayFollow';
 import { AtomGlowDriver } from '../play/AtomGlowDriver';
-import { InkLookDriver } from '../ink/InkLookDriver';
+import { InkLookDriver, opensInInk } from '../ink/InkLookDriver';
 import { CameraToys } from '../camera/CameraToys';
 import { ReplayDirector } from '../replay/ReplayDirector';
 import { FoilDriver } from '../remix/FoilDriver';
@@ -177,8 +177,8 @@ interface SpecimenShadowProps {
 /**
  * The Specimen floor shadow: a CPU splat of the visible atoms (one blurred
  * canvas per recompute; see LupiContactShadow) whose penumbra widens with
- * height and leans away from the key light. The 1024 px mask for small
- * molecules, half for medium scenes, none once the scene is dense enough
+ * height and leans away from the key light. The mask grows with the
+ * structure and is disabled once the scene is dense enough
  * that the splat would stall the main thread. During playback `frames={0}`
  * keeps the last mask instead of re-splatting per frame.
  */
@@ -196,6 +196,7 @@ const SpecimenShadow = memo(function SpecimenShadow({
     () => specimenShadowSkew(keyLightAzimuth, keyLightElevation),
     [keyLightAzimuth, keyLightElevation],
   );
+  const capturing = useStore(s => s.exportRequest.type !== null);
   if (!specimenShadowEnabled(atomCount)) return null;
 
   return (
@@ -205,7 +206,7 @@ const SpecimenShadow = memo(function SpecimenShadow({
       blur={SPECIMEN_SHADOW.blur}
       far={placement.far}
       opacity={opacity}
-      resolution={specimenShadowResolution(atomCount)}
+      resolution={specimenShadowResolution(atomCount, capturing)}
       frames={playing ? 0 : 1}
       color={SPECIMEN_SHADOW.color}
       frame={frame}
@@ -506,17 +507,27 @@ export function ViewerScene({
   // The ordinary static diagram can use a depth-buffered software raster
   // instead. Explicit effects and deterministic exports keep the full shader.
   const softwareDevice = useSoftwareAtoms();
-  const stillScene = useStore(s => s.inkStyle === 'off' && s.exportRequest.type === null
+  const look = useStore(s => s.exportRequest.type === null
     && !s.fullSceneEffects ? s.materialScene : null);
   const motion = usePlayStore(s => s.verb !== 'orbit' || s.displaced);
   const finish = useRemixStore(shownFinish);
+  // An opening drawing uses ink even with the Illustrate switch off.
+  // Retain the full program after first use to cover the outgoing fades.
+  const ink = useStore(s => s.inkStyle !== 'off');
+  const [artEnabled, enableArt] = useState(false);
+  const trajectory = file?.trajectory;
+  const drawing = useMemo(() => trajectory && opensInInk(trajectory), [trajectory]);
+  const artEffects = artEnabled || ink || Boolean(finish) || drawing;
+  useEffect(() => {
+    if (artEffects) enableArt(true);
+  }, [artEffects]);
   const staticScene = Boolean(
-    currentFrame && frameCount === 1 && fullyLoaded && !playing && !interpolatedNextFrame
+    currentFrame && frameCount === 1 && fullyLoaded && !playing && !interpolatedNextFrame && !ink
     && colorMode !== 'property' && atomTexture === 'none' && !effectOverrides
     && !activeVectorField && !ghostFile && !etchTexture && !motion && !finish && !isExportingQuickLook
     && filterShellShape === 'off',
   );
-  const diagram = stillScene === 'blueprint' && postprocessPreset === 'diagram' && materialPreset === 'matte';
+  const diagram = look === 'blueprint' && postprocessPreset === 'diagram' && materialPreset === 'matte';
   const staticDiagram = staticScene && diagram && currentFrame!.natoms >= 100_000 && !bondRenderPlan.available;
   const software = softwareDevice && staticDiagram;
   // Keep native detail on capable hardware below the very-large tier.
@@ -607,7 +618,6 @@ export function ViewerScene({
     // currentFrame only gates presence; placement follows the global bounds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(currentFrame), shadowFrameBounds, filterShellOn, floorShadowOn, shadowCell, shadowRadius]);
-  const atomQualityTier: AtomQualityTier = deviceQualityTier === 0 ? 0 : deviceQualityTier === 1 ? 1 : 2;
   const atomCullPixelRadius = software
     ? 0
     : clusters
@@ -632,8 +642,16 @@ export function ViewerScene({
   const bondsDrawn = Boolean(bondRenderPlan.available && renderedFrame && loadedAtomCount >= renderedFrame.natoms);
   // A few large, lit spheres can be more expensive than thousands of small
   // ones on software adapters. Use the exact drawn bonds, never re-infer.
-  const specimen = stillScene === 'specimen' && (materialPreset === 'plastic' || materialPreset === 'default')
+  const specimen = look === 'specimen' && (materialPreset === 'plastic' || materialPreset === 'default')
     && (postprocessPreset === 'paper' || postprocessPreset === 'editorial' || postprocessPreset === 'studio');
+  // CPU-backed browsers can spend seconds baking an environment map for
+  // a single sphere. Use the phone's analytic lighting on the plain looks.
+  // Full effects, authored textures, other looks and captures keep their tier.
+  const plainLighting = useStore(s => s.environmentPreset === 'softbox' || s.environmentPreset === 'none');
+  const analyticLighting = softwareDevice && plainLighting && (specimen || diagram) && !effectOverrides
+    && atomTexture === 'none' && !isExportingQuickLook && !finish;
+  const atomQualityTier: AtomQualityTier = analyticLighting || deviceQualityTier === 0
+    ? 0 : deviceQualityTier === 1 ? 1 : 2;
   const moleculeNavigation = softwareDevice && staticScene && currentFrame === renderedFrame && (specimen || diagram)
     && currentFrame!.natoms < 100_000 && bondColorMode === 'type'
     && bgMedia.kind === 'gradient' && !bgProcedural && bgTop === bgBottom
@@ -793,6 +811,7 @@ export function ViewerScene({
             etchAtomId={etchAtomId}
             artifactSpecId={artifactSpecId}
             qualityTier={atomQualityTier}
+            artEffects={artEffects}
             cullPixelRadius={atomCullPixelRadius}
             occlusion={atomOcclusion}
             occlusionStrength={ATOM_OCCLUSION_STRENGTH}
@@ -828,6 +847,7 @@ export function ViewerScene({
             frameIndex={interpolatedFrameKey}
             liveStateRef={liveStateRef}
             qualityTier={atomQualityTier}
+            artEffects={artEffects}
             cullPixelRadius={atomCullPixelRadius}
             maxBondLength={bondRenderPlan.cutoff}
             tolerance={bondTolerance}

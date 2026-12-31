@@ -286,6 +286,8 @@ export interface AtomImpostorMaterialOptions {
    * for geometries whose target is its own buffer (see the file header).
    */
   interpolate: boolean;
+  /** Compile the illustration and foil graphs only when needed. */
+  artEffects?: boolean;
   /** From `createAtomImpostorUniforms`; shared by the tiers of one layer. */
   uniforms: AtomImpostorUniforms;
   lights: LupiLightUniforms;
@@ -299,6 +301,7 @@ export interface AtomImpostorMaterialOptions {
  */
 export function createAtomImpostorMaterial({
   tier,
+  artEffects = true,
   interpolate,
   uniforms,
   lights,
@@ -375,7 +378,7 @@ export function createAtomImpostorMaterial({
   // every capture (the offset is exactly zero there).
   const vContactFade: N = varying(smoothstep(0.08, 0.8, length(displayOffset)).oneMinus(), 'vContactFade');
   // The Foil reveal (x revealed, y the passing glint); constant once revealed.
-  const vFoilSweep: N = varying(lupiFoilSweep(viewCenter), 'vFoilSweep');
+  const vFoilSweep: N = artEffects && varying(lupiFoilSweep(viewCenter), 'vFoilSweep');
 
   // ── Fragment ────────────────────────────────────────────────────────
   // The hit is built once and first materialized by the depth prelude, which
@@ -476,10 +479,9 @@ export function createAtomImpostorMaterial({
     // The Light Fuse (tsl/inkFuse.ts): per fragment while a fuse runs, the
     // front reaching this atom at its hop, and its ember; exactly `uInkMix`
     // and no ember otherwise.
-    const fuse: N = (lupiFuse(inkMix, lupiAtomFuseHop(vAtomId), lupiFuseSurfacePoint(hit.xyz)) as N).toVar();
-    const fusedMix: N = fuse.x;
+    const fuse: N = artEffects && (lupiFuse(inkMix, lupiAtomFuseHop(vAtomId), lupiFuseSurfacePoint(hit.xyz)) as N).toVar();
     const lit = vec3(0).toVar();
-    If(inkMix.lessThan(1.0), () => {
+    const lightSurface = () => {
       lit.assign(lupiSurface(
         {
           normal,
@@ -499,8 +501,10 @@ export function createAtomImpostorMaterial({
         env,
         tier,
       ) as N);
-    });
-    If(inkMix.greaterThan(0.0), () => {
+    };
+    if (artEffects) If(inkMix.lessThan(1.0), lightSurface);
+    else lightSurface();
+    if (artEffects) If(inkMix.greaterThan(0.0), () => {
       // Pixels from the hit to the disc's silhouette: R·(1 − sin θ) on screen.
       const inkEye: N = select(isOrtho, vec3(0.0, 0.0, 1.0), normalize(hit.xyz.negate()));
       const facing: N = clamp(dot(normal, inkEye), 0.0, 1.0).toVar();
@@ -520,7 +524,7 @@ export function createAtomImpostorMaterial({
         },
         lights,
       ) as N;
-      lit.assign(mix(lit, ink, fusedMix));
+      lit.assign(mix(lit, ink, fuse.x));
     });
 
     // Etched annotation: the view-space normal is the stamp UV (the text
@@ -536,6 +540,9 @@ export function createAtomImpostorMaterial({
     const etched: N = mix(lit, lit.mul(0.32), etch);
     const toEye: N = select(isOrtho, vec3(0.0, 0.0, 1.0), normalize(hit.xyz.negate()));
     const facing: N = dot(normal, toEye).toVar();
+    // Hover / selection / grab rim and the heat tint (zero in captures).
+    const glow = lupiAtomGlow(vGlow, facing);
+    if (!artEffects) return vec4(etched.add(glow), 1.0);
     // A Remix code's Foil finish (exactly `etched` without one, and in captures).
     const shaded: N = lupiFoilFinish({
       lit: etched,
@@ -545,12 +552,10 @@ export function createAtomImpostorMaterial({
       pixelRadius: vPixelRadius,
       sweep: vFoilSweep,
       // The Illustrate look is a drawing: a finish steps aside as ink comes in.
-      mute: fusedMix,
+      mute: fuse.x,
     });
     // The fuse's ember along its front (zero in captures, which run no fuse).
     const embered: N = lupiFuseEmber(shaded, fuse.y);
-    // Hover / selection / grab rim and the heat tint (zero in captures).
-    const glow = lupiAtomGlow(vGlow, facing);
     return vec4(embered.add(glow), 1.0);
   }) as N)();
 

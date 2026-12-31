@@ -136,18 +136,21 @@ describe('bond inference backend fallback', () => {
     } finally { await renderer.unmount(); }
   });
 
-  it('keeps 128 atoms synchronous and resumes worker inference at 129', async () => {
+  it('keeps 128 atoms synchronous and resizes for the settled worker result at 129', async () => {
     const makeFrame = (natoms: number): Frame => {
       const positions = new Float32Array(natoms * 3);
-      for (let i = 0; i < natoms; i++) positions[3 * i] = Math.floor(i / 2) * 4 + (i % 2) * 1.2;
+      // Only the first pair is within range in the sparse worker case.
+      for (let i = 0; i < natoms; i++) {
+        positions[3 * i] = natoms > 128 && i >= 2 ? 4 * i : Math.floor(i / 2) * 4 + (i % 2) * 1.2;
+      }
       return {
         ...inferableFrame(), periodic: false, natoms, positions,
         ids: Int32Array.from({ length: natoms }, (_, i) => i + 1), types: new Int32Array(natoms).fill(6),
       };
     };
     const onBondsUpdate = vi.fn();
-    const render = (natoms: number) => React.createElement(Bonds, {
-      frame: makeFrame(natoms), singleFrame: true, useGpu: false, inferenceAllowed: true,
+    const render = (natoms: number, hiddenAtomTypes?: Set<number>) => React.createElement(Bonds, {
+      frame: makeFrame(natoms), singleFrame: true, useGpu: false, inferenceAllowed: true, hiddenAtomTypes,
       recipe: 'lupi-bonds.distance.v1', onBondsUpdate,
     });
     const renderer = await ReactThreeTestRenderer.create(render(128));
@@ -156,8 +159,34 @@ describe('bond inference backend fallback', () => {
       expect(report).toMatchObject({ source: 'cpu', count: 64 });
       expect(sameArtifactBondPairs(report.detail.distance.pairs, Int32Array.from({ length: 128 }, (_, i) => i), 128)).toBe(true);
       expect(fallbackMocks.deliverWorkerMessage).toBeNull();
+      const mesh = renderer.scene.children[0].instance as THREE.Mesh<THREE.InstancedBufferGeometry>;
+      const large = mesh.geometry;
+      expect(large.instanceCount).toBe(64);
+      const dispose = vi.spyOn(large, 'dispose');
+      await renderer.update(render(128, new Set([6])));
+      expect(mesh.geometry.instanceCount).toBe(0);
+      expect(mesh.geometry).toBe(large);
       await renderer.update(render(129));
       await vi.waitFor(() => expect(fallbackMocks.workerPostMessage).toHaveBeenCalledTimes(1));
+      expect(mesh.geometry).toBe(large);
+      const { requestId } = fallbackMocks.workerPostMessage.mock.calls[0][0] as { requestId: number };
+      await ReactThreeTestRenderer.act(async () => {
+        fallbackMocks.deliverWorkerMessage?.({
+          requestId, bondPairs: Int32Array.of(0, 1), distances: Float32Array.of(1.2),
+        });
+      });
+      expect(mesh.geometry.instanceCount).toBe(1);
+      expect(dispose).toHaveBeenCalled();
+      expect(mesh.geometry.attributes[BOND_ATTR.end].count).toBeLessThanOrEqual(16);
+      expect(mesh.geometry.attributes[BOND_ATTR.pair].array.slice(0, 2)).toEqual(Float32Array.of(0, 1));
+
+      await renderer.update(render(128));
+      expect(mesh.geometry.instanceCount).toBe(64);
+      const retire = vi.spyOn(mesh.geometry, 'dispose');
+      await renderer.update(render(2));
+      expect(retire).toHaveBeenCalled();
+      expect(mesh.geometry.instanceCount).toBe(1);
+      expect(mesh.geometry.attributes[BOND_ATTR.end].count).toBeLessThanOrEqual(16);
     } finally { await renderer.unmount(); }
   });
 
@@ -567,11 +596,15 @@ describe('bond inference backend fallback', () => {
 
       const mesh = renderer.scene.findByType('Mesh').instance as THREE.Mesh<THREE.InstancedBufferGeometry>;
       const end = mesh.geometry.attributes[BOND_ATTR.end] as THREE.InstancedBufferAttribute;
-      expect(end.count).toBeLessThanOrEqual(1024);
+      expect(end.count).toBeLessThanOrEqual(16);
+      const arrays = new Set<THREE.TypedArray>();
       for (const name of Object.values(BOND_ATTR)) {
         const attribute = mesh.geometry.attributes[name] as THREE.InstancedBufferAttribute;
+        arrays.add(attribute.array);
         expect(attribute.usage).not.toBe(THREE.DynamicDrawUsage);
       }
+      // Static interpolation targets alias their endpoint arrays.
+      expect([...arrays].reduce((sum, array) => sum + array.byteLength, 0)).toBeLessThanOrEqual(16 * 44);
       const version = end.version;
 
       // The same pair on a frame where the atoms moved apart: drawn collapsed.

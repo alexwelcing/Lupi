@@ -153,6 +153,8 @@ export interface AtomsOptimizedProps {
   /** Fragment-shader complexity requested by the device profile. The
    *  renderer lowers it further for very large atom counts. */
   qualityTier?: AtomQualityTier;
+  /** Include the optional Illustrate, Fuse and Foil shader branches. */
+  artEffects?: boolean;
   /** Atoms whose projected radius is below this many device pixels are
    *  culled in the vertex stage. 0 disables culling. */
   cullPixelRadius?: number;
@@ -519,7 +521,7 @@ export function buildColormapTexture(
 
 // Keep the initial allocation small for gallery molecules. Larger frames
 // still reserve headroom and grow geometrically.
-const MIN_CAPACITY = 1024;
+const MIN_CAPACITY = 16;
 /** Longest wait for idle time before the picking spatial hash is built anyway. */
 const SPATIAL_HASH_IDLE_TIMEOUT_MS = 750;
 /** Capacity headroom shrinks for very large scenes: 20% of 10M atoms is a
@@ -545,12 +547,8 @@ export interface AtomImpostorResources {
   uniforms: AtomImpostorUniforms;
   lights: ReturnType<typeof createLupiLightUniforms>;
   env: ReturnType<typeof createLupiEnvBinding>;
-  /** Keyed by `atomMaterialKey(tier, interpolate)`. */
+  /** Keyed by quality, interpolation and optional effects. */
   materials: Map<string, MeshBasicNodeMaterial>;
-}
-
-function atomMaterialKey(tier: AtomQualityTier, interpolate: boolean): string {
-  return `${tier}${interpolate ? ':lerp' : ''}`;
 }
 
 export function createAtomImpostorResources(): AtomImpostorResources {
@@ -580,13 +578,15 @@ export function atomMaterialForTier(
   resources: AtomImpostorResources,
   tier: AtomQualityTier,
   interpolate = false,
+  artEffects = true,
 ): MeshBasicNodeMaterial {
-  const key = atomMaterialKey(tier, interpolate);
+  const key = `${tier}${interpolate ? ':lerp' : ''}${artEffects ? '' : ':lit'}`;
   let material = resources.materials.get(key);
   if (!material) {
     material = createAtomImpostorMaterial({
       tier,
       interpolate,
+      artEffects,
       uniforms: resources.uniforms,
       lights: resources.lights,
       env: resources.env,
@@ -711,6 +711,7 @@ export function AtomsOptimized({
   liveStateRef,
   artifactSpecId,
   qualityTier,
+  artEffects = true,
   cullPixelRadius = 0,
   occlusion = null,
   occlusionStrength = 0.55,
@@ -825,8 +826,8 @@ export function AtomsOptimized({
   const resources = useMemo(() => createAtomImpostorResources(), []);
   const effectiveQualityTier = resolveAtomQualityTier(qualityTier, frame.natoms);
   const material = useMemo(
-    () => atomMaterialForTier(resources, effectiveQualityTier, canInterpolateToNextFrame),
-    [resources, effectiveQualityTier, canInterpolateToNextFrame],
+    () => atomMaterialForTier(resources, effectiveQualityTier, canInterpolateToNextFrame, artEffects),
+    [resources, effectiveQualityTier, canInterpolateToNextFrame, artEffects],
   );
 
   // ─── Property data ─────────────────────────────────────────────────
