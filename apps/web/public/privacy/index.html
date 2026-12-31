@@ -23,7 +23,7 @@
 <main>
   <nav aria-label="Lupi links"><a href="/">Lupi</a><a href="/privacy/ios/">iPhone and iPad app privacy</a><a href="https://github.com/alexwelcing/Lupi">Source code</a></nav>
   <h1>Privacy on lupi.live</h1>
-  <p class="date">Updated 12 November 2026</p>
+  <p class="date">Updated 31 December 2026</p>
   <p>This page describes the lupi.live website and viewer, from its source code. The iPhone and iPad app has <a href="/privacy/ios/">its own page</a>. The Lupi merch shop runs on Shopify under its own terms and is not covered here.</p>
 
   <h2>Visit counts, without cookies</h2>
@@ -33,7 +33,8 @@
   <p>The site does not load Google Analytics, advertising tags or third-party trackers.</p>
 
   <h2>Files you open</h2>
-  <p>Structures and LAMMPS files you open from your computer are read in your browser. They are not uploaded unless you save a view (below).</p>
+  <p>Your browser reads local structures and LAMMPS files. Saving a view can store coordinates (below). The Subatomic view builds its atomic reference in your browser.</p>
+  <p>When available, <strong>Calculate with Rhizo</strong> sends the current frame’s elements and positions, charge and spin multiplicity to the configured solver. This includes hidden atoms. Lupi omits the file name and other frames. The solver keeps up to eight recent inputs and results in memory until eviction or shutdown.</p>
 
   <h2>Signing in is optional</h2>
   <p>You can explore, open files and export without an account. Signing in is needed to save views. It uses Google or GitHub through Google's Firebase Authentication, which receives the basic profile your provider shares. Firebase keeps your signed-in session in your browser's storage, and we set one first-party cookie, <code>lupi_viewer_auth=1</code>, for 30 days; it records only that you are signed in.</p>

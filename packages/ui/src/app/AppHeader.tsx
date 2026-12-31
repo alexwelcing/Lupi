@@ -10,9 +10,11 @@ import { moleculePageIdFor, moleculePagePath } from '../moleculePage/pages';
 export const AppHeader = memo(function AppHeader({
   isMobile,
   clearLoadedFile,
+  inspect,
 }: {
   isMobile: boolean;
   clearLoadedFile: () => void;
+  inspect: () => void;
 }) {
   const browse = useContext(BrowseReturn);
   const fileName = useStore(state => state.file?.name ?? '');
@@ -78,6 +80,18 @@ export const AppHeader = memo(function AppHeader({
           </div>
         )}
       </div>
+      {atomCount > 0 && (
+        <button className="viewer-share" type="button" onClick={inspect} title="Subatomic view"
+          aria-haspopup="dialog" aria-label="Subatomic view">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <circle cx="12" cy="12" r="9.5" strokeDasharray="1.8 2" />
+            <circle cx="9" cy="10" r="2.4" fill="currentColor" />
+            <circle cx="15.3" cy="11" r="2.6" />
+            <circle cx="11" cy="16" r="2.2" />
+          </svg>
+          <span>Subatomic</span>
+        </button>
+      )}
       {pageId && fileName && <ShareMolecule key={pageId} pageId={pageId} title={fileName} compact={isMobile} />}
       {fileName && <SavedViewButton compact={isMobile} />}
       <LupiAgentDock compact={isMobile} />

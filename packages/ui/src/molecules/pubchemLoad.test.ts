@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nucleusForAtom, particleTotals } from '@atlas/core/subatomic';
 import { useStore } from '../store';
 import {
   fetchPubChemCompound,
@@ -44,6 +45,22 @@ describe('frameFromPubChemRecord', () => {
     expect(frame.boxBounds[1]).toBeCloseTo(0.76 + 2, 5);
     expect(frame.typeSemantics?.kind).toBe('atomic-number');
     expect(frame.distanceSemantics?.kind).toBe('angstrom');
+    expect(frame.chemistry).toBeUndefined();
+    expect(frame.properties.size).toBe(0);
+  });
+
+  it('keeps total charge from a record and can recover it from sparse atom formal charges', () => {
+    const ion = {
+      atoms: { aid: [8, 4], element: [8, 1], charge: [{ aid: 8, value: -1 }] },
+      coords: [{ conformers: [{ x: [0, 1], y: [0, 0], z: [0, 0] }] }],
+    };
+    const { frame } = frameFromPubChemRecord({ PC_Compounds: [ion] }, true);
+    expect(frame.chemistry).toEqual({ totalCharge: -1, source: 'record', domain: null, spinMultiplicity: null });
+    expect(particleTotals(frame)).toMatchObject({ protons: 9, electrons: 10, assumedNeutral: false });
+    const water = frameFromPubChemRecord({ PC_Compounds: [{ ...WATER_RECORD.PC_Compounds[0], charge: 0 }] }, false);
+    expect(particleTotals(water.frame)).toMatchObject({ charge: 0, assumedNeutral: false });
+    ion.atoms.charge.push({ aid: 99, value: 2 });
+    expect(frameFromPubChemRecord({ PC_Compounds: [ion] }, true).frame.chemistry).toBeUndefined();
   });
 
   it('flattens 2D records onto z = 0 and rejects records without coordinates', () => {
@@ -52,6 +69,8 @@ describe('frameFromPubChemRecord', () => {
     };
     const { frame } = frameFromPubChemRecord(flat, false);
     expect(Array.from(frame.positions)).toEqual([1, 2, 0]);
+    expect(frame.distanceSemantics?.kind).toBe('unknown');
+    expect(frameFromPubChemRecord(flat, true).is3d).toBe(false);
     expect(() => frameFromPubChemRecord({ PC_Compounds: [{ atoms: { element: [6] } }] }, true)).toThrow(/coordinates/);
   });
 });
@@ -115,6 +134,24 @@ describe('network paths', () => {
     const params = new URLSearchParams(window.location.search);
     expect(params.get('molecule')).toBe('water');
     expect(params.has('sim')).toBe(false);
+  });
+
+  it('carries sparse isotope labels by source atom ID through to the loaded frame', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ PC_Compounds: [{
+      ...WATER_RECORD.PC_Compounds[0],
+      id: { id: { cid: 24602 } },
+      atoms: {
+        aid: [13, 1, 7], element: [8, 1, 1],
+        isotope: [{ aid: 7, value: 2 }, { aid: 1, value: 2 }],
+      },
+      bonds: { aid1: [13, 13], aid2: [1, 7] },
+    }] }));
+    await openPubChemMolecule({ cid: 24602 }, { history: 'none' });
+    const frame = useStore.getState().file!.trajectory.frames[0]!;
+    expect(frame.columns).toContain('isotope');
+    expect(frame.properties.get('isotope')).toEqual(Float32Array.of(0, 2, 2));
+    expect(nucleusForAtom(frame, 1)).toMatchObject({ protons: 1, neutrons: 1, isotopeSource: 'explicit' });
+    expect(particleTotals(frame)).toMatchObject({ protons: 10, neutrons: 10, electrons: 10 });
   });
 
   it('surfaces a readable error for unknown names', async () => {

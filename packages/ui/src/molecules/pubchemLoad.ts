@@ -59,13 +59,29 @@ export function pubchemAutocomplete(prefix: string, limit = 8): Promise<string[]
   return request;
 }
 
+type PubChemAtomValue = { aid: number; value: number };
+
 interface PubChemRecord {
   PC_Compounds?: Array<{
     id?: { id?: { cid?: number } };
-    atoms?: { aid?: number[]; element?: number[] };
+    charge?: number;
+    atoms?: { aid?: number[]; element?: number[]; charge?: PubChemAtomValue[]; isotope?: PubChemAtomValue[] };
     bonds?: { aid1?: number[]; aid2?: number[]; order?: number[] };
     coords?: Array<{ conformers?: Array<{ x?: number[]; y?: number[]; z?: number[] }> }>;
   }>;
+}
+
+// PUG stores formal charges and isotope labels as sparse lists keyed by
+// source atom ID. Reject incomplete lists instead of using a partial sum.
+function atomValues(rows: PubChemAtomValue[] | undefined, aidToIndex: Map<number, number>) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  const values = new Map<number, number>();
+  for (const row of rows) {
+    const index = aidToIndex.get(row?.aid);
+    if (index === undefined || values.has(index) || !Number.isSafeInteger(row.value)) return null;
+    values.set(index, row.value);
+  }
+  return values;
 }
 
 export interface PubChemStructure {
@@ -147,10 +163,33 @@ export function frameFromPubChemRecord(record: PubChemRecord, is3d: boolean): Pu
     properties: new Map(),
     identity: { kind: 'synthetic-row', unique: true },
     typeSemantics: { kind: 'atomic-number', provenance: 'source-element-symbol' },
-    distanceSemantics: { kind: 'angstrom', provenance: 'source-declared' },
+    // A 2D drawing gives a layout, with no physical bond lengths to model.
+    distanceSemantics: is3d && zs
+      ? { kind: 'angstrom', provenance: 'source-declared' }
+      : { kind: 'unknown', provenance: 'legacy-unknown' },
   };
+  // The 3D conformer endpoint often omits compound.charge. Integer formal
+  // charges in its atom table still determine the net charge in that case.
+  let totalCharge = compound.charge;
+  if (totalCharge === undefined) {
+    const formal = atomValues(compound.atoms?.charge, aidToIndex);
+    if (formal) {
+      totalCharge = 0;
+      for (const charge of formal.values()) totalCharge += charge;
+    }
+  }
+  if (totalCharge !== undefined && Number.isSafeInteger(totalCharge)) {
+    frame.chemistry = { totalCharge, spinMultiplicity: null, source: 'record', domain: null };
+  }
+  const isotopes = atomValues(compound.atoms?.isotope, aidToIndex);
+  if (isotopes) {
+    const massNumbers = new Float32Array(natoms); // 0 = unlabeled
+    for (const [index, value] of isotopes) massNumbers[index] = value;
+    frame.columns.push('isotope');
+    frame.properties.set('isotope', massNumbers);
+  }
   const cid = compound.id?.id?.cid;
-  return { cid: Number.isInteger(cid) ? (cid as number) : null, frame, is3d };
+  return { cid: Number.isInteger(cid) ? (cid as number) : null, frame, is3d: is3d && zs !== null };
 }
 
 /** Hill-order formula from atomic numbers (C, H first, then alphabetical). */

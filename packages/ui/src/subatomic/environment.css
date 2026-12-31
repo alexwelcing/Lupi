@@ -1,0 +1,94 @@
+.lupi-gas {
+  --gas-mint: #aff1ce;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  color: #b6cec0;
+  border-top: 1px solid #395147;
+}
+
+.lupi-gas summary, .lupi-gas__heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #eff7ed;
+  font-weight: 600;
+}
+
+.lupi-gas summary {
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 13px;
+  list-style: none;
+}
+.lupi-gas summary::-webkit-details-marker { display: none; }
+.lupi-gas summary span { margin-left: auto; color: var(--gas-mint); font-size: 12px; font-weight: 500; }
+.lupi-gas summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: rotate(45deg);
+}
+.lupi-gas[open] summary::after { transform: rotate(225deg); }
+.lupi-gas__heading button {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  color: var(--gas-mint);
+  font: inherit;
+  cursor: pointer;
+}
+.lupi-gas__heading button:hover { text-decoration: underline; }
+.lupi-gas :is(summary, button, input):focus-visible { outline: 2px solid var(--gas-mint); outline-offset: 1px; }
+
+.lupi-gas label {
+  display: grid;
+  grid-template-columns: 6.4em 1fr 4.5em;
+  gap: 8px;
+  align-items: center;
+}
+.lupi-gas label span { text-align: right; color: #eff7ed; }
+.lupi-gas input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  color-scheme: dark;
+  accent-color: var(--gas-mint);
+  cursor: pointer;
+}
+
+.lupi-gas__result {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  column-gap: 8px;
+  align-items: center;
+  background: #0e1917;
+  border-radius: 10px;
+  padding-right: 10px;
+}
+.lupi-gas__result svg { grid-row: span 2; color: var(--gas-mint); }
+.lupi-gas__result output { color: var(--gas-mint); text-align: right; }
+.lupi-gas p { margin: 8px 0; }
+
+.lupi-gas__speed {
+  margin: 4px 0 8px;
+  padding: 10px;
+  background: #0e1917;
+  border-radius: 10px;
+}
+.lupi-gas__speed > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.lupi-gas__speed strong { font-weight: 600; color: #eff7ed; }
+.lupi-gas__speed svg { display: block; width: 100%; margin: 6px 0; }
+.lupi-gas__speed text { fill: currentColor; font-size: 11px; }
+.lupi-gas__speed output { color: #ffcf92; font-weight: 600; }

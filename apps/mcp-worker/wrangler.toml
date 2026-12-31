@@ -22,6 +22,14 @@ binding = "CF_VERSION_METADATA"
 binding = "AUDIENCE_COLLECTOR"
 service = "audience-events"
 
+# Optional private adapter for GET/POST /v1/subatomic. Leave unbound until
+# the service has a compute quota and concurrency limits. The route accepts
+# anonymous requests. The adapter must forward to Rhizo on loopback with the
+# correct local Host and reject redirects. No public fallback or API token.
+# [[services]]
+# binding = "RHIZO_FIELDS"
+# service = "rhizo-fields"
+
 [vars]
 ASSET_BASE_URL = "https://assets.lupi.live"
 LUPI_LARGE_ASSET_BASE_URL = "https://assets.lupi.live"

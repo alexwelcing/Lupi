@@ -82,6 +82,47 @@ describe('MCP viewer bridge', () => {
     });
   });
 
+  it('preserves explicit isotope columns and charge on extended XYZ inputs', async () => {
+    const driver = mountBridge();
+    const response = await driver.execute({
+      id: 'isotopic-xyz',
+      tool: 'lupi.generate_molecule',
+      arguments: {
+        inputType: 'xyz',
+        input: '2\nProperties=species:S:1:pos:R:3:isotope:I:1 charge=-1 multiplicity=1\nO 0 0 0 18\nH 0 0 1 2',
+      },
+    });
+    expect(response.ok).toBe(true);
+    const frame = getStoreState().file!.trajectory.frames[0]!;
+    expect(frame.chemistry).toMatchObject({ totalCharge: -1, spinMultiplicity: 1 });
+    expect(frame.properties.get('isotope')).toEqual(Float32Array.of(18, 2));
+  });
+
+  it('reads the first PubChem SDF formal charges and isotope labels exactly once', async () => {
+    const driver = mountBridge();
+    const sdf = [
+      'deuteroxide', '  PubChem', '', '  2  1  0     0  0  0  0  0  0999 V2000',
+      '    0.0000    0.0000    0.0000 O   0  5  0  0  0  0  0  0  0  0  0  0',
+      '    0.0000    0.0000    1.0000 H   1  0  0  0  0  0  0  0  0  0  0  0',
+      '  1  2  1  0  0  0  0', 'M  CHG  1   1  -1', 'M  ISO  1   2   2', 'M  END',
+      '> <PUBCHEM_MMFF94_PARTIAL_CHARGES>', '2', '1 -1.2', '2 0.2', '$$$$', 'M  ISO  1   1  18',
+    ].join('\n');
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sdf));
+    try {
+      const response = await driver.execute({
+        id: 'isotopic-sdf',
+        tool: 'lupi.generate_molecule',
+        arguments: { inputType: 'smiles', input: '[2H][O-]' },
+      });
+      expect(response.ok).toBe(true);
+      const frame = getStoreState().file!.trajectory.frames[0]!;
+      expect(frame.chemistry).toMatchObject({ totalCharge: -1, source: 'record' });
+      expect(frame.properties.get('isotope')).toEqual(Float32Array.of(0, 2));
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it('marks procedural lattices with procedural element and Ångström provenance', async () => {
     const driver = mountBridge();
     const response = await driver.execute({

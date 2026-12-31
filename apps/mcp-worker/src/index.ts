@@ -19,7 +19,9 @@ import {
   type RenderCapabilityV1,
   type RenderRequestSpecV1,
 } from '@atlas/core';
+import { readStreamBounded } from './body';
 import { routeScienceData } from './scienceData';
+import { SUBATOMIC_PATH, handleSubatomic } from './subatomic';
 import { AUDIENCE_EVENTS_PATH, AUDIENCE_SCRIPT_PATH, handleAudienceRequest, type AudienceCollectorBinding } from './audience';
 import { CHATGPT_MCP_PATH, handleChatGptMcp } from './chatgpt';
 import { JEV_ROUTES, handleSwitchJudge, handleViewerCommand, jevConfigured } from './jev';
@@ -91,6 +93,7 @@ interface WorkerVersionMetadata {
 
 export interface Env {
   AUDIENCE_COLLECTOR?: AudienceCollectorBinding;
+  RHIZO_FIELDS?: FetcherLike;
   WEB_ASSETS?: FetcherLike;
   ASSETS?: R2BucketLike;
   /** Private, bearer-gated render receipts and bytes. Never bind this bucket
@@ -694,6 +697,8 @@ export async function handleRequest(
   env: Env = {},
 ): Promise<Response> {
   const url = new URL(request.url);
+  // Molecular coordinates are same-origin only, including preflight.
+  if (url.pathname === SUBATOMIC_PATH) return handleSubatomic(request, env.RHIZO_FIELDS);
   const cors = corsHeaders(request, env);
 
   // First-party anonymous analytics owns its narrow origin/method policy.
@@ -1720,35 +1725,6 @@ async function readJsonResponseBody(response: Response, maxBytes: number): Promi
   } catch {
     throw new RendererProtocolError('Renderer response is not valid JSON.');
   }
-}
-
-async function readStreamBounded(
-  stream: ReadableStream<Uint8Array>,
-  maxBytes: number,
-  limitError: () => Error,
-): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) throw limitError();
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 }
 
 function requireOnlyKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {

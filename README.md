@@ -21,6 +21,7 @@ Working drafts, not peer-reviewed. What the viewer collects: [privacy](https://l
 - [Product ownership contract](docs/product-ownership-contract.md): what this repo owns, and what it does not
 - [Release truth contract](docs/release-truth-contract.md): what a check proves, and what it does not
 - [Development](docs/development.md): quick start, iPhone and iPad, local checks
+- [Subatomic view and the optional Rhizo solver](docs/subatomic.md)
 - [LUPINE.md](LUPINE.md): how this repo fits the other Lupine repositories
 
 ## More

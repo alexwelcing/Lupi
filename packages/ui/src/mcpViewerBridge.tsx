@@ -1723,6 +1723,17 @@ async function resolveMolecule(args: Record<string, unknown>, transcript: string
   if (!input) throw new Error('lupi.generate_molecule requires input, name, smiles, xyz, or atomCount.');
 
   if (inputType === 'xyz') {
+    // Extended XYZ can carry isotope columns, charge, spin and lattice
+    // metadata. Keep the same frame as the file loader for those inputs.
+    if (input.split(/\r?\n/, 2)[1]?.includes('=')) {
+      const { parseXyzText } = await import('@atlas/parsers');
+      const { frames: [frame] } = parseXyzText(input, { maxFrames: 1 });
+      transcript.push('parsed extended XYZ coordinates and metadata');
+      return {
+        name: 'Custom XYZ', formula: formulaForFrame(frame), atomCount: frame.natoms,
+        frame, source: 'manual', inputType, xyz: input,
+      };
+    }
     const atoms = parseXYZ(input);
     transcript.push('parsed XYZ coordinates in the viewer bridge');
     return {
@@ -1877,12 +1888,13 @@ async function fetchPubChemMolecule(path: string, name: string, inputType: Molec
   if (!response.ok) {
     throw new Error(`PubChem lookup failed: ${response.status} ${response.statusText}`);
   }
-  const atoms = parseSDF(await response.text());
+  const { atoms, frame } = parseSDF(await response.text());
   return {
     name,
     formula: formulaForAtoms(atoms),
     atomCount: atoms.length,
     atoms,
+    frame,
     source: 'pubchem',
     inputType,
     smiles,
@@ -2343,7 +2355,7 @@ function parseXYZ(value: string): MoleculeAtom[] {
   return atoms;
 }
 
-function parseSDF(value: string): MoleculeAtom[] {
+function parseSDF(value: string): { atoms: MoleculeAtom[]; frame: Frame } {
   const lines = value.split(/\r?\n/);
   if (lines.length < 5) throw new Error('PubChem SDF response was too short.');
   const counts = lines[3] ?? '';
@@ -2363,7 +2375,43 @@ function parseSDF(value: string): MoleculeAtom[] {
     }
     atoms.push(atom);
   }
-  return atoms;
+  const frame = makeFrame(atoms, 'source-declared');
+  // PubChem writes absolute isotope masses and integer formal charges to
+  // V2000 property records. Their one-based atom indices refer to this
+  // structure only. Ignore MMFF partial charges in the following data block.
+  const charges = new Map<number, number>();
+  const isotopes = new Map<number, number>();
+  for (let i = 4 + atomCount; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith('M  END') || line.startsWith('$$$$')) break;
+    if (!line.startsWith('M  CHG') && !line.startsWith('M  ISO')) continue;
+    const values = line.startsWith('M  CHG') ? charges : isotopes;
+    const [count, ...pairs] = line.slice(6).trim().split(/\s+/).map(Number);
+    if (count < 1 || count > 8 || pairs.length !== count * 2 || !Number.isInteger(count)) {
+      throw new Error('Invalid PubChem SDF property count.');
+    }
+    for (let j = 0; j < pairs.length; j += 2) {
+      const index = pairs[j] - 1;
+      const number = pairs[j + 1];
+      if (!Number.isInteger(index) || index < 0 || index >= atomCount || values.has(index)
+        || !Number.isSafeInteger(number) || (values === isotopes ? number < 1 : Math.abs(number) > 15)) {
+        throw new Error('Invalid PubChem SDF atom property.');
+      }
+      values.set(index, number);
+    }
+  }
+  if (charges.size) {
+    let totalCharge = 0;
+    for (const charge of charges.values()) totalCharge += charge;
+    frame.chemistry = { totalCharge, spinMultiplicity: null, source: 'record', domain: null };
+  }
+  if (isotopes.size) {
+    const massNumbers = new Float32Array(atomCount);
+    for (const [index, mass] of isotopes) massNumbers[index] = mass;
+    frame.columns.push('isotope');
+    frame.properties.set('isotope', massNumbers);
+  }
+  return { atoms, frame };
 }
 
 function findTemplate(query: string) {
