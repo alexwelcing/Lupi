@@ -25,9 +25,12 @@ interface Grid {
   nonempty: number;
 }
 
-/** Build once, off the input thread. Use the visible coordinates, never a
- * possibly padded, missing or periodic simulation box. No stride sampling. */
-export function navigationLevels({ positions: xyz, slots, styles }: NavigationInput): NavigationCells[] {
+/** Build both levels in the worker, or just the first for cold input.
+ * Use the visible coordinates, never a possibly padded, missing or
+ * periodic simulation box. No stride sampling. */
+export function navigationLevels(
+  { positions: xyz, slots, styles }: NavigationInput, coarseOnly = false,
+): NavigationCells[] {
   let x0 = Infinity, y0 = Infinity, z0 = Infinity;
   let x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (let i = 0, j = 0; i < slots.length; i++, j += 3) {
@@ -39,7 +42,7 @@ export function navigationLevels({ positions: xyz, slots, styles }: NavigationIn
   const extent = Math.max(1e-9, x1-x0, y1-y0, z1-z0);
   // Accumulate both gesture resolutions in the same source pass. Their
   // boundaries do not nest, so merging fine bins would move atoms.
-  const levels = [24, 36].map(dim => ({
+  const levels = (coarseOnly ? [24] : [24, 36]).map(dim => ({
     dim, scale: dim/extent, nonempty: 0,
     bins: new Uint32Array(dim ** 3),
     sums: new Float64Array(dim ** 3 * (STRIDE+1)),

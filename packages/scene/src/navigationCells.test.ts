@@ -15,7 +15,13 @@ describe('interactive atom aggregation', () => {
     slots.fill(1, 0, 249_999);
     slots[slots.length-1] = 2;
     positions[3*(slots.length-2)] = -90;
-    for (const cells of navigationLevels({ slots, positions, styles })) {
+    const input = { slots, positions, styles };
+    const levels = navigationLevels(input);
+    expect(levels).toHaveLength(2);
+    // A gesture arriving ahead of the worker must look exactly the same
+    // when its first level is replaced, including all per-cell counts.
+    expect(navigationLevels(input, true)).toEqual([levels[0]]);
+    for (const cells of levels) {
       expect(cells.represented).toBe(999_999);
       expect([...cells.counts]).toEqual([1, 999_998]);
       expect(cells.sites[0]).toBe(-90);
