@@ -597,6 +597,37 @@ describe('lupi Cloudflare MCP worker', () => {
     expect(body.result.tools.map((tool) => tool.name)).toContain('lupi.assess_asset');
   });
 
+  it('links search hits to the deployed gallery without replacing render recipes', async () => {
+    const assets = vi.fn(async () => Response.json({ pages: [
+      { id: 'benzene', name: 'Benzene', formula: 'C6H6', atoms: 12, file: '/gallery/benzene.xyz' },
+      { id: 'atp', name: 'ATP', formula: 'C10H16N5O13P3', atoms: 47, file: '/gallery/atp.xyz' },
+    ] }));
+    const search = async (query: string, limit = 10, deployed = true) => {
+      const response = await handleRequest(req('/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0', id: 1, method: 'tools/call',
+          params: { name: 'lupi.search_molecules', arguments: { query, limit } },
+        }),
+      }), deployed ? { WEB_ASSETS: { fetch: assets }, LUPI_PUBLIC_ORIGIN: 'https://viewer.example/' } : {});
+      const body = await response.json() as { result: { structuredContent: { molecules: unknown[] } } };
+      return body.result.structuredContent.molecules;
+    };
+    const benzene = await search('C6H6');
+    expect(benzene).toHaveLength(1);
+    expect(benzene[0]).toMatchObject({
+      viewerUrl: 'https://viewer.example/?sim=benzene',
+      load: { molecule: { inputType: 'template', input: 'Benzene' } },
+    });
+    expect(await search('ATP', 1)).toMatchObject([{
+      viewerUrl: 'https://viewer.example/?sim=atp', load: { kind: 'url', url: '/gallery/atp.xyz' },
+    }]);
+    expect((await search('copper-fcc'))[0]).not.toHaveProperty('viewerUrl');
+    expect((await search('benzene', 1, false))[0]).not.toHaveProperty('viewerUrl');
+    expect(assets).toHaveBeenCalledOnce();
+  });
+
   it('assesses a materialized envelope without a browser', async () => {
     const envelope = { name: 'water.xyz', text: '3\nwater\nO 0 0 0\nH 1 0 0\nH 0 1 0\n' };
     const res = await handleRequest(authedReq('/mcp', {

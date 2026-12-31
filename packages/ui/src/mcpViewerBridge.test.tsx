@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { parseXyzText } from '@atlas/parsers';
 import { bondsUpdateDetail } from '@atlas/scene';
+import caffeineXyz from '../../../apps/web/public/gallery/curated/popular/caffeine.xyz?raw';
 import { assessAsset, canonicalAssessmentJson, trajectorySource, type AssessmentReport } from '@atlas/assessment';
 import { renderWithStore, resetStore, getStoreState } from './test-utils';
 import { McpViewerBridge, type LupiMcpDriver } from './mcpViewerBridge';
@@ -80,6 +82,27 @@ describe('MCP viewer bridge', () => {
       typeSemantics: { kind: 'atomic-number', provenance: 'source-element-symbol' },
       distanceSemantics: { kind: 'angstrom', provenance: 'source-declared' },
     });
+  });
+
+  it('uses the curated caffeine formula, atom order and coordinates without a fetch', async () => {
+    const driver = mountBridge();
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+    try {
+      const response = await driver.execute({
+        id: 'template-caffeine', tool: 'lupi.generate_molecule',
+        arguments: { inputType: 'template', input: 'Caffeine' },
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(response.result?.molecule).toMatchObject({
+        source: 'template', formula: 'C8H10N4O2', atomCount: 24,
+      });
+      const curated = parseXyzText(caffeineXyz).frames[0];
+      const frame = getStoreState().file!.trajectory.frames[0];
+      expect(frame.types).toEqual(curated.types);
+      expect(frame.positions).toEqual(curated.positions);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it('marks manual XYZ coordinates as atomic-number data using the XYZ format convention', async () => {
