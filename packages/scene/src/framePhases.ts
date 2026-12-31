@@ -30,6 +30,9 @@ export const LUPI_PHASE = {
 export type LupiPhase = (typeof LUPI_PHASE)[keyof typeof LUPI_PHASE];
 
 export const LUPI_JOB = {
+  fieldOverlay: 'lupi/field-overlay',
+  navigation: 'lupi/navigation',
+  navigationRestore: 'lupi/navigation-restore',
   atomsUniforms: 'lupi/atoms-uniforms',
   bondsUniforms: 'lupi/bonds-uniforms',
   glyphsUniforms: 'lupi/glyphs-uniforms',

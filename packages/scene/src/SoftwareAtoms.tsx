@@ -1,11 +1,10 @@
-import { useEffect, useId, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber/webgpu';
+import { useEffect, useMemo, useRef } from 'react';
+import { useThree } from '@react-three/fiber/webgpu';
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { positionLocal, texture, uv, vec4 } from 'three/tsl';
 import type { AtomsOptimizedProps } from './AtomsOptimized';
 import { useLupiCommitFrames } from './frameDemand';
-import { LUPI_JOB, LUPI_PHASE } from './framePhases';
 import { rasterSpheres, sphereSources, sphereStyles } from './sphereRaster';
 
 export function useSoftwareAtoms() {
@@ -63,9 +62,12 @@ export function SoftwareAtoms({
     view: new THREE.Matrix4(), projection: new THREE.Matrix4(), current: new THREE.Matrix4(),
     layer, slots, styles, valid: false, report: false, visible: 0,
   }), [layer, slots, styles]);
-  const job = LUPI_JOB.atomsUniforms + ':' + useId();
-  useFrame(({ camera }) => {
-    if (!mesh.current) return;
+  // Resolve against the camera actually drawing this plane. Navigation
+  // bypasses the draw entirely, while a thumbnail may settle or crop the
+  // camera after the uniform phase (including during a drag).
+  const prepare = (camera: THREE.Camera) => {
+    if (!mesh.current || !('near' in camera && typeof camera.near === 'number')
+      || !('far' in camera && typeof camera.far === 'number')) return;
     camera.updateMatrixWorld();
     mesh.current.updateWorldMatrix(true, false);
     cached.current.multiplyMatrices(camera.matrixWorldInverse, mesh.current.matrixWorld);
@@ -77,9 +79,10 @@ export function SoftwareAtoms({
     layer.color.needsUpdate = true;
     layer.z.needsUpdate = true;
     cached.valid = true;
-  }, { phase: LUPI_PHASE.uniforms, id: job });
+  };
   return (
     <mesh ref={mesh} frustumCulled={false} material={layer.material}
+      onBeforeRender={(_renderer, _scene, camera) => prepare(camera)}
       userData={{ lupiSoftwareAtoms: frame.natoms }} onAfterRender={() => {
       if (cached.report || !cached.valid || !cached.visible) return;
       cached.report = true;

@@ -16,10 +16,15 @@ export interface SphereStyle {
   color: readonly number[];
 }
 
+const staticSources = new WeakMap<AtomsOptimizedProps["frame"], { slots: Uint8Array; table: ReturnType<typeof buildTypeRenderTable> }>();
+
 export function sphereSources(frame: AtomsOptimizedProps['frame']) {
+  const cached = staticSources.get(frame);
+  if (cached) return cached;
   const table = buildTypeRenderTable(frame);
   const slots = new Uint8Array(frame.natoms);
   for (let i=0; i<slots.length; i++) slots[i] = table.byRawType.get(frame.types[i])!.slot;
+  staticSources.set(frame, { slots, table });
   return { slots, table };
 }
 
