@@ -10,7 +10,6 @@
  */
 
 import { lazy, Suspense, useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { withQueryClient } from './app/withQueryClient';
 import { useStore, initSettingsPersistence, type LoadedFile } from './store';
 import {
   getMaxSafeAtomCount,
@@ -80,8 +79,7 @@ import { PlaybackScrubber } from './app/PlaybackScrubber';
 import { PlaybackSpeedControl } from './app/PlaybackSpeedControl';
 import { RendererWarningToast } from './app/RendererWarningToast';
 import { GlobalShortcuts } from './app/GlobalShortcuts';
-import { useSavedViewQuerySync } from './app/useSavedViewQuerySync';
-import { SavedViewLoadState } from './app/SavedViewLoadState';
+import { SavedViewEntry } from './app/SavedViewEntry';
 import { RemoteMoleculeLoadError } from './app/RemoteMoleculeLoadError';
 import { ViewerScene } from './app/ViewerScene';
 import { cancelViewerLoad } from './viewer/loadGuard';
@@ -183,7 +181,6 @@ export function ViewerApp() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [vectorStats, setVectorStats] = useState<VectorGlyphStats | null>(null);
   const [automaticLoadFailed, setAutomaticLoadFailed] = useState(false);
-  const loadedSavedViewSlugRef = useRef<string | null>(null);
   const interactedForFileRef = useRef<string | null>(null);
 
   const hashPath = hashRoute.split('?')[0] || '/';
@@ -215,11 +212,9 @@ export function ViewerApp() {
     track(ANALYTICS_EVENTS.APP_LANDED);
   }, []);
 
-  // Saved view query (mirrors loading/error/title state into the store).
-  const savedViewQuery = useSavedViewQuerySync(savedViewSlug);
-  if (savedViewSlug && loadedSavedViewSlugRef.current !== savedViewSlug) {
-    loadedSavedViewSlugRef.current = savedViewSlug;
-  }
+  useEffect(() => {
+    if (!savedViewSlug) useStore.getState().setError(null);
+  }, [savedViewSlug]);
 
   const { file, ghostFile, frame, loadedAtomCount } = useViewerFileState();
   // Drop the old trajectory and any pending solution on external navigation.
@@ -902,13 +897,15 @@ export function ViewerApp() {
         {file && !isEmbeddedMobileViewer && <ViewerSheets />}
         {file && <RemixDriver />}
 
-        {!file && !isEmbeddedMobileViewer && (
+        {savedViewSlug && (
+          <SavedViewEntry key={savedViewSlug} slug={savedViewSlug}
+            visible={!file && !isEmbeddedMobileViewer && !automaticLoadFailed && !isMcpViewerRoute} />
+        )}
+        {!file && !isEmbeddedMobileViewer && (!isSavedViewRoute || automaticLoadFailed) && (
           <div style={{ position: 'relative', width: '100%', zIndex: 10 }}>
             {automaticLoadFailed ? (
               <RemoteMoleculeLoadError />
-            ) : isMcpViewerRoute ? null : isSavedViewRoute && savedViewSlug ? (
-              <SavedViewLoadState slug={savedViewSlug} query={savedViewQuery} />
-            ) : isCopperSceneRoute ? (
+            ) : isMcpViewerRoute ? null : isCopperSceneRoute ? (
               <Suspense fallback={null}><SceneLandingPage /></Suspense>
             ) : seoEducationKind ? (
               <Suspense fallback={null}><SeoEducationPage kind={seoEducationKind} /></Suspense>
@@ -1278,4 +1275,4 @@ export function ViewerApp() {
   );
 }
 
-export default withQueryClient(ViewerApp);
+export default ViewerApp;

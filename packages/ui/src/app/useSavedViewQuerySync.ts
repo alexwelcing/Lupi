@@ -1,30 +1,27 @@
-import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useStore } from '../store';
 import { loadSavedMolecularView } from '../savedViews';
-import {
-  beginViewerLoad,
-} from '../viewer/loadGuard';
+import { assertViewerLoadCurrent, beginViewerLoad, type ViewerLoadGuard } from '../viewer/loadGuard';
 
-export function useSavedViewQuerySync(savedViewSlug: string | null) {
+export function useSavedViewQuerySync(savedViewSlug: string | null, route?: ViewerLoadGuard) {
   const setLoading = useStore(s => s.setLoading);
   const setError = useStore(s => s.setError);
 
-  useEffect(() => {
-    if (!savedViewSlug) setError(null);
-  }, [savedViewSlug, setError]);
-
   return useQuery({
     queryKey: ['savedView', savedViewSlug],
-    queryFn: async () => {
-      const isCurrent = beginViewerLoad();
+    queryFn: async ({ signal }) => {
+      // Automatic retries must never take ownership back from a newer file.
+      // Reading the signal also cancels the query when the route unmounts.
+      const current = route ?? beginViewerLoad();
+      const isCurrent = () => !signal.aborted && current();
+      assertViewerLoadCurrent(isCurrent);
       // Each attempt, including refetch, gets a clean visible loading state.
       // setError clears loading, so this ordering is intentional.
       setError(null);
       setLoading(true, 0);
       try {
         const data = await loadSavedMolecularView(savedViewSlug!, { isCurrent });
-        if (!isCurrent()) throw new Error('Saved-view load was superseded by newer navigation.');
+        assertViewerLoadCurrent(isCurrent);
         document.title = `${data.title} - Lupi`;
         setLoading(false);
         return data;

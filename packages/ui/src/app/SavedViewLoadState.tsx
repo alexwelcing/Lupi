@@ -1,6 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { SavedMolecularView } from '../savedViews';
+import { useSavedViewQuerySync } from './useSavedViewQuerySync';
+import { withQueryClient } from './withQueryClient';
+import type { ViewerLoadGuard } from '../viewer/loadGuard';
+
+// Keep the query mounted when a molecule is already visible. Restoring
+// the view sets the file before the camera and remaining settings settle.
+export default withQueryClient(function SavedViewRoute({ slug, visible, current }: {
+  slug: string; visible: boolean; current: ViewerLoadGuard;
+}) {
+  const query = useSavedViewQuerySync(slug, current);
+  return visible ? (
+    <div style={{ position: 'relative', width: '100%', zIndex: 10 }}>
+      <SavedViewLoadState slug={slug} query={query} />
+    </div>
+  ) : null;
+});
 
 type SavedViewQuery = Pick<
   UseQueryResult<SavedMolecularView, Error>,
