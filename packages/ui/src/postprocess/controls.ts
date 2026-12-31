@@ -1,3 +1,4 @@
+import type { DeviceTier } from '../deviceCapabilities';
 import {
   POSTPROCESS_PRESETS,
   reduceForMobile,
@@ -6,6 +7,11 @@ import {
   type PostprocessPresetConfig,
   type PostprocessPresetId,
 } from './presets';
+
+/** Pause expensive depth and glow passes by default on constrained renderers. */
+export function isReducedPostTier(tier: DeviceTier, software = false): boolean {
+  return software || tier === 'mobile' || tier === 'low';
+}
 
 /** Overrides belong to one recipe. Changing recipes cannot accidentally inherit
  * a different recipe's focus or exposure. Legacy URL flags remain compatible. */
@@ -56,7 +62,7 @@ export interface ActivePostprocessInput {
   intensity: number;
   overrides: EffectOverrides | null;
   playing: boolean;
-  /** Phone/low-power budget (reduceForMobile), unless the user asked for full effects. */
+  /** Phone, low-power or software budget (reduceForMobile), unless the user asked for full effects. */
   reduced: boolean;
   /**
    * The Illustrate look is on and at rest (inkPhase is 'ink'): the drawing

@@ -31,6 +31,7 @@ describe('shouldPlayArrival', () => {
       { transmissionActive: true },
       { playing: true },
       { comfort: 'still' },
+      { software: true },
       { hash: '#/mcp' },
       { hash: '#/mcp?mcpCommand=iso' },
       { hash: '#/embed/mobile' },
@@ -47,11 +48,12 @@ describe('shouldPlayArrival', () => {
     for (const patch of excluded) expect(play(patch), JSON.stringify(patch)).toBeNull();
   });
 
-  it('?arrival=0 disables it and ?arrival=1 forces past session and comfort only', () => {
+  it('?arrival=0 disables it and ?arrival=1 forces past session, comfort and software defaults', () => {
     expect(play({ search: '?sim=c60_buckyball&arrival=0' })).toBeNull();
     const forced = '?sim=c60_buckyball&arrival=1';
     expect(play({ search: forced, seenIds: ['c60_buckyball'] })).toBe('condense');
     expect(play({ search: forced, comfort: 'still' })).toBe('condense');
+    expect(play({ search: forced, software: true })).toBe('condense');
     expect(play({ search: forced, natoms: 50_000 })).toBeNull();
     expect(play({ search: forced, hash: '#/mcp' })).toBeNull();
   });
@@ -67,6 +69,7 @@ describe('canPlayScatter', () => {
   it('ignores the session rule but keeps the scene gates and Still', () => {
     expect(canPlayScatter({ ...base, seenIds: ['c60_buckyball'] })).toBe(true);
     expect(canPlayScatter({ ...base, playing: true })).toBe(false);
+    expect(canPlayScatter({ ...base, software: true })).toBe(true);
     expect(canPlayScatter({ ...base, comfort: 'still' })).toBe(false);
     expect(canPlayScatter({ ...base, natoms: 30_000 })).toBe(false);
   });

@@ -69,6 +69,7 @@ import {
   setDisplayMotionSuspended,
   type PointerKind,
 } from '@atlas/scene';
+import { isSoftwareRenderer } from '@atlas/scene/SoftwareAtoms';
 import { useStore } from '../store';
 import type { Vec3 } from '../camera/rigApi';
 import { displayMotionScale, getComfort, subscribeComfort, type Comfort } from '../motion/comfort';
@@ -921,7 +922,7 @@ export function PlayLayer({ frame, center, transmissionActive, playing }: PlayLa
       adoptScene(opened, center);
       armMorph(previous, opened, center, now.camera, input.comfort, trajectory);
     } else {
-      const mode = shouldPlayArrival(input);
+      const mode = shouldPlayArrival({ ...input, software: isSoftwareRenderer(now.renderer) });
       if (!mode) return undefined;
       adoptScene(opened, center);
       // `?arrival=1` forces past Still: play it at Standard then.

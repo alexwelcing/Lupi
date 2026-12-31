@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { isSoftwareRenderer } from '@atlas/scene/SoftwareAtoms';
 import * as THREE from 'three/webgpu';
 import { budgetAtomCount, viewerDprRange } from './ViewerCanvas';
 import { configureViewerRenderer } from './createLupiRenderer';
@@ -34,6 +35,21 @@ describe('ViewerCanvas renderer policy', () => {
     expect(viewerDprRange('desktop', 60)).toEqual([1, 2]);
     expect(viewerDprRange('desktop', 400_000)).toEqual([1, 2]);
     expect(viewerDprRange('high', 2_000_000)).toEqual([1, 1.5]);
+  });
+
+  it('uses the active WebGL or WebGPU adapter to limit software rendering on high-DPI screens', () => {
+    const gl = {
+      getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1 }),
+      getParameter: () => 'ANGLE (Google, Vulkan 1.3.0 SwiftShader Device)',
+    };
+    expect(isSoftwareRenderer({ backend: { gl } })).toBe(true);
+    const gpu = (adapterInfo: object) => isSoftwareRenderer({ backend: { device: { adapterInfo } } });
+    expect(gpu({ architecture: 'llvmpipe' })).toBe(true);
+    expect(gpu({ isFallbackAdapter: true })).toBe(true);
+    expect(gpu({ architecture: 'apple' })).toBe(false);
+    expect(isSoftwareRenderer({ backend: { gl: { getExtension: () => null } } })).toBe(false);
+    expect(viewerDprRange('mobile', 3, 'webgpu', true)).toEqual([1, 1.25]);
+    expect(viewerDprRange('desktop', 10_000, 'webgl2', true)).toEqual([1, 1.25]);
   });
 
   it('budgets a file by its largest resident frame', () => {

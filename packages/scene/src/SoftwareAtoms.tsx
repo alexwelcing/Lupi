@@ -7,23 +7,32 @@ import type { AtomsOptimizedProps } from './AtomsOptimized';
 import { useLupiCommitFrames } from './frameDemand';
 import { rasterSpheres, sphereSources, sphereStyles } from './sphereRaster';
 
+const softwareByRenderer = new WeakMap<object, boolean>();
+
+// Check the active backend after init. Masked or unknown names keep hardware defaults.
+export function isSoftwareRenderer(renderer: { backend: unknown }): boolean {
+  const known = softwareByRenderer.get(renderer);
+  if (known !== undefined) return known;
+  type AdapterInfo = { architecture?: string; description?: string; isFallbackAdapter?: boolean };
+  const backend = renderer.backend as {
+    gl?: WebGL2RenderingContext;
+    device?: { adapterInfo?: AdapterInfo };
+    adapter?: { info?: AdapterInfo };
+  };
+  const gl = backend.gl;
+  const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+  // Three keeps the WebGPU device, not the adapter it requested.
+  const info = backend.device?.adapterInfo ?? backend.adapter?.info;
+  const name = gl && ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)
+    : [info?.architecture, info?.description].join(' ');
+  const software = info?.isFallbackAdapter === true || /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(name);
+  softwareByRenderer.set(renderer, software);
+  return software;
+}
+
 export function useSoftwareAtoms() {
   const renderer = useThree(state => state.gl);
-  return useMemo(() => {
-    type AdapterInfo = { architecture?: string; description?: string; isFallbackAdapter?: boolean };
-    const backend = renderer.backend as unknown as {
-      gl?: WebGL2RenderingContext;
-      device?: { adapterInfo?: AdapterInfo };
-      adapter?: { info?: AdapterInfo };
-    };
-    const gl = backend.gl;
-    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
-    // Three keeps the WebGPU device, not the adapter it requested.
-    const info = backend.device?.adapterInfo ?? backend.adapter?.info;
-    const name = gl && ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)
-      : [info?.architecture, info?.description].join(' ');
-    return info?.isFallbackAdapter === true || /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(name);
-  }, [renderer]);
+  return isSoftwareRenderer(renderer);
 }
 
 function makeLayer(width: number, height: number) {

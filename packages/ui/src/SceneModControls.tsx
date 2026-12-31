@@ -6,7 +6,8 @@ import { useStore, type AppState } from './store';
 import { BG_PRESETS, getBgMedia } from './backgroundPresets';
 import { COLOR_SCHEMES, SCHEME_ORDER } from './coloring';
 import { POSTPROCESS_PRESETS, PRESET_ORDER } from './postprocess/presets';
-import { resolveEffects, type EffectOverrides } from './postprocess/controls';
+import { isReducedPostTier, resolveEffects, type EffectOverrides } from './postprocess/controls';
+import { getLupiRendererRuntime } from './viewer/createLupiRenderer';
 import { getDeviceTier } from './deviceCapabilities';
 import { chooseInkStyle } from './ink/illustrate';
 import { PAPER_PLATE_PRESET_ID, SAGE_PLATE_PRESET_ID } from './backgroundPresets';
@@ -230,7 +231,8 @@ function EffectMods() {
   const overrides = useStore(s => s.effectOverrides);
   const full = useStore(s => s.fullSceneEffects);
   const deviceTier = useMemo(getDeviceTier, []);
-  const limited = !full && (deviceTier === 'mobile' || deviceTier === 'low');
+  const reduced = isReducedPostTier(deviceTier, getLupiRendererRuntime()?.software);
+  const limited = !full && reduced;
   const active = resolveEffects(id, overrides);
   const update = (patch: Partial<EffectOverrides>) => useStore.setState({ effectOverrides: { ...(overrides?.preset === id ? overrides : {}), preset: id, ...patch } });
   const slider = (key: 'shadowStrength' | 'glowStrength' | 'focusDistance' | 'vignetteStrength', label: string, value: number, max: number) =>
@@ -242,8 +244,8 @@ function EffectMods() {
       {PRESET_ORDER.map(key => <option key={key} value={key}>{POSTPROCESS_PRESETS[key].label}</option>)}
     </select></label>
     <Range field="postprocessIntensity" label="Overall effect strength" min={0} max={2} />
-    {(deviceTier === 'mobile' || deviceTier === 'low') && <SceneToggle label="Full effects on this device" checked={full} onChange={fullSceneEffects => useStore.setState({ fullSceneEffects })} />}
-    <p className="scene-controls__hint" role="status">{limited ? 'Battery-friendly mode: shadows, glow, and focus are paused. Enable full effects to preview them. Saved settings are preserved.' : 'Effects are live. Glow, shadows, and focus can use more GPU power.'}</p>
+    {reduced && <SceneToggle label="Full effects on this device" checked={full} onChange={fullSceneEffects => useStore.setState({ fullSceneEffects })} />}
+    <p className="scene-controls__hint" role="status">{limited ? 'Shadows, glow, and focus are paused to keep the viewer responsive. Enable full effects to preview them.' : 'Effects are live. Glow, shadows, and focus can use more GPU power.'}</p>
     <fieldset className="scene-mod-fieldset" disabled={limited}>
       <legend>Depth & glow</legend>
       <SceneToggle label="Contact shadows" checked={active.ssao.enabled} onChange={shadows => update({ shadows, shadowStrength: active.ssao.intensity || 1 })} />

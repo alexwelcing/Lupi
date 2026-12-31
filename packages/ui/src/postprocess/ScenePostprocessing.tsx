@@ -32,10 +32,11 @@ import { useFrame, useStore as useFiberStore } from '@react-three/fiber/webgpu';
 import { INK_FUSE, INK_LOOK, LUPI_JOB, LUPI_PHASE } from '@atlas/scene';
 import type { Node, PassNode, Vector3 } from 'three/webgpu';
 import { useStore } from '../store';
-import { getDeviceTier, type DeviceTier } from '../deviceCapabilities';
+import { useSoftwareAtoms } from '@atlas/scene/SoftwareAtoms';
+import { getDeviceTier } from '../deviceCapabilities';
 import { glidesAnimate } from '../motion/comfort';
 import { useRenderPipeline } from '../render/tsl';
-import { inkPhase, resolveActivePostprocess, type InkPhase } from './controls';
+import { inkPhase, isReducedPostTier, resolveActivePostprocess, type InkPhase } from './controls';
 import { postStructure, postStructureKey, scenePassSamples, type PostprocessPresetConfig } from './presets';
 import { applyPostParams, autofocus, buildPostChain, type PostChain } from './postPipeline';
 import { inkContourSwitchedOn } from './inkContour';
@@ -47,16 +48,6 @@ import { inkContourSwitchedOn } from './inkContour';
  * key. Empty in production builds.
  */
 const HMR_TOKEN = import.meta.env.DEV ? `|dev${Date.now()}` : '';
-
-/** Tiers that get the phone budget (no AO, bloom, DOF or MSAA; FXAA stays). */
-export function isReducedPostTier(tier: DeviceTier): boolean {
-  return tier === 'mobile' || tier === 'low';
-}
-
-/** AO resolution: half on phones and low-power devices (when full effects force it on). */
-export function aoResolutionScaleFor(tier: DeviceTier): number {
-  return isReducedPostTier(tier) ? 0.5 : 1;
-}
 
 /**
  * True while the Illustrate look is drawn: the look is on, or the live
@@ -110,7 +101,7 @@ export function ScenePostprocessing() {
   const overrides = useStore((s) => s.effectOverrides);
   const fullEffects = useStore((s) => s.fullSceneEffects);
   const ink = useStore((s) => s.inkStyle !== 'off');
-  const deviceTier = useMemo(getDeviceTier, []);
+  const limited = isReducedPostTier(useMemo(getDeviceTier, []), useSoftwareAtoms());
   const contour = useInkDrawn(ink) && inkContourSwitchedOn();
   const phase = useInkPhase(ink);
   const inkAtRest = phase === 'ink';
@@ -121,10 +112,10 @@ export function ScenePostprocessing() {
       intensity,
       overrides,
       playing,
-      reduced: !fullEffects && isReducedPostTier(deviceTier),
+      reduced: !fullEffects && limited,
       ink: inkAtRest,
     }),
-    [presetId, intensity, overrides, playing, fullEffects, deviceTier, inkAtRest],
+    [presetId, intensity, overrides, playing, fullEffects, limited, inkAtRest],
   );
 
   return (
@@ -132,7 +123,7 @@ export function ScenePostprocessing() {
       config={config}
       contour={contour}
       inkFade={phase === 'changing'}
-      aoResolutionScale={aoResolutionScaleFor(deviceTier)}
+      aoResolutionScale={limited ? 0.5 : 1}
     />
   );
 }
