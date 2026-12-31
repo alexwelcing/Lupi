@@ -50,7 +50,7 @@ import { HomeQuestion, GuideHighlights, useHomeGuide } from './viewer/HomeQuesti
 import { selectViewerFrames } from './viewer/artifactFrameSelection';
 import { PresetLegacyBridge } from './viewer/PresetLegacyBridge';
 
-import { McpViewerBridge, McpViewerHarness } from './mcpViewerBridge';
+import { McpViewerBridge } from './mcpViewerBridge';
 import { DeferredCommandPalette, type CommandAction } from './CommandPalette';
 import { askViewerCommand } from './jev/askViewerCommand';
 import { recognizeLupiUrlPayload } from './lupiUrlRecognition';
@@ -113,6 +113,7 @@ import { FirstFrameOverlay } from './relay/FirstFrameOverlay';
 import { opensMolecule } from './relay/preview';
 import { withCameraGlide } from './camera/rigApi';
 
+const McpViewerHarness = lazy(() => import('./McpViewerHarness'));
 const EMPTY_TRAJECTORY_FRAMES: Array<import('@atlas/core/types').Frame | undefined> = [];
 
 // Boot settings persistence (rehydrate + subscribe) as the viewer chunk
@@ -178,7 +179,6 @@ export function ViewerApp() {
   }, []);
   const [hashRoute, setHashRoute] = useState(currentHashRoute);
   const [pathRoute, setPathRoute] = useState(currentPathRoute);
-  const [isExportingQuickLook, setIsExportingQuickLook] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [vectorStats, setVectorStats] = useState<VectorGlyphStats | null>(null);
   const [automaticLoadFailed, setAutomaticLoadFailed] = useState(false);
@@ -755,7 +755,7 @@ export function ViewerApp() {
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative' }}>
         <McpViewerBridge />
-        {isMcpViewerRoute && <McpViewerHarness />}
+        {isMcpViewerRoute && <Suspense fallback={null}><McpViewerHarness /></Suspense>}
 
         {file && (
           <div
@@ -787,7 +787,7 @@ export function ViewerApp() {
               <ViewerScene
                 file={file}
                 currentFrame={currentFrame}
-                fieldLayer={!isEmbeddedMobileViewer && exportRequest.type === null && !isExportingQuickLook
+                fieldLayer={!isEmbeddedMobileViewer && exportRequest.type === null
                   && rawCurrentFrame && loadedAtomCount >= rawCurrentFrame.natoms && !playing ? fields.layer : null}
                 onFieldStatus={fields.setStatus}
                 interpolatedFrame={interpolatedFrame}
@@ -813,8 +813,6 @@ export function ViewerApp() {
                 backdropShape={backgroundBackdropShape}
                 backdropPattern={backgroundBackdropPattern}
                 backdropRadius={backgroundBackdropEffectiveRadius}
-                isExportingQuickLook={isExportingQuickLook}
-                setIsExportingQuickLook={setIsExportingQuickLook}
                 interactedForFileRef={interactedForFileRef}
                 activeVectorField={activeVectorField}
                 setVectorStats={setVectorStats}

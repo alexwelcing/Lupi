@@ -10,7 +10,7 @@
  * - "Open in 3D" carrying the pose: the relay baton the viewer reads
  *   (relay/baton.ts, sessionStorage 'lupi.relay.baton') holds the drawing's
  *   view direction, so the lit molecule opens at the angle the visitor left
- *   it; a hover dwell or a press warms the viewer's entry module first;
+ *   it. Pressing "Open in 3D" starts warming the viewer before the click.
  * - "Place on your desk": AR Quick Look on iPhone and iPad (rel="ar" and the
  *   prebuilt USDZ), Scene Viewer on Android (the prebuilt GLB);
  * - "Share": the native share sheet with the page link (its card unfurls in
@@ -35,16 +35,15 @@ export interface MoleculePageData {
   glb: string;
   /** The ink drawing alone (Quick Look needs an <img> inside its link). */
   ink: string;
-  /** The viewer's entry module, warmed on intent. */
+  /** The viewer's entry module, warmed on a 3D press or activation. */
   appEntry?: string;
-  /** The viewer's heavy chunks (three, the App), prefetched on intent into the HTTP cache. */
+  /** Chunks to prefetch alongside the entry module. */
   warm?: string[];
 }
 
 const BATON_KEY = 'lupi.relay.baton';
 const COMFORT_KEY = 'lupi.motion';
 const FLASH_MS = 1600;
-const DWELL_MS = 100;
 
 function readComfort(): InkComfort {
   try {
@@ -256,29 +255,21 @@ export function mountMoleculePage(): void {
     comfort: readComfort,
     onTap: openIn3D,
     onDetent: showFlash,
-    onSpinDegrees: (total) => {
-      hideFlash();
-      if (total >= 30) warm();
-    },
+    onSpinDegrees: hideFlash,
   });
   host.dataset.live = '';
 
   if (openLink) {
+    const plainPress = (event: MouseEvent) =>
+      !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+    openLink.addEventListener('pointerdown', (event) => {
+      if (plainPress(event)) warm();
+    });
     openLink.addEventListener('click', (event) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!plainPress(event)) return;
       event.preventDefault();
       openIn3D();
     });
-    let dwell: ReturnType<typeof setTimeout> | null = null;
-    openLink.addEventListener('pointerenter', (event) => {
-      if (event.pointerType !== 'mouse') return;
-      dwell = setTimeout(warm, DWELL_MS);
-    });
-    openLink.addEventListener('pointerleave', () => {
-      if (dwell) clearTimeout(dwell);
-    });
-    openLink.addEventListener('pointerdown', warm);
-    openLink.addEventListener('focus', warm);
   }
 
   // A back navigation can restore this page from the bfcache mid-"opening".

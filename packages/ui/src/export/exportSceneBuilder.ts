@@ -29,6 +29,9 @@ import {
   type BondKindName,
   type PerceivedBonds,
 } from '@atlas/core/bonds';
+import { ModelExportLayerIncompleteError } from './layerError';
+
+export { ModelExportLayerIncompleteError };
 
 /** Matches ExportRequest.onProgress in the store. */
 export type ExportProgress = (phase: string, done: number, total: number) => void;
@@ -405,17 +408,6 @@ function exportBondInstanceCount(frame: ExportFrameData, bonds: ExportBondResult
     total += kind === 0 ? 1 : bondDashSegments(bondLength(frame.positions, bonds.pairs[b * 2], bonds.pairs[b * 2 + 1]), kind).length;
   }
   return total;
-}
-
-export class ModelExportLayerIncompleteError extends Error {
-  readonly code = 'ARTIFACT_LAYER_INCOMPLETE';
-  readonly details: Readonly<Record<string, string | number | boolean>>;
-
-  constructor(message: string, details: Readonly<Record<string, string | number | boolean>>) {
-    super(message);
-    this.name = 'ModelExportLayerIncompleteError';
-    this.details = details;
-  }
 }
 
 /** Neither interactive nor immutable downloads may silently drop requested links. */

@@ -82,7 +82,6 @@ import { AxesGizmo } from '../viewer/AxesGizmo';
 import { SceneLighting } from '../SceneLighting';
 import { ScenePostprocessing } from '../postprocess/ScenePostprocessing';
 import { ExportManager } from '../ExportManager';
-import { USDZExportHelper } from '../export/USDZExportPipeline';
 import { track, ANALYTICS_EVENTS } from '../analytics';
 import { AppBackground, type BackgroundAssetAdjustments } from './AppBackground';
 
@@ -252,8 +251,6 @@ export function ViewerScene({
   backdropShape,
   backdropPattern,
   backdropRadius,
-  isExportingQuickLook,
-  setIsExportingQuickLook,
   interactedForFileRef,
   activeVectorField,
   setVectorStats,
@@ -287,8 +284,6 @@ export function ViewerScene({
   backdropShape: BackgroundBackdropShape;
   backdropPattern: BackgroundBackdropPattern;
   backdropRadius: number;
-  isExportingQuickLook: boolean;
-  setIsExportingQuickLook: (v: boolean) => void;
   interactedForFileRef: MutableRefObject<string | null>;
   activeVectorField: ReturnType<typeof detectFrameVectorFields>[number] | null;
   setVectorStats: (stats: VectorGlyphStats | null) => void;
@@ -524,7 +519,7 @@ export function ViewerScene({
   const staticScene = Boolean(
     currentFrame && frameCount === 1 && fullyLoaded && !playing && !interpolatedNextFrame && !ink
     && colorMode !== 'property' && atomTexture === 'none' && !effectOverrides
-    && !activeVectorField && !ghostFile && !etchTexture && !motion && !finish && !isExportingQuickLook
+    && !activeVectorField && !ghostFile && !etchTexture && !motion && !finish
     && filterShellShape === 'off',
   );
   const diagram = look === 'blueprint' && postprocessPreset === 'diagram' && materialPreset === 'matte';
@@ -649,7 +644,7 @@ export function ViewerScene({
   // Full effects, authored textures, other looks and captures keep their tier.
   const plainLighting = useStore(s => s.environmentPreset === 'softbox' || s.environmentPreset === 'none');
   const analyticLighting = softwareDevice && plainLighting && (specimen || diagram) && !effectOverrides
-    && atomTexture === 'none' && !isExportingQuickLook && !finish;
+    && atomTexture === 'none' && !finish;
   const atomQualityTier: AtomQualityTier = analyticLighting || deviceQualityTier === 0
     ? 0 : deviceQualityTier === 1 ? 1 : 2;
   const moleculeNavigation = softwareDevice && staticScene && currentFrame === renderedFrame && (specimen || diagram)
@@ -687,7 +682,6 @@ export function ViewerScene({
 
   return (
     <>
-      <USDZExportHelper trigger={isExportingQuickLook} onComplete={() => setIsExportingQuickLook(false)} />
       <ExportManager />
       <AppBackground
         top={bgTop}

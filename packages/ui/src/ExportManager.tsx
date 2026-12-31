@@ -28,7 +28,7 @@
 
 import { useEffect, useRef, useCallback, useState, useLayoutEffect } from 'react';
 import { useThree, useFrame } from '@react-three/fiber/webgpu';
-import { LUPI_JOB, LUPI_PHASE, beginRecording, requestLupiFrames, runPrepareCapture } from '@atlas/scene';
+import { COLORMAPS, LUPI_JOB, LUPI_PHASE, beginRecording, requestLupiFrames, runPrepareCapture } from '@atlas/scene';
 import { useStore, type ExportRequest } from './store';
 import {
   canInferCovalentBonds,
@@ -40,16 +40,7 @@ import {
 } from '@atlas/core';
 import * as THREE from 'three';
 import { sampleFlythrough, getSequenceDuration } from './flythrough';
-import { restoreInstancedMeshes } from './export/USDZExportPipeline';
-import { bakeInstancedMeshesForExport } from './export/instanceBake';
-import {
-  buildExportScene,
-  computeUsdzFraming,
-  disposeExportScene,
-  ModelExportBudgetError,
-  ModelExportLayerIncompleteError,
-  ModelExportSourceTopologyError,
-} from './export/exportSceneBuilder';
+import { ModelExportLayerIncompleteError } from './export/layerError';
 import {
   assertBrowserImageExportIntent,
   beginImageCaptureTransaction,
@@ -267,8 +258,7 @@ function ClipCompositeJob({
 
   return null;
 }
-function assertCurrentDistanceLayer() {
-  const state = useStore.getState();
+function assertCurrentDistanceLayer(state = useStore.getState()) {
   const frame = state.file?.trajectory.frames[state.frame];
   if (!state.showBonds || !frame || frame.natoms < 2) return;
   const recipe = resolveFrameRecipe(frame, {
@@ -736,17 +726,17 @@ export function ExportManager() {
     const req = exportRequest;
     if (!req) return;
     let exportScene: THREE.Scene | null = null;
+    let builder: typeof import('./export/exportSceneBuilder') | undefined;
 
     try {
       req.onStart?.();
-      const { COLORMAPS } = await import('@atlas/scene');
-
+      // Keep frame, links and style together at the time of the request,
+      // even when playback advances during the first model download.
       const state = useStore.getState();
       const currentFile = state.file;
       if (!currentFile) {
         console.error('[3D Export] No file loaded');
         if (req.onComplete) req.onComplete(false);
-        clearExportRequest();
         return;
       }
 
@@ -754,9 +744,19 @@ export function ExportManager() {
       if (!currentFrame) {
         console.error('[3D Export] No valid frame');
         if (req.onComplete) req.onComplete(false);
-        clearExportRequest();
         return;
       }
+
+      const stopIfSuperseded = () => {
+        const latest = useStore.getState();
+        // Streaming can republish the file wrapper or append to a new
+        // trajectory while the requested frame is still being exported.
+        const trajectory = latest.file?.trajectory;
+        if (latest.exportRequest === req && (trajectory === currentFile.trajectory
+          || trajectory?.frames[state.frame] === currentFrame)) return false;
+        req.onComplete?.(false, undefined, undefined, { code: 'aborted', message: 'The model export was superseded.' });
+        return true;
+      };
 
       const isUsdZ = req.type === 'usdz';
       if (req.artifactSpec && !req.artifactDelivery) {
@@ -772,6 +772,11 @@ export function ExportManager() {
         );
       }
 
+      // A sparse stream may evict the original frame during the import.
+      const drawnDistancePairs = req.artifactSpec ? undefined : assertCurrentDistanceLayer(state);
+      builder = await import('./export/exportSceneBuilder');
+      if (stopIfSuperseded()) return;
+      const { buildExportScene, computeUsdzFraming } = builder;
       const mapFn = COLORMAPS[state.colormap] ?? COLORMAPS.viridis;
       const typeSet = new Set<number>();
       for (let i = 0; i < currentFrame.natoms; i++) {
@@ -850,7 +855,6 @@ export function ExportManager() {
         );
       }
 
-      const drawnDistancePairs = req.artifactSpec ? undefined : assertCurrentDistanceLayer();
       let covalentRadii: Float32Array | undefined;
       let bondTypes: Int32Array | undefined;
       if (mayInferBonds && !drawnDistancePairs) {
@@ -907,6 +911,7 @@ export function ExportManager() {
         onProgress: req.onProgress,
       });
       exportScene = builtExport.scene;
+      if (stopIfSuperseded()) return;
       // Source filenames/URLs are delivery provenance, not semantic render
       // identity. Embedding them in GLB/USDZ bytes would let two identical
       // decoded molecules produce different bytes behind one artifactKey.
@@ -918,7 +923,11 @@ export function ExportManager() {
       const baseName = req.baseName || 'LUPI';
 
       if (isUsdZ) {
-        const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js');
+        const [{ USDZExporter }, { bakeInstancedMeshesForExport, restoreInstancedMeshes }] = await Promise.all([
+          import('three/addons/exporters/USDZExporter.js'),
+          import('./export/USDZExportPipeline'),
+        ]);
+        if (stopIfSuperseded()) return;
         const exporter = new USDZExporter();
         // Merged bake (one geometry + palette texture per InstancedMesh).
         // The old expandInstancedMeshes path created one Object3D per atom,
@@ -929,6 +938,7 @@ export function ExportManager() {
         });
         let usdz: ArrayBuffer;
         try {
+          if (stopIfSuperseded()) return;
           usdz = (await (exporter as any).parseAsync(exportScene)) as ArrayBuffer;
         } finally {
           restoreInstancedMeshes(swaps);
@@ -938,6 +948,7 @@ export function ExportManager() {
         filename = `${baseName}-frame${state.frame + 1}.usdz`;
       } else {
         const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+        if (stopIfSuperseded()) return;
         const exporter = new GLTFExporter();
         req.onProgress?.('encode', 0, 1);
         const glb = (await exporter.parseAsync(exportScene, { binary: true })) as ArrayBuffer;
@@ -946,6 +957,7 @@ export function ExportManager() {
         filename = `${baseName}-frame${state.frame + 1}.glb`;
       }
 
+      if (stopIfSuperseded()) return;
       if (req.onComplete) {
         req.onComplete(true, blob, filename);
       } else {
@@ -954,7 +966,7 @@ export function ExportManager() {
 
     } catch (err) {
       console.error('[3D Export] Failed:', err);
-      if (err instanceof ModelExportBudgetError) {
+      if (builder && err instanceof builder.ModelExportBudgetError) {
         useStore.getState().setRendererWarning(err.message);
         req.onComplete?.(false, undefined, undefined, {
           code: err.code,
@@ -975,14 +987,7 @@ export function ExportManager() {
               : { maxInlineBytes: err.estimate.maxInlineBytes }),
           },
         });
-      } else if (err instanceof ModelExportSourceTopologyError) {
-        useStore.getState().setRendererWarning(err.message);
-        req.onComplete?.(false, undefined, undefined, {
-          code: err.code,
-          message: err.message,
-          details: { ...err.details },
-        });
-      } else if (err instanceof ModelExportLayerIncompleteError) {
+      } else if (err instanceof ModelExportLayerIncompleteError || (builder && err instanceof builder.ModelExportSourceTopologyError)) {
         useStore.getState().setRendererWarning(err.message);
         req.onComplete?.(false, undefined, undefined, {
           code: err.code,
@@ -993,8 +998,8 @@ export function ExportManager() {
         req.onComplete?.(false);
       }
     } finally {
-      if (exportScene) disposeExportScene(exportScene);
-      clearExportRequest();
+      if (exportScene) builder?.disposeExportScene(exportScene);
+      if (useStore.getState().exportRequest === req) clearExportRequest();
     }
   }, [exportRequest, clearExportRequest]);
 

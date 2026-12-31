@@ -23,9 +23,8 @@ import type { MoleculeRecord } from './catalog.mts';
 export interface PageContext {
   /** https://lupi.live */
   origin: string;
-  /** The viewer's entry module (warmed when a visitor shows intent). */
+  /** Keep viewer URLs in page data until the visitor presses "Open in 3D". */
   appEntry?: string;
-  /** The viewer's heavy chunks, prefetched on intent. */
   warm?: string[];
   /** False when the card PNGs could not be rasterised: og:image falls back to the site card. */
   cards: boolean;

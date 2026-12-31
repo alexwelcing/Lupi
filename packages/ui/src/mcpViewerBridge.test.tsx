@@ -53,6 +53,22 @@ describe('MCP viewer bridge', () => {
     expect(driver.tools().some((t) => t.name === 'lupi.assess_asset')).toBe(true);
   });
 
+  it('returns gallery evidence and organizes the whole search before applying the limit', async () => {
+    const driver = mountBridge();
+    const search = (args: Record<string, unknown>) => driver.execute({
+      id: 'gallery-search', tool: 'lupi.search_molecules', arguments: { sources: ['gallery'], limit: 1, ...args },
+    });
+    const named = await search({ query: 'caffeine' });
+    expect(named.result?.molecules).toMatchObject([{
+      id: 'caffeine', source: 'gallery', load: { kind: 'url' },
+      facts: { facets: expect.arrayContaining(['alkaloid']), molarMass: expect.closeTo(194.2, 1) },
+    }]);
+    const lightest = await search({ facets: ['metal'], sortBy: 'density', order: 'asc' });
+    expect(lightest.result?.molecules).toMatchObject([{
+      id: 'mlip_mg_slip_playthrough', facts: { facets: expect.arrayContaining(['metal']), density: 1.738 },
+    }]);
+  });
+
   it('generates a molecule through the legacy tool path', async () => {
     const driver = mountBridge();
     await loadBenzene(driver);

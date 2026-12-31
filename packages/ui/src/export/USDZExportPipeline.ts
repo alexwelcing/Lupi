@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
 import { bakeInstancedMesh, toExportSafeMaterial, type InstancedSwap } from './instanceBake';
 
 const AR_EXPORT_DEBUG = (import.meta as any).env?.DEV;
@@ -204,79 +203,4 @@ export function restoreInstancedMeshes(swaps: InstancedSwap[]) {
       disposeExportMaterial(mesh.material);
     }
   }
-}
-
-import { useEffect } from 'react';
-import { useThree } from '@react-three/fiber/webgpu';
-
-export function USDZExportHelper({ trigger, onComplete }: { trigger: boolean, onComplete: () => void }) {
-  const { scene } = useThree();
-
-  useEffect(() => {
-    if (!trigger) return;
-
-    let cancelled = false;
-    const runExport = async () => {
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      if (cancelled) return;
-
-      const oldBackground = scene.background;
-      scene.background = null;
-      const swaps = expandInstancedMeshes(scene);
-
-      try {
-        const exporter = new USDZExporter();
-        const arrayBuffer = await exporter.parseAsync(scene) as unknown as ArrayBuffer;
-
-        if (AR_EXPORT_DEBUG) {
-          console.info('[AR export] USDZ generated', {
-            sizeBytes: arrayBuffer.byteLength,
-            sizeMB: (arrayBuffer.byteLength / 1024 / 1024).toFixed(2),
-          });
-          const devBlob = new Blob([arrayBuffer], { type: 'model/vnd.usdz+zip' });
-          const devUrl = URL.createObjectURL(devBlob);
-          const devA = document.createElement('a');
-          devA.href = devUrl;
-          devA.download = 'atlas-molecule.usdz';
-          devA.click();
-          setTimeout(() => URL.revokeObjectURL(devUrl), 5000);
-        }
-
-        const blob = new Blob([arrayBuffer], { type: 'model/vnd.usdz+zip' });
-        const url = URL.createObjectURL(blob);
-
-        const a = document.createElement('a');
-        a.href = url;
-        a.rel = 'ar';
-        a.style.position = 'absolute';
-        a.style.opacity = '0';
-        a.style.pointerEvents = 'none';
-
-        const img = document.createElement('img');
-        img.alt = 'AR';
-        a.appendChild(img);
-        document.body.appendChild(a);
-
-        a.click();
-
-        setTimeout(() => {
-          document.body.removeChild(a);
-          URL.revokeObjectURL(url);
-        }, 1000);
-
-        await new Promise<void>(resolve => setTimeout(resolve, 350));
-      } catch (e) {
-        console.error("USDZ Export failed", e);
-        alert("Failed to export AR model for Quick Look.");
-      } finally {
-        restoreInstancedMeshes(swaps);
-        scene.background = oldBackground;
-        onComplete();
-      }
-    };
-    runExport();
-    return () => { cancelled = true; };
-  }, [trigger, scene, onComplete]);
-
-  return null;
 }

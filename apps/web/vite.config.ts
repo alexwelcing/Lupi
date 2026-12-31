@@ -607,6 +607,12 @@ export default defineConfig(({ command }) => ({
             if (id.includes('/node_modules/three/src/')) return 'inspector-math';
             if (id.includes('/node_modules/three/')) {
               if (/\/build\/three\.(core|module)(\.min)?\.js$/.test(id)) return 'vendor-three';
+              // Keep optional formats out of renderer startup. Three and drei
+              // would otherwise each pull some decoders into their vendor chunks.
+              if (id.endsWith('/loaders/EXRLoader.js')) return 'env-exr';
+              if (id.endsWith('/objects/GroundedSkybox.js')) return 'env-ground';
+              if (id.endsWith('/libs/fflate.module.js')) return 'model-compression';
+              if (id.includes('/exporters/') || /\/(HDRCubeTexture|UltraHDR)Loader\.js$/.test(id)) return;
               return 'vendor-three-webgpu';
             }
             // Keep the whole @react-three family (fiber/drei/tsl) in one chunk:
