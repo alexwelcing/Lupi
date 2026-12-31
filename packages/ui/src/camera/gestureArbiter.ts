@@ -611,7 +611,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
     if (!machine.isTracking(e.pointerId)) return;
     const result = cancelled ? (machine.cancel(e.pointerId), 'swallow') : machine.up(normalize(e));
     if (result !== 'tap') swallowClickUntil = performance.now() + CLICK_SWALLOW_MS;
-    if (e.pointerType !== 'mouse') marks?.up(e.pointerId);
+    if (touchIds.delete(e.pointerId)) marks?.up(e.pointerId);
     try {
       if (element.hasPointerCapture(e.pointerId)) element.releasePointerCapture(e.pointerId);
     } catch {
@@ -682,6 +682,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
 
   const onBlur = () => {
     overlayPresses.clear();
+    touchIds.clear();
     machine.cancelAll();
     marks?.clear();
   };

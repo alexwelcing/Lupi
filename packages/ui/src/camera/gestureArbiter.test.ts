@@ -44,14 +44,48 @@ describe('gesture adapter', () => {
     const element = document.createElement('div');
     const canvas = element.appendChild(document.createElement('canvas'));
     const { machine, intents, calls } = makeMachine();
-    const arbiter = attachGestureArbiter({ element, canvas, machine, hover, onZoom: vi.fn() });
+    const onZoom = vi.fn();
+    const arbiter = attachGestureArbiter({ element, canvas, machine, hover, onZoom });
     function mouse(type: string, clientX: number, buttons = 0) {
       canvas.dispatchEvent(new PointerEvent(type, {
         bubbles: true, pointerId: 1, pointerType: 'mouse', clientX, clientY: 10, buttons,
       }));
     }
-    return { arbiter, mouse, intents, calls };
+    return { arbiter, mouse, intents, calls, canvas, machine, onZoom };
   }
+
+  it('suppresses duplicate Safari pinch zoom only while touch or pen contacts are active', () => {
+    const { arbiter, canvas, machine, onZoom } = setup();
+    function pointer(type: string, pointerId: number) {
+      canvas.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId, pointerType: pointerId === 1 ? 'pen' : 'touch',
+      }));
+    }
+    function pinch(scale: number) {
+      canvas.dispatchEvent(Object.assign(new Event('gesturechange', { bubbles: true }), {
+        scale, clientX: 110, clientY: 120,
+      }));
+    }
+    try {
+      pointer('pointerdown', 1);
+      pointer('pointerdown', 2);
+      pointer('pointerup', 1);
+      pinch(2);
+      expect(onZoom).not.toHaveBeenCalled();
+      pointer('pointercancel', 2);
+      pointer('pointerdown', 3);
+      pointer('lostpointercapture', 3);
+      pointer('pointerdown', 4);
+      window.dispatchEvent(new Event('blur'));
+      // A later trackpad gesture should never visit historical touch IDs.
+      const tracked = vi.spyOn(machine, 'isTracking');
+      pinch(4);
+      expect(tracked).not.toHaveBeenCalled();
+      expect(onZoom).toHaveBeenCalledWith(0.5, 110, 120);
+    } finally {
+      arbiter.dispose();
+    }
+  });
 
   it('skips hover work on the direct surface while preserving drag and tap', () => {
     const { arbiter, mouse, intents, calls } = setup(false);

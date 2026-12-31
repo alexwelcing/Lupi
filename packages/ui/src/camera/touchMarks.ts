@@ -40,8 +40,29 @@ export function createTouchMarks(host: HTMLElement, { still }: { still(): boolea
   } satisfies Partial<CSSStyleDeclaration>);
   host.appendChild(svg);
 
-  const rings = new Map<number, SVGCircleElement>();
+  const rings = new Map<number, { ring: SVGCircleElement; x: number; y: number; moved: boolean }>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
+  let pending: number | null = null;
+
+  // The camera receives each pointer event immediately. Only the decoration
+  // waits for paint, sharing one layout read across all moving contacts.
+  function paint() {
+    pending = null;
+    const rect = host.getBoundingClientRect();
+    for (const mark of rings.values()) {
+      if (!mark.moved) continue;
+      mark.ring.setAttribute('cx', String(mark.x - rect.left));
+      mark.ring.setAttribute('cy', String(mark.y - rect.top));
+      mark.moved = false;
+    }
+  }
+
+  function clear() {
+    if (pending !== null) cancelAnimationFrame(pending);
+    pending = null;
+    for (const { ring } of rings.values()) ring.remove();
+    rings.clear();
+  }
 
   const local = (clientX: number, clientY: number): [number, number] => {
     const rect = host.getBoundingClientRect();
@@ -71,19 +92,26 @@ export function createTouchMarks(host: HTMLElement, { still }: { still(): boolea
   return {
     down(id, clientX, clientY) {
       const [x, y] = local(clientX, clientY);
-      rings.get(id)?.remove();
-      rings.set(id, circle(x, y, RADIUS));
+      rings.get(id)?.ring.remove();
+      rings.set(id, { ring: circle(x, y, RADIUS), x: clientX, y: clientY, moved: false });
     },
     move(id, clientX, clientY) {
-      const ring = rings.get(id);
-      if (!ring) return;
-      const [x, y] = local(clientX, clientY);
-      ring.setAttribute('cx', String(x));
-      ring.setAttribute('cy', String(y));
+      const mark = rings.get(id);
+      if (!mark) return;
+      mark.x = clientX;
+      mark.y = clientY;
+      mark.moved = true;
+      pending ??= requestAnimationFrame(paint);
     },
     up(id) {
-      const ring = rings.get(id);
-      if (!ring) return;
+      const mark = rings.get(id);
+      if (!mark) return;
+      // A release can beat the next frame. Fade at the last move.
+      if (mark.moved && pending !== null) {
+        cancelAnimationFrame(pending);
+        paint();
+      }
+      const { ring } = mark;
       rings.delete(id);
       if (still()) {
         ring.remove();
@@ -107,14 +135,11 @@ export function createTouchMarks(host: HTMLElement, { still }: { still(): boolea
       ring.style.opacity = '0';
       later(CATCH_MS + 20, () => ring.remove());
     },
-    clear() {
-      for (const ring of rings.values()) ring.remove();
-      rings.clear();
-    },
+    clear,
     dispose() {
+      clear();
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
-      rings.clear();
       svg.remove();
     },
   };
