@@ -104,12 +104,14 @@ export function nucleusForAtom(frame: NuclearFrame, index: number): Nucleus | nu
 /**
  * Count the entire frame, including hidden atoms. Electrons belong to the
  * system. Use the declared total charge, never sum local partial charges.
- * Resolve A in place to keep the scan allocation-free per atom.
+ * The field solver can supply a destination for the same validated atomic
+ * numbers. Its contents are usable only if the entire frame succeeds.
  */
-export function particleTotals(frame: NuclearFrame): ParticleTotals | null {
+export function particleTotals(frame: NuclearFrame, atomicNumbers?: Uint8Array): ParticleTotals | null {
   if (!Number.isSafeInteger(frame.natoms) || frame.natoms <= 0 || frame.types.length < frame.natoms) return null;
   const column = isotopeColumn(frame);
   if (column && column.length < frame.natoms) return null;
+  if (atomicNumbers && atomicNumbers.length !== frame.natoms) return null;
   let protons = 0;
   let neutrons = 0;
   let assumedIsotopes = false;
@@ -120,6 +122,7 @@ export function particleTotals(frame: NuclearFrame): ParticleTotals | null {
     if (declared === 0) assumedIsotopes = true;
     const a = massNumberFor(z, declared === 0 ? undefined : declared);
     if (a === null) return null;
+    if (atomicNumbers) atomicNumbers[i] = z;
     protons += z;
     neutrons += a - z;
   }

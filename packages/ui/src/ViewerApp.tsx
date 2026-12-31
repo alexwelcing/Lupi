@@ -736,7 +736,7 @@ export function ViewerApp() {
               <ViewerScene
                 file={file}
                 currentFrame={currentFrame}
-                fieldLayer={!isEmbeddedMobileViewer && !inspecting && exportRequest.type === null && !isExportingQuickLook
+                fieldLayer={!isEmbeddedMobileViewer && exportRequest.type === null && !isExportingQuickLook
                   && rawCurrentFrame && loadedAtomCount >= rawCurrentFrame.natoms && !playing ? fields.layer : null}
                 onFieldStatus={fields.setStatus}
                 interpolatedFrame={interpolatedFrame}

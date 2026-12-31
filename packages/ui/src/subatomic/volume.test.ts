@@ -51,9 +51,11 @@ describe('whole-frame transport and display', () => {
     const { bins, pixelArea } = projectDensity(grid, view, false);
     expect(bins.reduce((a,b) => a+b,0)*pixelArea).toBeCloseTo(1208, 2);
     const measured = request({ kind: 'probe', id: 6, at: [40.5,0,0] });
-    if (measured?.kind !== 'reading') throw new Error('Missing measurement');
+    if (measured?.kind !== 'reading' || !measured.reading) throw new Error('Missing measurement');
     expect(measured.reading.nearest).toBe(200);
     expect(measured.reading.density).toBeGreaterThan(.01);
+    expect(request({ kind: 'probe', id: 8, at: [Number.MAX_VALUE,0,0] }))
+      .toEqual({ kind: 'reading', id: 8, reading: null });
     const detail = request({ kind: 'section', id: 7, plane: {
       center: [40.5,0,0], right: [1,0,0], up: [0,1,0], width: 5, height: 5, step: .1,
     } });
