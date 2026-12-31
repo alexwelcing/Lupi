@@ -85,7 +85,7 @@ describe('AtomInfoHUD chemistry truth', () => {
     expect(screen.getByText('−1.25')).toBeTruthy();
     expect(screen.getByText('0.00')).toBeTruthy();
     // Identity chips replace the "atom #4 / id 5 / type 8" run-on line.
-    expect(screen.getByText('atom 0')).toBeTruthy();
+    expect(screen.getByText('index 0')).toBeTruthy();
     expect(screen.getByText('type 8')).toBeTruthy();
   });
 

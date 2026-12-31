@@ -2,6 +2,13 @@ import { hasAngstromDistances, type Frame } from '@atlas/core';
 import { MAX_FIELD_ATOMS, nucleusForAtom, type Nucleus } from '@atlas/core/subatomic';
 
 export type Vec3 = [number, number, number];
+/** Starting pose only. Exploring a field never moves the molecule behind it. */
+export interface InspectionPose {
+  cameraPosition: Vec3;
+  cameraTarget: Vec3;
+  selectedAtom?: number | null;
+}
+
 export interface Site extends Nucleus {
   index: number;
   at: Vec3;

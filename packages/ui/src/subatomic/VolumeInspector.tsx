@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Frame } from '@atlas/core';
-import { useStore } from '../store';
 import { AtomSummary } from './AtomSummary';
 import { EnvironmentControls } from './EnvironmentControls';
 import { FieldStage, Legend } from './FieldStage';
-import type { Fields, Vec3 } from './data';
+import type { Fields, InspectionPose, Vec3 } from './data';
 import { volumeRegion, type Reading, type Section, type SectionPlane } from './volume';
 import { subscribeVolume, type VolumeSession } from './volumeSession';
 
@@ -14,7 +13,7 @@ const layers = [
 const empty = new Float32Array();
 const fmt = (value: number) => Number(value.toPrecision(5)).toString();
 
-export function VolumeInspector({ frame }: { frame: Frame }) {
+export function VolumeInspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
   const [result, setResult] = useState<{ frame: Frame; value: VolumeSession | string }>();
   const value = result?.frame === frame ? result.value : undefined;
   const job = typeof value === 'object' ? value : undefined;
@@ -32,7 +31,7 @@ export function VolumeInspector({ frame }: { frame: Frame }) {
   }, [job]);
   const [reading, setReading] = useState<Reading>();
   const [layer, setLayer] = useState<typeof layers[number][0]>('cloud');
-  const [focus, setFocus] = useState(() => useStore.getState().selectedAtoms[0]);
+  const [focus, setFocus] = useState(pose.selectedAtom ?? -1);
   const select = useCallback((index: number) => {
     sequence.current++;
     setFocus(index);
@@ -69,7 +68,7 @@ export function VolumeInspector({ frame }: { frame: Frame }) {
           {layers.map(([id, name]) => <button type="button" key={id} aria-pressed={id === layer}
             onClick={() => setLayer(id)}>{name}</button>)}
         </div>
-        <FieldStage region={region} selected={selected} select={select} fields={fields}
+        <FieldStage pose={pose} region={region} selected={selected} select={select} fields={fields}
           layer={layer} inspect={inspect} measurement={reading?.at} refine={sliced && detail ? refine : undefined} />
       </div>
       <aside className="sub-panel sub-volume-panel" aria-label="Subatomic details">

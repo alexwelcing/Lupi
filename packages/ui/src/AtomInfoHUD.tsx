@@ -30,7 +30,7 @@ import {
   resolveTypeLabel,
 } from '@atlas/core';
 import { useStore, type KnowledgeLabel } from './store';
-import { humanizeCategory } from './periodic-table/ElementDetailCard';
+import { atomCardPosition, atomCardPreferences, compactFacts, elementStats, formatCoordinate, humanizeCategory } from './atomCard';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from './hooks/useMediaQuery';
 import { setViewOccluder } from './camera/viewInset';
 import { MOLECULAR_RECIPE_ID, filterPerceivedBonds } from '@atlas/core/bonds';
@@ -46,17 +46,6 @@ const MAX_KNOWLEDGE_ROWS = 4;
 
 /** Header (64px + safe area on phones) plus breathing room. */
 const MOBILE_DOCK_TOP = 'calc(76px + env(safe-area-inset-top))';
-
-/** The phone sheet's Details choice, kept for the session (not persisted). */
-let phoneSheetExpanded = false;
-
-/** Desktop card: fixed width, a gap from the atom's edge, and room kept for the header. */
-const CARD_WIDTH_PX = 248;
-const CARD_GAP_PX = 12;
-const CARD_EDGE_PX = 8;
-const CARD_TOP_RESERVE_PX = 72;
-/** Height assumed before the card has laid out (generous, so a first frame never covers the atom). */
-const CARD_HEIGHT_GUESS_PX = 320;
 
 const scratchCardAnchor = new Vector3();
 const scratchCardView = new Vector3();
@@ -93,17 +82,7 @@ function anchoredCardPosition(
   const perspective = (camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera === true;
   const depth = -view.z;
   const r = perspective ? (depth > 1e-6 ? (radius * focal * halfH) / depth : 0) : radius * focal * halfH;
-  const width = card?.offsetWidth || CARD_WIDTH_PX;
-  const height = card?.offsetHeight || CARD_HEIGHT_GUESS_PX;
-  const maxLeft = size.width - width - CARD_EDGE_PX;
-  const left = maxLeft >= CARD_EDGE_PX ? Math.min(maxLeft, Math.max(CARD_EDGE_PX, cx - width / 2)) : cx - width / 2;
-  const above = cy - r - CARD_GAP_PX - height;
-  const below = cy + r + CARD_GAP_PX;
-  const fitsAbove = above >= CARD_TOP_RESERVE_PX;
-  const fitsBelow = below + height <= size.height - CARD_EDGE_PX;
-  // Prefer the side away from the canvas centre (where the rest of the structure is).
-  if (fitsBelow && (cy > halfH || !fitsAbove)) return [left, below];
-  return [left, above];
+  return atomCardPosition(cx, cy, r, size.width, size.height, card?.offsetWidth || undefined, card?.offsetHeight || undefined);
 }
 
 const FONT_SANS = "'IBM Plex Sans', Inter, ui-sans-serif, system-ui, sans-serif";
@@ -145,10 +124,10 @@ export function AtomInfoHUD({
   const frameCount = useStore(s => s.file?.trajectory.totalFrames ?? 1);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const radiusRef = useRef(0);
-  const [expanded, setExpanded] = useState(phoneSheetExpanded);
+  const [expanded, setExpanded] = useState(atomCardPreferences.expanded);
   const toggleExpanded = useCallback(() => {
     setExpanded((previous) => {
-      phoneSheetExpanded = !previous;
+      atomCardPreferences.expanded = !previous;
       return !previous;
     });
   }, []);
@@ -443,20 +422,14 @@ export function AtomInfoHUD({
         <FactsLine
           items={[
             ...(activeValue ? [{ label: activeValue.name, value: formatPropertyValue(activeValue.value), accent: true }] : []),
-            ...(element
-              ? [
-                  { label: '', value: `${element.mass} u`, title: 'Atomic mass' },
-                  ...(element.electronegativity !== null ? [{ label: 'χ', value: String(element.electronegativity), title: 'Pauling electronegativity' }] : []),
-                  { label: 'r', value: `${element.radius} Å`, title: 'Single-bond covalent radius' },
-                ]
-              : [{ label: 'type', value: String(type) }]),
-            { label: 'atom', value: String(atomIndex) },
+            ...(element ? compactFacts(element) : [{ label: 'type', value: String(type) }]),
+            { label: 'index', value: String(atomIndex) },
           ]}
         />
       ) : (
         <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: isMobile ? 10 : 8 }}>
-            <Chip scale={scale}>atom {atomIndex}</Chip>
+            <Chip scale={scale}>index {atomIndex}</Chip>
             <Chip scale={scale}>id {id}</Chip>
             <Chip scale={scale}>type {type}</Chip>
             {atomicNumber !== undefined && <Chip scale={scale}>Z {atomicNumber}</Chip>}
@@ -465,22 +438,11 @@ export function AtomInfoHUD({
           {/* Element facts */}
           {element && (
             <Section first>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 5 }}>
-                <Stat label="Mass" value={`${element.mass} u`} labelStyle={label} valueStyle={value} />
-                <Stat label="Cov. radius" title="Single-bond covalent radius" value={`${element.radius} Å`} labelStyle={label} valueStyle={value} />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5, marginTop: 5 }}>
-                <Stat label="Group" value={element.group !== null ? String(element.group) : '—'} labelStyle={label} valueStyle={value} />
-                <Stat label="Period" value={element.period !== null ? String(element.period) : '—'} labelStyle={label} valueStyle={value} />
-                <Stat
-                  label={isMobile ? 'χ Pauling' : 'χ'}
-                  rawLabel
-                  title="Pauling electronegativity (χ)"
-                  value={element.electronegativity !== null ? String(element.electronegativity) : '—'}
-                  labelStyle={label}
-                  valueStyle={value}
-                />
-              </div>
+              {elementStats(element, isMobile).map((row, index) => (
+                <div key={row[0].label} style={{ display: 'grid', gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))`, gap: 5, marginTop: index ? 5 : 0 }}>
+                  {row.map((item) => <Stat key={item.label} {...item} labelStyle={label} valueStyle={value} />)}
+                </div>
+              ))}
             </Section>
           )}
 
@@ -851,14 +813,6 @@ function getKnowledgeRows(labels: KnowledgeLabel[], frame: Frame, atomIndex: num
   }
 
   return rows.slice(0, MAX_KNOWLEDGE_ROWS);
-}
-
-/** Two decimals with a typographic minus, and no "-0.00". */
-function formatCoordinate(value: number): string {
-  if (!Number.isFinite(value)) return 'n/a';
-  const fixed = value.toFixed(2);
-  if (fixed === '-0.00') return '0.00';
-  return fixed.replace('-', '−');
 }
 
 function formatPropertyValue(value: number): string {

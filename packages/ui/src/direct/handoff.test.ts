@@ -52,7 +52,12 @@ it('adopts the latest panned pose and pick from the original XYZ bytes without r
 });
 
 it('delivers a command once if the first frame beats the React effect', async () => {
-  const trajectory = await prepareDirectView({ id: 'water', source, pose, command: 'fields' });
+  const trajectory = await prepareDirectView({
+    id: 'water', source, pose: () => ({ ...pose(), selectedAtom: 1 }), command: 'fields',
+  });
+  const { selectedAtoms } = useStore.getState();
+  expect(selectedAtoms).toEqual([1]);
+  expect(isDirectSelection(selectedAtoms)).toBe(true);
   markFirstFrame(trajectory!);
   const run = vi.fn();
   onDirectCommand(trajectory!, run);

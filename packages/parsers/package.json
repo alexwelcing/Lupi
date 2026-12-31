@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./moleculeUrl": "./src/moleculeUrl.ts",
+    "./xyzParser": "./src/xyzParser.ts",
     "./parserWorker": "./src/parserWorker.ts",
     "./StreamingLoader": "./src/StreamingLoader.ts",
     "./LocalGlimbinSource": "./src/LocalGlimbinSource.ts"

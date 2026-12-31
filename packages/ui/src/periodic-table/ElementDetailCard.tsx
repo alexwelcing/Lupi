@@ -3,13 +3,10 @@
  * from ELEMENT_DATA in @atlas/core. Inline styles (MoleculeConfigurator dark
  * palette) keep it independent of the stylesheet.
  */
-import { ELEMENT_DATA, type ElementCategory } from '@atlas/core';
+import { ELEMENT_DATA } from '@atlas/core';
+import { humanizeCategory } from '../atomCard';
 
-/** 'transition-metal' → 'Transition metal'. */
-export function humanizeCategory(category: ElementCategory): string {
-  const words = category.replace(/-/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
+export { humanizeCategory };
 
 export interface ElementDetailCardProps {
   /** Atomic number. */

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BOND_KIND, DEFAULT_BOND_TOLERANCE, MOLECULAR_RECIPE_MAX_ATOMS } from '../packages/core/src/bonds/index.ts';
+import { BOND_KIND, DEFAULT_BOND_TOLERANCE, DISTANCE_RECIPE_ID, MOLECULAR_RECIPE_MAX_ATOMS } from '../packages/core/src/bonds/index.ts';
 import { ELEMENT_DATA } from '../packages/core/src/elements.ts';
-import { resolveTypeColor, resolveTypeDisplayRadius } from '../packages/core/src/frameSemantics.ts';
+import { hasAngstromDistances, resolveAtomicNumber, resolveTypeColor, resolveTypeDisplayRadius } from '../packages/core/src/frameSemantics.ts';
 import { parseXyzBytes } from '../packages/parsers/src/xyzParser.ts';
 import { getPerceivedBonds, resolveFrameRecipe } from '../packages/ui/src/bonds/perceivedBonds.ts';
 import { unpack, type DirectModel } from '../packages/ui/src/direct/model.ts';
@@ -23,6 +23,7 @@ function candidate(e: GalleryExample) {
 
 export function directModels(publicDir: string) {
   const models = new Map<string, string>();
+  const elements: typeof ELEMENT_DATA = {};
   const digest = createHash('sha256');
   for (const entry of EXAMPLES) {
     if (!candidate(entry)) continue;
@@ -34,7 +35,11 @@ export function directModels(publicDir: string) {
         || frame.periodic || frame.properties?.size || frame.sourceRecord || frame.chemistry) continue;
 
     const recipe = resolveFrameRecipe(frame, { profile: 'auto', frameCount: 1 });
-    if (!recipe || recipe === 'source') continue;
+    // The compact card uses the XYZ row number as the atom ID, source Å,
+    // and raw element numbers. Richer semantics belong to the full viewer.
+    if (recipe !== DISTANCE_RECIPE_ID || !hasAngstromDistances(frame)
+        || frame.ids.some((id, i) => id !== i + 1)
+        || stats[0].types.some(z => resolveAtomicNumber(frame, z) !== z)) continue;
     const graph = getPerceivedBonds(frame, { recipe, tolerance: DEFAULT_BOND_TOLERANCE });
     if (!graph || graph.kinds.some(kind => kind !== BOND_KIND.covalent)) continue;
 
@@ -55,10 +60,11 @@ export function directModels(publicDir: string) {
         decoded.slots.some((slot, i) => model.styles[slot].z !== frame.types[i])) {
       throw new Error(`[direct-models] ${id} disagrees with the full XYZ parser`);
     }
+    for (const { z } of model.styles) elements[z] = ELEMENT_DATA[z];
     const json = JSON.stringify(model);
     models.set(id, json);
     digest.update(json);
   }
   // One release key keeps individual hashes out of every startup bundle.
-  return { models, hash: digest.digest('hex').slice(0, 12) };
+  return { models, elements, hash: digest.digest('hex').slice(0, 12) };
 }

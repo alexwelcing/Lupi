@@ -1,4 +1,4 @@
-import { BOND_KIND_DASH, BOND_KIND_RADIUS_SCALE } from '@atlas/core/bonds/types';
+import { BOND_KIND_DASH, BOND_KIND_RADIUS_SCALE } from '@atlas/core/bonds/appearance';
 import type { PickBonds } from './atomPick';
 import { bondFade } from './bondFade';
 import type { SphereStyle } from './sphereRaster';

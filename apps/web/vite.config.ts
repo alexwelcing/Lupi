@@ -285,10 +285,13 @@ function directModelsPlugin(): Plugin {
     async config() {
       const script = path.resolve(__dirname, '../../scripts/direct-models.mts');
       const { directModels } = await tsImport(script, import.meta.url) as typeof import('../../scripts/direct-models.mts');
-      const { models, hash } = directModels(path.resolve(__dirname, 'public'));
+      const { models, elements, hash } = directModels(path.resolve(__dirname, 'public'));
       for (const [id, json] of models) files.set(`direct/${id}-${hash}.json`, json);
       const index = [hash, ...models.keys()].join(' ');
-      return { define: { __LUPI_DIRECT_INDEX__: JSON.stringify(index) } };
+      return { define: {
+        __LUPI_DIRECT_INDEX__: JSON.stringify(index),
+        __LUPI_DIRECT_ELEMENTS__: JSON.stringify(elements),
+      } };
     },
     generateBundle() {
       for (const [fileName, source] of files) this.emitFile({ type: 'asset', fileName, source });
@@ -528,6 +531,9 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     target: 'esnext',
+    // Modern browsers preload natively. Older ones still load every module
+    // via its import without a page-wide MutationObserver emulating this hint.
+    modulePreload: { polyfill: false },
     sourcemap: false,
     // Kept tight on purpose: a chunk over this size is a signal to split, not
     // something to silence. (Was 3000, which hid the 2.6MB App chunk entirely.)
@@ -553,7 +559,9 @@ export default defineConfig(({ command }) => ({
           // an App-only dependency.
           if (id.includes('vite/preload-helper')) return 'vendor-preload';
           // Keep the reusable camera and raster code in one network request.
-          // The homepage also needs fitSphere, so leave that helper independent.
+          // The homepage also needs fitSphere. Keep it and the shared mobile
+          // breakpoint together so neither needs a separate tiny request.
+          if (/\/(camera\/fitSphere|hooks\/mobile)\.ts$/.test(id)) return 'viewport';
           // The broad city match below would also match releaseVelocity.ts.
           if (/\/(gestureArbiter|gestureTokens|releaseVelocity|isotropicCoast|moleculeRaster|scaleReading|webglProbe)\.ts$/.test(id)) {
             return 'navigation';
@@ -574,6 +582,8 @@ export default defineConfig(({ command }) => ({
             // WebGPURenderer.prototype.init). With an addon in vendor-three,
             // the two chunks imported each other and the viewer import threw a
             // TDZ ReferenceError. Chunk imports now only run webgpu → core.
+            // Pure matrix and quaternion math for the standalone inspector.
+            if (id.includes('/node_modules/three/src/')) return 'inspector-math';
             if (id.includes('/node_modules/three/')) {
               if (/\/build\/three\.(core|module)(\.min)?\.js$/.test(id)) return 'vendor-three';
               return 'vendor-three-webgpu';
