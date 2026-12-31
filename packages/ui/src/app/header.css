@@ -59,11 +59,6 @@
 .viewer-action svg { width: 20px; height: 20px; }
 .viewer-layers .viewer-action { color: inherit; }
 .viewer-action:hover, .viewer-fields-actions button:hover { background: #30473a; }
-.viewer-action:is([aria-pressed='true'], [aria-expanded='true'], [data-active='true']),
-.viewer-fields-actions button[aria-pressed='true'] {
-  background: var(--lupi-accent);
-  color: #142619;
-}
 
 [data-mobile='true'] .lupine-status-bar {
   --inset: 8px;

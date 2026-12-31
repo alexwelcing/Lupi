@@ -376,7 +376,7 @@ export function createSurface(
   });
 
   canvas.style.cursor = 'grab';
-  const arbiter = attachGestureArbiter({ element: stage, canvas, machine, onZoom: zoom });
+  const arbiter = attachGestureArbiter({ element: stage, canvas, machine, onZoom: zoom, hover: false });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   resize();

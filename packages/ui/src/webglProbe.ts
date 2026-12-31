@@ -6,6 +6,8 @@ export function canCreateWebGL2Context(): boolean {
   let canvas: HTMLCanvasElement | null = null;
   try {
     canvas = document.createElement('canvas');
+    // The capability probe never draws. Avoid the default 300 × 150 buffer.
+    canvas.width = canvas.height = 1;
     // `failIfMajorPerformanceCaveat` is intentionally NOT set: a software
     // (SwiftShader) context still renders a molecule, just slowly — far better
     // than a blank screen. We only fall back when NO context can be made.

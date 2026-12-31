@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { useStore } from '../store';
 import { CommandButtons, type ViewerCommand } from './CommandButtons';
 import './commands.css';
+import './commandSelection.css';
 export type { ViewerCommand } from './CommandButtons';
 
 function commandIsActive(

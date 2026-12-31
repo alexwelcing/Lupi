@@ -4,7 +4,6 @@ import type { DirectCommand, DirectViewRequest } from '@atlas/ui/direct/handoff'
 import { createSurface } from '@atlas/ui/direct/surface';
 import { cameraPreferences } from '@atlas/ui/settingsStorage';
 import { MOBILE_MEDIA_QUERY } from '@atlas/ui/hooks/mobile';
-import { canCreateWebGL2Context } from '@atlas/ui/webglProbe';
 import '@atlas/ui/app/commands.css';
 import '@atlas/ui/app/header.css';
 import '@atlas/ui/play/pillBase.css';
@@ -18,12 +17,8 @@ export function openDirect(
   signal: AbortSignal,
   activate: (request?: DirectViewRequest) => void,
 ) {
-  // navigator.gpu can exist even when no adapter is available. Without
-  // WebGL2, let the regular viewer resolve WebGPU or show its recovery UI.
-  if (!canCreateWebGL2Context()) {
-    activate();
-    return;
-  }
+  // The direct surface needs only Canvas2D. Probe graphics capabilities
+  // in ViewerApp if a command actually requests the full renderer.
   const structure = unpack(model);
   const host = document.createElement('main');
   host.className = 'lupine-app-root lupine-main-viewport direct-view';

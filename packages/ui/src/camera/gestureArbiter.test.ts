@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LupiIntent, PointerKind } from '@atlas/scene';
-import { createGestureMachine, type GestureSink } from './gestureArbiter';
+import { attachGestureArbiter, createGestureMachine, type GestureSink } from './gestureArbiter';
 import { GESTURE } from './gestureTokens';
 
 function makeMachine({ moving = false }: { moving?: boolean } = {}) {
@@ -38,6 +38,66 @@ function press(machine: ReturnType<typeof makeMachine>['machine'], pointerType: 
 }
 
 const taps = (intents: LupiIntent[]) => intents.filter((i) => i.type === 'canvas.tap').length;
+
+describe('gesture adapter', () => {
+  function setup(hover?: boolean) {
+    const element = document.createElement('div');
+    const canvas = element.appendChild(document.createElement('canvas'));
+    const { machine, intents, calls } = makeMachine();
+    const arbiter = attachGestureArbiter({ element, canvas, machine, hover, onZoom: vi.fn() });
+    function mouse(type: string, clientX: number, buttons = 0) {
+      canvas.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 1, pointerType: 'mouse', clientX, clientY: 10, buttons,
+      }));
+    }
+    return { arbiter, mouse, intents, calls };
+  }
+
+  it('skips hover work on the direct surface while preserving drag and tap', () => {
+    const { arbiter, mouse, intents, calls } = setup(false);
+    const raf = vi.spyOn(window, 'requestAnimationFrame');
+    try {
+      mouse('pointermove', 10);
+      mouse('pointermove', 20);
+      mouse('pointerleave', 30);
+      expect(raf).not.toHaveBeenCalled();
+      expect(intents).toEqual([]);
+      mouse('pointerdown', 20, 1);
+      mouse('pointermove', 40, 1);
+      mouse('pointerup', 40);
+      expect(calls).toEqual(['begin', 'drag', 'orbit', 'release', 'end']);
+      mouse('pointerdown', 40, 1);
+      mouse('pointerup', 40);
+      expect(taps(intents)).toBe(1);
+    } finally {
+      arbiter.dispose();
+      raf.mockRestore();
+    }
+  });
+
+  it('coalesces hover by default and cancels pending hover on disposal', () => {
+    vi.useFakeTimers();
+    const { arbiter, mouse, intents } = setup();
+    try {
+      mouse('pointermove', 10);
+      mouse('pointermove', 20);
+      vi.advanceTimersToNextFrame();
+      mouse('pointerleave', 30);
+      mouse('pointermove', 40);
+      arbiter.dispose();
+      mouse('pointermove', 50);
+      vi.advanceTimersToNextFrame();
+      mouse('pointerdown', 50, 1);
+      expect(intents).toEqual([
+        { type: 'canvas.hover', clientX: 20, clientY: 10 },
+        { type: 'canvas.hoverEnd' },
+      ]);
+    } finally {
+      arbiter.dispose();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('gesture machine', () => {
   it('releases the two-finger drag when a third finger interrupts it', () => {

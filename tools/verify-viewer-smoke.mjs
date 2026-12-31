@@ -757,10 +757,15 @@ async function scenarioChurn(ctx) {
   await recordBackend(ctx);
 }
 
-/** No WebGPU and no WebGL: the viewer shows RendererFallback instead of a canvas. */
+/** Canvas2D works without a GPU. A command that requires the full renderer
+ * must replace that surface with recovery UI even when no first frame arrives. */
 async function scenarioFallback({ page, check, save, outcome }) {
   outcome.url = new URL('?sim=caffeine', baseFor(page)).href;
   await page.goto(outcome.url, { waitUntil: 'commit', timeout });
+  const direct = page.locator('.direct-view canvas');
+  await direct.waitFor({ state: 'visible', timeout });
+  const layer = page.locator('.direct-view [data-command="fields"]');
+  await layer.click();
   const fallback = page.locator('[data-testid="renderer-fallback"]').first();
   const shown = await fallback.waitFor({ state: 'visible', timeout }).then(() => true, () => false);
   const text = shown ? (await fallback.innerText().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 160) : '';
@@ -769,6 +774,9 @@ async function scenarioFallback({ page, check, save, outcome }) {
   check('renderer fallback screen is shown', shown, text);
   check('no <canvas> remains behind the fallback', canvases === 0, `${canvases} canvas`);
   await save('fallback', await page.screenshot({ scale: 'css' }));
+  await fallback.getByRole('link', { name: 'Reopen molecule without GPU tools' }).click();
+  await direct.waitFor({ state: 'visible', timeout });
+  check('recovery returns to the direct molecule', page.url() === outcome.url, page.url());
 }
 
 // ---------------------------------------------------------------------------

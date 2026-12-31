@@ -37,17 +37,6 @@
   transition: color 90ms ease-out, background-color 90ms ease-out, border-color 90ms ease-out, transform 90ms ease-out;
 }
 
-.lupine-command-slot::before {
-  content: '';
-  position: absolute;
-  top: 7px;
-  bottom: 7px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: transparent;
-}
-
 .lupine-command-slot:hover {
   color: #d8e3ed;
   background: #0b121a;
@@ -56,17 +45,6 @@
 
 .lupine-command-slot:active { transform: scale(0.97); }
 .lupine-command-slot:focus-visible { outline: 2px solid var(--lupi-accent, #d5ef9c); outline-offset: -2px; }
-
-.lupine-command-slot[aria-pressed='true'] {
-  color: #f1f8e2;
-  background: linear-gradient(90deg, rgba(213, 239, 156, 0.14), rgba(213, 239, 156, 0.045));
-  border-color: rgba(213, 239, 156, 0.34);
-}
-
-.lupine-command-slot[aria-pressed='true']::before {
-  background: var(--lupi-accent, #d5ef9c);
-  box-shadow: 0 0 10px rgba(213, 239, 156, 0.4);
-}
 
 .lupine-command-slot__icon { width: 20px; height: 20px; display: grid; place-items: center; }
 .lupine-command-slot__label {
@@ -91,20 +69,17 @@
 }
 
 @media (max-width: 640px), (max-height: 500px) and (max-width: 900px) {
-  .lupine-app-root .lupine-command-deck { bottom: calc(8px + env(safe-area-inset-bottom)); width: calc(100% - 20px); max-width: 420px; border-radius: 14px; background: #14241e; border-color: #40564a; gap: 0; }
-  .lupine-app-root .lupine-command-slot { flex: 1; width: auto; min-width: 44px; min-height: 52px; }
-  .lupine-app-root .lupine-command-slot[data-command='camera'] { flex: 1.1; }
-  .lupine-app-root .lupine-command-slot[data-command='elements'] { flex: 1.35; }
-  .lupine-app-root .lupine-command-slot[aria-pressed='true'] { color: #e4f2c6; background: #2d4333; border-color: #617351; }
-  .lupine-app-root .lupine-command-slot[aria-pressed='true']::before { background: var(--lupi-accent); box-shadow: none; }
   .lupine-command-deck {
     top: auto;
     right: 50%;
-    bottom: 8px;
-    width: auto;
-    max-width: calc(100% - 12px);
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: calc(100% - 20px);
+    max-width: 420px;
+    border-radius: 14px;
+    background: #14241e;
+    border-color: #40564a;
     flex-direction: row;
-    gap: 2px;
+    gap: 0;
     padding: 4px;
     transform: translateX(50%);
     overflow-x: auto;
@@ -112,16 +87,9 @@
   }
   .lupine-command-deck::-webkit-scrollbar { display: none; }
   .lupine-command-slot__key { display: none; }
-  .lupine-command-slot { width: 50px; min-width: 50px; min-height: 47px; padding: 4px 3px; }
-  .lupine-command-slot::before {
-    top: auto;
-    right: 7px;
-    bottom: 0;
-    left: 7px;
-    width: auto;
-    height: 3px;
-    border-radius: 2px 2px 0 0;
-  }
+  .lupine-command-slot { flex: 1; width: auto; min-width: 44px; min-height: 52px; padding: 4px 3px; }
+  .lupine-command-slot[data-command='camera'] { flex: 1.1; }
+  .lupine-command-slot[data-command='elements'] { flex: 1.35; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,6 @@
 import './styles/global.css';
 import { onFirstFrame } from '@atlas/ui/relay/firstFrame';
+import { RendererFallbackContext, type OpeningSurface } from '@atlas/ui/relay/rendererFallback';
 import type { DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { createRoot, type Root } from 'react-dom/client';
 import { Suspense, type ReactNode } from 'react';
@@ -217,13 +218,20 @@ async function promote(opening: DirectViewRequest & { close(): void }) {
     }
     const finish = (key?: object) => {
       if (key && key !== file) return;
+      // Release the reference to the opening file on either outcome.
+      fallback.current = null;
       stop();
       window.clearTimeout(timeout);
       opening.close();
     };
+    const fallback: { current: OpeningSurface | null } = { current: { id: opening.id, close: finish } };
     const stop = onFirstFrame(finish);
     const timeout = window.setTimeout(finish, 12_000);
-    root.render(withSplash(<viewer.default />));
+    root.render(withSplash(
+      <RendererFallbackContext.Provider value={fallback}>
+        <viewer.default />
+      </RendererFallbackContext.Provider>,
+    ));
   } catch (error) {
     opening.close();
     console.warn('[lupi] Retrying with the regular viewer', error);
