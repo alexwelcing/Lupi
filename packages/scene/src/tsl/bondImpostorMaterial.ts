@@ -192,6 +192,8 @@ export interface BondImpostorMaterialOptions {
    * geometries whose targets are their own buffers (see the file header).
    */
   interpolate?: boolean;
+  /** Compile the illustration and foil graphs only when needed. */
+  artEffects?: boolean;
   /** From `createBondImpostorUniforms`; shared by the tiers of one layer. A fresh bag when omitted. */
   uniforms?: BondImpostorUniforms;
   lights: LupiLightUniforms;
@@ -205,6 +207,7 @@ export interface BondImpostorMaterialOptions {
  */
 export function createBondImpostorMaterial({
   tier,
+  artEffects = true,
   interpolate = false,
   uniforms = createBondImpostorUniforms(),
   lights,
@@ -281,7 +284,7 @@ export function createBondImpostorMaterial({
   const vStrain: N = varying(strain, 'vBondStrain');
   // Constant per instance; rounded again in the fragment against interpolation error.
   const vStyle: N = varying(floor(attribute(BOND_ATTR.colorStart, 'vec4').a.mul(3).add(0.5)), 'vBondStyle');
-  const vFoilSweep: N = varying(lupiFoilSweep(mid), 'vBondFoilSweep');
+  const vFoilSweep: N = artEffects && varying(lupiFoilSweep(mid), 'vBondFoilSweep');
   // The Light Fuse reads this bond's two hops by instance (tsl/inkFuse.ts).
   const vBondId: N = varying(float(instanceIndex), 'vBondId');
 
@@ -350,14 +353,13 @@ export function createBondImpostorMaterial({
     // The Light Fuse (tsl/inkFuse.ts): while a fuse runs, the front (and its
     // ember) runs down the stick between its atoms' hops; exactly `uInkMix`
     // and no ember otherwise.
-    const fuse: N = (lupiFuse(
+    const fuse: N = artEffects && (lupiFuse(
       inkMix,
       lupiBondFuseHop(vBondId, axial.div(max(segLen, 1e-6))),
       lupiFuseSurfacePoint(hit.xyz),
     ) as N).toVar();
-    const fusedMix: N = fuse.x;
     const lit = vec3(0).toVar();
-    If(inkMix.lessThan(1.0), () => {
+    const lightSurface = () => {
       lit.assign(lupiSurface(
         {
           normal,
@@ -376,8 +378,10 @@ export function createBondImpostorMaterial({
         env,
         tier,
       ) as N);
-    });
-    If(inkMix.greaterThan(0.0), () => {
+    };
+    if (artEffects) If(inkMix.lessThan(1.0), lightSurface);
+    else lightSurface();
+    if (artEffects) If(inkMix.greaterThan(0.0), () => {
       // The silhouette runs along both sides: measure across the stick, in
       // the plane square to its axis. Caps (and a stick seen end-on) have none.
       const inkEye: N = select(isOrtho, vec3(0.0, 0.0, 1.0), normalize(hit.xyz.negate())).toVar();
@@ -402,8 +406,10 @@ export function createBondImpostorMaterial({
         },
         lights,
       ) as N;
-      lit.assign(mix(lit, ink, fusedMix));
+      lit.assign(mix(lit, ink, fuse.x));
     });
+    const opacity = u.uOpacity.mul(fadeAt(hit.z));
+    if (!artEffects) return vec4(lit, opacity);
     // Foil: gilded edges and the same finish as the atoms (none in captures,
     // and none under the Illustrate look, which is a drawing).
     const toEye: N = select(isOrtho, vec3(0.0, 0.0, 1.0), normalize(hit.xyz.negate()));
@@ -415,9 +421,9 @@ export function createBondImpostorMaterial({
       pixelRadius: vPixelRadius,
       sweep: vFoilSweep,
       bond: true,
-      mute: fusedMix,
+      mute: fuse.x,
     });
-    return vec4(lupiFuseEmber(finished, fuse.y) as N, u.uOpacity.mul(fadeAt(hit.z)));
+    return vec4(lupiFuseEmber(finished, fuse.y) as N, opacity);
   }) as N)();
 
   attachLupiUniforms(material, uniforms);

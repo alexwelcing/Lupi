@@ -5,6 +5,7 @@ import { LandingIntentContext } from './landingIntent';
 import { hasMoleculePage, moleculePagePath } from '../moleculePage/pages';
 import { inkTileSrc, prefetchInkModel, preloadInkTiles } from './inkTiles';
 import { StructurePairs } from './StructurePairs';
+import { useNearViewport } from './useNearViewport';
 
 const FIRST_PAGE = 8;
 
@@ -38,6 +39,7 @@ export function MoleculeWall() {
   const [expanded, setExpanded] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const intent = useContext(LandingIntentContext);
+  const [gridRef, loadArt] = useNearViewport<HTMLUListElement>();
   const shown = expanded ? LOCAL_MOLECULES : LOCAL_MOLECULES.slice(0, FIRST_PAGE);
   // The ink tiles' poses arrive at idle, before a tap.
   useEffect(() => preloadInkTiles(), []);
@@ -74,7 +76,7 @@ export function MoleculeWall() {
         <a className="wall-gallery" href="/library/gallery">Full gallery <span aria-hidden="true">→</span></a>
       </div>
       <StructurePairs tileProps={tileProps} />
-      <ul className="wall-grid">
+      <ul ref={gridRef} className="wall-grid">
         {shown.map((molecule) => (
           <li key={molecule.id}>
             <a
@@ -83,9 +85,9 @@ export function MoleculeWall() {
               title={molecule.subtitle}
             >
               {inkTileSrc(molecule.id) ? (
-                <img className="ink-tile" src={inkTileSrc(molecule.id)!} alt="" width="48" height="48" loading="lazy" decoding="async" />
+                <img className="ink-tile" src={loadArt ? inkTileSrc(molecule.id)! : undefined} alt="" width="48" height="48" loading="lazy" decoding="async" />
               ) : molecule.image ? (
-                <img src={molecule.image} alt="" width="48" height="48" loading="lazy" decoding="async" />
+                <img src={loadArt ? molecule.image : undefined} alt="" width="48" height="48" loading="lazy" decoding="async" />
               ) : (
                 <span
                   className="wall-mark"

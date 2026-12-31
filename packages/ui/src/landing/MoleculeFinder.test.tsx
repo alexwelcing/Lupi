@@ -44,13 +44,28 @@ describe('MoleculeFinder', () => {
     fireEvent.change(input, { target: { value: 'caf' } });
     expect(screen.getByRole('option', { name: /Caffeine/ })).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('option', { name: /caffeic acid/ })).toBeTruthy());
-    // The ink tiles also fetch the matches' drawings; PubChem is one of the calls.
     expect(fetchMock.mock.calls.map((call) => String(call[0]))).toContainEqual(
       expect.stringContaining('/rest/autocomplete/compound/caf/json'),
     );
     const options = screen.getAllByRole('option');
     expect(options[0].textContent).toContain('Caffeine');
     expect(options[options.length - 1].textContent).toContain('Look up on PubChem');
+  });
+
+  it('only requests a gallery drawing when its row is reached', () => {
+    render(<MoleculeFinder />);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'C₂H₆S' } });
+    const rows = screen.getAllByRole('option');
+    expect(rows).toHaveLength(2);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.pointerEnter(within(rows[1]).getByRole('link'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(
+      rows.map(row => within(row).getByRole('link').getAttribute('href')).map(path => `/og${path}-ink.json`),
+    );
   });
 
   it('opens the top local result on Enter through the code-split gallery loader', async () => {

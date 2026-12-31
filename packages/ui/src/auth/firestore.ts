@@ -5,7 +5,7 @@
  */
 import type { FirebaseApp } from 'firebase/app';
 import { getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
-import { firebaseApp } from './firebase';
+import { firebaseApp } from './firebaseClient';
 
 export {
   addDoc,

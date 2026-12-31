@@ -15,7 +15,7 @@ export const SPECIMEN_SHADOW = {
   lean: 0.33,
   /** Above this many atoms the CPU splat would stall the main thread. */
   maxAtoms: 50_000,
-  /** Up to this many atoms the mask is 1024 px, above it 512. */
+  /** Upper limit for the high-resolution capture mask. */
   highQualityAtoms: 5_000,
 } as const;
 
@@ -33,8 +33,12 @@ export function specimenShadowEnabled(atomCount: number): boolean {
   return atomCount <= SPECIMEN_SHADOW.maxAtoms;
 }
 
-export function specimenShadowResolution(atomCount: number): 1024 | 512 {
-  return atomCount <= SPECIMEN_SHADOW.highQualityAtoms ? 1024 : 512;
+/** The same world-space penumbra spans 2.2 texels even at 128 px.
+ * Larger structures need more samples across individual footprints.
+ * Captures keep the authored mask size recorded in the artifact spec. */
+export function specimenShadowResolution(atomCount: number, capture = true): number {
+  if (capture) return atomCount <= SPECIMEN_SHADOW.highQualityAtoms ? 1024 : 512;
+  return atomCount <= 128 ? 128 : atomCount <= 1024 ? 256 : 512;
 }
 
 /** A touch deeper under the moody Looks. */

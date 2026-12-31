@@ -20,8 +20,6 @@ import { detectFrameVectorFields } from '@atlas/core';
 import { DISTANCE_RECIPE_ID } from '@atlas/core/bonds';
 import type { VectorGlyphStats } from '@atlas/scene';
 
-import { SceneLandingPage } from './landing/SceneLandingPage';
-import { SeoEducationPage } from './landing/SeoEducationPage';
 import {
   useViewerBackgroundState,
   useViewerFileState,
@@ -53,7 +51,6 @@ import { selectViewerFrames } from './viewer/artifactFrameSelection';
 import { PresetLegacyBridge } from './viewer/PresetLegacyBridge';
 
 import { McpViewerBridge, McpViewerHarness } from './mcpViewerBridge';
-import { BatchAssetGenerator } from './BatchAssetGenerator';
 import { DeferredCommandPalette, type CommandAction } from './CommandPalette';
 import { askViewerCommand } from './jev/askViewerCommand';
 import { recognizeLupiUrlPayload } from './lupiUrlRecognition';
@@ -62,7 +59,6 @@ import { decodeFlythrough } from './flythrough';
 import { track, ANALYTICS_EVENTS, ensureAnalyticsSession } from './analytics';
 import { detectRenderCapability } from './renderCapability';
 import { PanelHost } from './PanelHost';
-import { StudyLensPanel } from './StudyLensPanel';
 
 import {
   useSmoothFramePlayback,
@@ -99,11 +95,11 @@ import { DevProbe } from './DevProbe';
 import { ScaleBar, ScaleBarTracker, type ScaleBarHandle } from '@atlas/scene/ScaleBar';
 import { emitIntent } from '@atlas/scene';
 import { PlayPill } from './play/PlayPill';
-import { ReplaySheet } from './replay/ReplaySheet';
+import { useReplayStore } from './replay/replayStore';
 import { intakeReplayParam } from './replay/intake';
 import { openReplaySheet } from './replay/actions';
 import { RemixDriver } from './remix/RemixDriver';
-import { RemixSheet } from './remix/RemixSheet';
+import { useRemixStore } from './remix/remixStore';
 import { intakeRemixParam } from './remix/links';
 import { openRemixSheet, rollRemix, undoRemix } from './remix/actions';
 import { PLAY_VERB_LABEL, playStore, type PlayVerb } from './play/playStore';
@@ -144,6 +140,24 @@ async function askPaletteCommand(query: string, signal: AbortSignal): Promise<Co
 
 const loadInspector = () => import('./subatomic/SubatomicView');
 const LazySubatomicView = lazy(loadInspector);
+
+const SceneLandingPage = lazy(() => import('./landing/SceneLandingPage').then(m => ({ default: m.SceneLandingPage })));
+const SeoEducationPage = lazy(() => import('./landing/SeoEducationPage').then(m => ({ default: m.SeoEducationPage })));
+const BatchAssetGenerator = lazy(() => import('./BatchAssetGenerator').then(m => ({ default: m.BatchAssetGenerator })));
+const StudyLensPanel = lazy(() => import('./StudyLensPanel').then(m => ({ default: m.StudyLensPanel })));
+const ReplaySheet = lazy(() => import('./replay/ReplaySheet').then(m => ({ default: m.ReplaySheet })));
+const RemixSheet = lazy(() => import('./remix/RemixSheet').then(m => ({ default: m.RemixSheet })));
+
+function ViewerSheets() {
+  const moment = useReplayStore(s => s.sheet);
+  const remix = useRemixStore(s => s.sheetOpen);
+  return (
+    <Suspense fallback={null}>
+      {moment && <ReplaySheet key={moment.id} moment={moment} />}
+      {remix && <RemixSheet />}
+    </Suspense>
+  );
+}
 
 export function ViewerApp() {
   const [inspection, setInspection] = useState<LoadedFile | null>(null);
@@ -797,13 +811,15 @@ export function ViewerApp() {
             )}
 
             {file && currentFrame && studyLensOpen && !isEmbeddedMobileViewer && (
-              <div>
-                <StudyLensPanel
-                  compact={isMobile}
-                  stowed={uiStowed}
-                  onClose={() => useStore.getState().setStudyLensOpen(false)}
-                />
-              </div>
+              <Suspense fallback={null}>
+                <div>
+                  <StudyLensPanel
+                    compact={isMobile}
+                    stowed={uiStowed}
+                    onClose={() => useStore.getState().setStudyLensOpen(false)}
+                  />
+                </div>
+              </Suspense>
             )}
 
             {file && totalFrames > 1 && !isEmbeddedMobileViewer && (
@@ -847,8 +863,7 @@ export function ViewerApp() {
         {file && !isEmbeddedMobileViewer && (
           <PlayPill uiStowed={uiStowed} setUiStowed={setUiStowed} />
         )}
-        {file && !isEmbeddedMobileViewer && <ReplaySheet />}
-        {file && !isEmbeddedMobileViewer && <RemixSheet />}
+        {file && !isEmbeddedMobileViewer && <ViewerSheets />}
         {file && <RemixDriver />}
 
         {!file && !isEmbeddedMobileViewer && (
@@ -858,9 +873,9 @@ export function ViewerApp() {
             ) : isMcpViewerRoute ? null : isSavedViewRoute && savedViewSlug ? (
               <SavedViewLoadState slug={savedViewSlug} query={savedViewQuery} />
             ) : isCopperSceneRoute ? (
-              <SceneLandingPage />
+              <Suspense fallback={null}><SceneLandingPage /></Suspense>
             ) : seoEducationKind ? (
-              <SeoEducationPage kind={seoEducationKind} />
+              <Suspense fallback={null}><SeoEducationPage kind={seoEducationKind} /></Suspense>
             ) : (
               <LandingFallback />
             )}
@@ -868,7 +883,7 @@ export function ViewerApp() {
         )}
       </div>
 
-      {isBatchExport && !isEmbeddedMobileViewer && <BatchAssetGenerator />}
+      {isBatchExport && !isEmbeddedMobileViewer && <Suspense fallback={null}><BatchAssetGenerator /></Suspense>}
 
       {file && totalFrames > 1 && !isEmbeddedMobileViewer && (
         <div

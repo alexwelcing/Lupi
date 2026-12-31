@@ -86,6 +86,14 @@ export function isDrawingBaton(baton: Pick<RelayBaton, 'source' | 'ink'> | null 
   return baton.source === 'hero' || baton.source === 'page' || baton.ink === true;
 }
 
+/** The renderer and the fade driver must agree on the very first draw. */
+export function opensInInk(trajectory: object): boolean {
+  const state = useStore.getState();
+  if (state.inkStyle !== 'off' || getComfort() === 'still' || hasFirstFrame(trajectory)) return false;
+  const baton = peekBaton();
+  return Boolean(baton && baton.galleryId === state.activeCardId && isDrawingBaton(baton));
+}
+
 interface FadeState {
   fromMix: number;
   fromHatch: number;
@@ -453,11 +461,7 @@ export function InkLookDriver(): null {
     const fade = fadeRef.current;
     // A fuse burning on the last file's atoms ends where it is going.
     if (fade.fuse.running && fade.fuse.key !== trajectory) cutTo(fade);
-    if (!trajectory) return undefined;
-    const baton = peekBaton();
-    const state = useStore.getState();
-    if (!baton || baton.galleryId !== state.activeCardId || !isDrawingBaton(baton)) return undefined;
-    if (getComfort() === 'still' || state.inkStyle !== 'off' || hasFirstFrame(trajectory)) return undefined;
+    if (!trajectory || !opensInInk(trajectory)) return undefined;
     INK_LOOK.uInkMix.value = 1;
     INK_LOOK.uInkHatch.value = 0;
     INK_LOOK.uInkEngrave.value = 0;

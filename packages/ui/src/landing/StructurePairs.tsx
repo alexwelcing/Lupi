@@ -3,6 +3,7 @@ import { nomenclatureForGalleryId } from '../galleryNomenclature';
 import { moleculeInkPath } from '../moleculePage/pages';
 import { displayFormula, LOCAL_MOLECULES, type LocalMolecule } from './moleculeIndex';
 import { ALL_EXAMPLES, publicAssetUrl } from './shared';
+import { useNearViewport } from './useNearViewport';
 import './structure-pairs.css';
 
 const pairs = [
@@ -50,6 +51,7 @@ function subscribe(notify: () => void) {
 type TileProps = (molecule: LocalMolecule) => AnchorHTMLAttributes<HTMLAnchorElement>;
 
 export function StructurePairs({ tileProps }: { tileProps: TileProps }) {
+  const [platesRef, loadArt] = useNearViewport<HTMLDivElement>();
   const pair = useSyncExternalStore(subscribe, pairFromHash, () => undefined) ?? pairs[0];
 
   return (
@@ -65,7 +67,7 @@ export function StructurePairs({ tileProps }: { tileProps: TileProps }) {
         <h3>{pair.question}</h3>
         <p>{pair.clue}</p>
       </div>
-      <div className="pair-plates">
+      <div ref={platesRef} className="pair-plates">
         {pair.ids.map(id => {
           const molecule = LOCAL_MOLECULES.find(item => item.id === id)!;
           const source = nomenclatureForGalleryId(id);
@@ -73,7 +75,7 @@ export function StructurePairs({ tileProps }: { tileProps: TileProps }) {
           return (
             <div className="pair-plate" key={id}>
               <a {...tileProps(molecule)} aria-label={`Open ${title} in 3D`} aria-describedby={'composition-' + id}>
-                <img className="ink-tile" src={moleculeInkPath(id)} alt="" width="200" height="200" loading="lazy" decoding="async" />
+                <img className="ink-tile" src={loadArt ? moleculeInkPath(id) : undefined} alt="" width="200" height="200" loading="lazy" decoding="async" />
                 <strong>{title}</strong>
                 <span id={'composition-' + id}>
                   {molecule.formula && displayFormula(molecule.formula) + ' · '}{molecule.atoms} atoms

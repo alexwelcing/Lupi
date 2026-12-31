@@ -15,13 +15,12 @@ import {
 import type { DailyPuzzleFile } from '../daily/secret';
 import { verdictLine } from '../daily/share';
 import { dailyStats, readDailyStore } from '../daily/store';
+import { useNearViewport } from './useNearViewport';
 
 /** /daily/schedule.json, written by the build next to the puzzles. */
 interface DailySchedule {
   tokens: string[];
 }
-
-const IDLE_FALLBACK_MS = 600;
 
 function countdown(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
@@ -68,55 +67,63 @@ function MysteryMark() {
 
 /**
  * The home page's door to Lupi Daily: today's number, the visitor's own
- * state (from this device's history), and, once the page is idle, today's
+ * state (from this device's history), and, near the viewport, today's
  * actual silhouette (or, if they solved it, the drawing in colour). Still,
  * SVG only: the landing page keeps zero canvases and no idle motion.
  */
 export function DailyCard() {
+  const [cardRef, loadArt] = useNearViewport<HTMLElement>();
   const [now, setNow] = useState(() => new Date());
   // Keyed by its day, so yesterday's drawing never shows under today's number.
-  const [loaded, setLoaded] = useState<{ day: string; markup: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ day: string; solved: boolean; markup: string } | null>(null);
   const today = localDateKey(now);
-  const art = loaded?.day === today ? loaded.markup : null;
   const started = dayNumber(today) >= 0;
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const store = readDailyStore();
   const todays = store.days[today];
   const solvedToday = Boolean(todays && todays.s !== 'play');
+  const art = loaded?.day === today && loaded.solved === solvedToday ? loaded.markup : null;
 
   useEffect(() => {
-    if (!started || saveData()) return;
-    let cancelled = false;
+    // Only a completed game shows a minute countdown. Otherwise wake at midnight.
+    const midnight = msUntilLocalMidnight(now);
+    const next = now.getTime() + (solvedToday ? Math.min(midnight, 60_000) : midnight);
+    const refresh = () => setNow(new Date());
+    const id = window.setTimeout(refresh, Math.max(0, next - Date.now()));
+    // A game in another tab can change the verdict before then.
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [now, solvedToday]);
+
+  useEffect(() => {
+    if (!loadArt || !started || saveData() || art) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const load = async () => {
       try {
-        const schedule = (await (await fetch('/daily/schedule.json')).json()) as DailySchedule;
+        const schedule = (await (await fetch('/daily/schedule.json', { signal })).json()) as DailySchedule;
         const day = dayNumber(today);
         const token = schedule.tokens[queueIndex(day, schedule.tokens.length)];
         if (!token) return;
-        const file = (await (await fetch(dailyPuzzlePath(token))).json()) as DailyPuzzleFile;
+        const file = (await (await fetch(dailyPuzzlePath(token), { signal })).json()) as DailyPuzzleFile;
         const [{ silhouetteSvg }, { inkSvgMarkup }] = await Promise.all([import('../daily/art'), import('../moleculePage/ink')]);
+        if (signal.aborted) return;
         const pose = dailyPose(file.model, day, schedule.tokens.length);
         const attrs = { width: '100%', height: '100%' };
         const markup = solvedToday
           ? inkSvgMarkup(file.model, pose, { idPrefix: 'daily-card', attrs })
           : silhouetteSvg(file.model, pose, { ...attrs, 'aria-hidden': 'true' });
-        if (!cancelled) setLoaded({ day: today, markup });
+        setLoaded({ day: today, solved: solvedToday, markup });
       } catch {
         /* offline or not built: the generic mark stays */
       }
     };
-    const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
-    const handle = idle ? idle(() => void load()) : window.setTimeout(() => void load(), IDLE_FALLBACK_MS);
-    return () => {
-      cancelled = true;
-      if (!idle) window.clearTimeout(handle);
-    };
-  }, [today, started, solvedToday]);
+    void load();
+    return () => controller.abort();
+  }, [loadArt, today, started, solvedToday, art]);
 
   let line: string;
   let cta: string;
@@ -138,7 +145,7 @@ export function DailyCard() {
   }
 
   return (
-    <section className="daily-card student-width" aria-labelledby="daily-card-title">
+    <section ref={cardRef} className="daily-card student-width" aria-labelledby="daily-card-title">
       <a className="daily-card__link" href={DAILY_HOME_PATH}>
         <span className={`daily-card__disc${solvedToday && art ? ' daily-card__disc--lit' : ''}`} aria-hidden="true">
           {art ? <span className="daily-card__art" dangerouslySetInnerHTML={{ __html: art }} /> : <MysteryMark />}

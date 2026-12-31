@@ -1,7 +1,7 @@
 /**
  * landingIntent.ts — what the landing page may ask of its host: warm the
- * viewer chunks once a visitor shows intent (the hero's first real spin or a
- * hover dwell), never on scroll. Default: a no-op (inside the viewer).
+ * viewer chunks when opening a molecule. Browsing, hovering and turning
+ * the ink hero stay in 2D. Default: a no-op (inside the viewer).
  *
  * Contract file: additive edits only.
  */

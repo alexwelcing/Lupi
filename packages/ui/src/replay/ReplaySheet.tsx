@@ -32,7 +32,7 @@ import { tapeFlashes, type ClipFlash } from './clipSchedule';
 import { ClipAbortError, clipSize, noteClipReport, renderOfflineClip } from './offlineClip';
 import { ReplayPlayer, type ReplayFraming } from './player';
 import { pauseRecorder } from './recorder';
-import { replayStore, useReplayStore, type ReplayMoment } from './replayStore';
+import { replayStore, type ReplayMoment } from './replayStore';
 import { buildTape, moleculePageLabel, replayLink, replayViewContext, tapeHasToys, type BuiltTape } from './session';
 import { FOIL_LABEL } from '../remix/code';
 import { remixStore, shownFinish } from '../remix/remixStore';
@@ -119,13 +119,7 @@ function safeName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'molecule';
 }
 
-export function ReplaySheet() {
-  const moment = useReplayStore((state) => state.sheet);
-  if (!moment) return null;
-  return <ReplaySheetBody key={moment.id} moment={moment} />;
-}
-
-function ReplaySheetBody({ moment }: { moment: ReplayMoment }) {
+export function ReplaySheet({ moment }: { moment: ReplayMoment }) {
   const comfort = useComfort();
   const titleId = useId();
   const descId = useId();

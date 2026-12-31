@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MOLECULE_PROVIDERS, searchMolecules, type MoleculeHit, type MoleculeSourceId } from './index';
+import { useFirebaseAuth } from '../auth/useFirebaseAuth';
 import { loadMoleculeHit } from './load';
 
 const SOURCE_LABELS: Record<MoleculeSourceId, string> = {
@@ -60,34 +61,35 @@ export interface MoleculeSearchProps {
 
 export function MoleculeSearch({ onLoaded, autoFocus = true }: MoleculeSearchProps) {
   const [text, setText] = useState('');
-  const [hits, setHits] = useState<MoleculeHit[]>([]);
+  const [results, setResults] = useState<{ owner?: string; hits: MoleculeHit[] }>({ hits: [] });
   const [loading, setLoading] = useState(false);
-  const [source, setSource] = useState<MoleculeSourceId | null>(null);
-  const reqRef = useRef(0);
+  const [selection, setSource] = useState<MoleculeSourceId | null>(null);
 
-  const enabledSources = useMemo(
-    () => MOLECULE_PROVIDERS.filter((p) => p.isAvailable()).map((p) => p.id),
-    [],
-  );
-
-  const run = useCallback(async (q: string, src: MoleculeSourceId | null) => {
-    const req = ++reqRef.current;
-    setLoading(true);
-    try {
-      const results = await searchMolecules(
-        { text: q, sources: src ? [src] : undefined, limit: 20 },
-        MOLECULE_PROVIDERS,
-      );
-      if (req === reqRef.current) setHits(results);
-    } finally {
-      if (req === reqRef.current) setLoading(false);
-    }
-  }, []);
+  const { user } = useFirebaseAuth('observe');
+  const owner = user?.uid;
+  const source = selection === 'saved' && !owner ? null : selection;
+  const hits = results.owner === owner ? results.hits : [];
+  const enabledSources = MOLECULE_PROVIDERS.filter(provider => provider.isAvailable()).map(provider => provider.id);
 
   useEffect(() => {
-    const t = window.setTimeout(() => void run(text, source), 220);
-    return () => window.clearTimeout(t);
-  }, [text, source, run]);
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      try {
+        const hits = await searchMolecules(
+          { text, sources: source ? [source] : undefined, limit: 20 },
+          MOLECULE_PROVIDERS,
+        );
+        if (active) setResults({ owner, hits });
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, 220);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [text, source, owner]);
 
   const onPick = async (hit: MoleculeHit) => {
     try {

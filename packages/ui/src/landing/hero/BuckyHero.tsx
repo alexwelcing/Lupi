@@ -6,9 +6,6 @@ import { createBuckyStage, type BuckyStage } from './buckyStage';
 import './hero.css';
 
 const GALLERY_ID = 'c60_buckyball';
-/** The first spin this far (or a hover dwell) is intent: warm the viewer chunks, once. */
-const PREFETCH_SPIN_DEG = 30;
-const HOVER_DWELL_MS = 150;
 const FLASH_MS = 3600;
 const LABEL = 'Buckyball, C60. Drag or use the arrow keys to turn; press Enter to open it in 3D.';
 
@@ -40,8 +37,6 @@ export function BuckyHero() {
   const intent = useContext(LandingIntentContext);
   const intentRef = useRef(intent);
   intentRef.current = intent;
-  const prefetched = useRef(false);
-  const dwellTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashCount = useRef(0);
   const openingRef = useRef(false);
@@ -50,19 +45,14 @@ export function BuckyHero() {
   const flashOnRef = useRef(false);
   const [opening, setOpening] = useState(false);
 
-  const prefetch = useCallback(() => {
-    if (prefetched.current) return;
-    prefetched.current = true;
-    intentRef.current.prefetchViewer();
-  }, []);
-
   const open = useCallback(() => {
     const host = hostRef.current;
     const stage = stageRef.current;
     if (!host || !stage || openingRef.current) return;
     openingRef.current = true;
     setOpening(true);
-    prefetch(); // a tap is intent too (a phone never hovers)
+    // Exploring the ink drawing needs no 3D code. Warm the viewer alongside the file.
+    intentRef.current.prefetchViewer();
     setBaton({
       galleryId: GALLERY_ID,
       source: 'hero',
@@ -76,7 +66,7 @@ export function BuckyHero() {
         openingRef.current = false;
         setOpening(false);
       });
-  }, [prefetch]);
+  }, []);
 
   const showFace = useCallback((label: string) => {
     if (label !== 'Hexagon' && label !== 'Pentagon') return;
@@ -92,17 +82,12 @@ export function BuckyHero() {
   }, []);
 
   /** A new turn by hand retires the last face name, so the next one reads fresh. */
-  const onSpin = useCallback(
-    (total: number) => {
-      if (flashOnRef.current) {
-        flashOnRef.current = false;
-        if (flashTimer.current) clearTimeout(flashTimer.current);
-        setFlashOn(false);
-      }
-      if (total >= PREFETCH_SPIN_DEG) prefetch();
-    },
-    [prefetch],
-  );
+  const onSpin = useCallback(() => {
+    if (!flashOnRef.current) return;
+    flashOnRef.current = false;
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    setFlashOn(false);
+  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -123,20 +108,10 @@ export function BuckyHero() {
 
   useEffect(
     () => () => {
-      if (dwellTimer.current) clearTimeout(dwellTimer.current);
       if (flashTimer.current) clearTimeout(flashTimer.current);
     },
     [],
   );
-
-  const onPointerEnter = (event: React.PointerEvent) => {
-    if (event.pointerType !== 'mouse' || prefetched.current) return;
-    dwellTimer.current = setTimeout(prefetch, HOVER_DWELL_MS);
-  };
-  const onPointerLeave = () => {
-    if (dwellTimer.current) clearTimeout(dwellTimer.current);
-    dwellTimer.current = null;
-  };
 
   return (
     <figure className="bucky-hero" data-opening={opening || undefined} data-face={flashOn ? flash?.face : undefined}>
@@ -154,8 +129,6 @@ export function BuckyHero() {
         tabIndex={0}
         aria-label={LABEL}
         aria-busy={opening || undefined}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onPointerLeave}
       />
       <button
         type="button"

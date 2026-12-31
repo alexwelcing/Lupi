@@ -1,5 +1,5 @@
 /* The same dark plate as the viewer, with a small pool of light behind C60. */
-.explore {
+.student-home.explore {
   background:
     radial-gradient(ellipse 340px 250px at calc(50% + min(26vw, 320px)) 190px, #507c601f, transparent),
     var(--home-bg);
@@ -11,7 +11,7 @@
   align-items: center;
   padding-block: 30px 36px;
 }
-.explore-hero h1 {
+.explore .explore-hero h1 {
   font-size: clamp(3.15rem, 5.6vw, 4.88rem);
   line-height: 1;
   letter-spacing: -.055em;
@@ -28,7 +28,7 @@
   gap: 8px;
   margin-bottom: 17px;
 }
-.questions-heading h2, .explore .wall-head h2 {
+.explore .questions-heading h2, .explore .wall-head h2 {
   font-size: clamp(1.8rem, 2.6vw, 2.25rem);
   line-height: 1.15;
 }
@@ -78,7 +78,7 @@
   letter-spacing: .11em;
   text-transform: uppercase;
 }
-.question h3 {
+.explore .question h3 {
   max-width: 58%;
   margin: 12px 0 18px;
   font: 400 clamp(1.48rem, 2.1vw, 1.83rem)/1.08 Georgia, 'Times New Roman', serif;
@@ -145,7 +145,7 @@
   .explore-hero { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
   .question-list { gap: 12px; }
   .question-list .question { padding: 17px; }
-  .question h3 { max-width: 62%; }
+  .explore .question h3 { max-width: 62%; }
   .question img { right: -4%; }
   .explore .wall-grid img, .explore .wall-mark { width: 52px; height: 52px; }
   .explore .wall-grid a { gap: 8px; padding-inline: 9px; }
@@ -153,14 +153,14 @@
 @media (max-width: 840px) {
   .explore .wall-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .explore-hero { grid-template-columns: minmax(0, 2fr) 1fr; gap: 20px 12px; }
-  .explore-hero h1 { font-size: clamp(2.5rem, 6vw, 3rem); }
-  .question h3 { max-width: 100%; font-size: 1.38rem; }
+  .explore .explore-hero h1 { font-size: clamp(2.5rem, 6vw, 3rem); }
+  .explore .question h3 { max-width: 100%; font-size: 1.38rem; }
   .question img { width: 52%; top: auto; right: 3%; bottom: -4%; }
   .question::before { top: 85% !important; }
   .question-list .question { min-height: 232px; }
 }
 @media (max-width: 655px) {
-  .explore {
+  .student-home.explore {
     background: radial-gradient(ellipse 150px 115px at 82% 80px,#507c6024,transparent),var(--home-bg);
   }
   .explore-hero {
@@ -168,7 +168,7 @@
     padding-block: 19px 23px;
     gap: 15px 0;
   }
-  .explore-hero h1 {
+  .explore .explore-hero h1 {
     font-size: clamp(1.72rem, 8.85vw, 3.25rem);
     line-height: 1.04;
     align-self: center;
@@ -177,13 +177,13 @@
   .explore-hero .finder { grid-column: 1 / -1; }
   .questions { margin-bottom: 22px; }
   .questions-heading, .explore .wall-head { margin-bottom: 11px; }
-  .questions-heading h2, .explore .wall-head h2 { font-size: clamp(1.28rem, 6.25vw, 1.7rem); }
+  .explore .questions-heading h2, .explore .wall-head h2 { font-size: clamp(1.28rem, 6.25vw, 1.7rem); }
   .questions .surprise, .explore .wall-gallery { font-size: .8rem; gap: 6px; }
   .surprise svg { width: 17px; }
   .question-list { grid-template-columns: 1fr; gap: 11px; }
   .question-list .question { min-height: 119px; justify-content: center; padding: 16px 18px; border-radius: 15px; }
   .question > span { font-size: .625rem; }
-  .question h3 { max-width: 61%; margin: 8px 0 0; font-size: clamp(1.26rem,5.85vw,1.6rem); }
+  .explore .question h3 { max-width: 61%; margin: 8px 0 0; font-size: clamp(1.26rem,5.85vw,1.6rem); }
   .question > svg { display: none; }
   .question img { width: min(39%,160px); right: 1%; top: 50%; bottom: auto; margin: 0; translate: 0 -50%; }
   .question::before { top: 50% !important; right: -11% !important; }
@@ -194,7 +194,7 @@
 }
 @media (max-width: 350px) {
   .questions .surprise { font-size: .75rem; }
-  .question h3 { max-width: 64%; }
+  .explore .question h3 { max-width: 64%; }
 }
 @media (prefers-reduced-motion:reduce) {
   .question:is(:focus-visible,:hover),.question:is(:focus-visible,:hover) img,

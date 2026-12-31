@@ -1,21 +1,7 @@
-import { useCallback, useSyncExternalStore } from 'react';
-import {
-  browserLocalPersistence,
-  getRedirectResult,
-  onIdTokenChanged,
-  setPersistence,
-  signInWithCustomToken,
-  signInWithPopup,
-  signInWithRedirect,
-  signOut as firebaseSignOut,
-  type AuthProvider,
-  type User,
-} from 'firebase/auth';
-import {
-  firebaseAuth,
-  githubAuthProvider,
-  googleAuthProvider,
-} from './firebase';
+import { useEffect, useSyncExternalStore } from 'react';
+import type { User } from 'firebase/auth';
+import { firebaseAuth, firebaseConfigured } from './firebase';
+import { watchForSession } from './persistedSession';
 import { track, ANALYTICS_EVENTS } from '../analytics';
 
 export type LupiAuthProviderId = 'google' | 'github';
@@ -79,10 +65,6 @@ function toErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Firebase authentication failed.';
 }
 
-function providerFor(provider: LupiAuthProviderId): AuthProvider | null {
-  return provider === 'github' ? githubAuthProvider : googleAuthProvider;
-}
-
 const AUTH_OVERRIDE_STORAGE_KEY = 'lupi.authOverride.account';
 const AUTH_OVERRIDE_PROVIDER_ID = 'lupi-dev-override';
 const AUTH_TIMEOUT_CODE = 'lupi/auth-timeout';
@@ -108,13 +90,13 @@ let authSnapshot: FirebaseAuthSnapshot = {
   error: null,
   idToken: null,
   isOverride: false,
-  loading: Boolean(firebaseAuth),
+  loading: false,
   user: firebaseAuth?.currentUser ?? null,
 };
 
 const authSubscribers = new Set<() => void>();
-let authObserverStarted = false;
-let redirectResultStarted = false;
+type FirebaseClient = typeof import('./firebaseClient');
+let authClient: Promise<FirebaseClient | null> | null = null;
 let authStartupTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getAuthSnapshot() {
@@ -123,7 +105,7 @@ function getAuthSnapshot() {
 
 function setAuthSnapshot(next: Partial<FirebaseAuthSnapshot>) {
   authSnapshot = { ...authSnapshot, ...next };
-  writeAuthHintCookie(authSnapshot.user);
+  if (next.user !== undefined) writeAuthHintCookie(authSnapshot.user);
   publishAuthDebugApi();
   authSubscribers.forEach((listener) => listener());
 }
@@ -163,7 +145,6 @@ function scheduleAuthStartupFallback() {
 }
 
 function subscribeAuth(listener: () => void) {
-  ensureAuthObserver();
   authSubscribers.add(listener);
   return () => {
     authSubscribers.delete(listener);
@@ -171,94 +152,62 @@ function subscribeAuth(listener: () => void) {
 }
 
 function ensureAuthObserver() {
-  hydrateStoredAuthOverride();
+  if (!firebaseConfigured || authClient) return authClient;
 
-  if (!firebaseAuth) {
-    if (authSnapshot.loading) setAuthSnapshot({ loading: false });
-    return;
+  if (!authSnapshot.isOverride) {
+    setAuthSnapshot({ error: null, loading: true });
+    scheduleAuthStartupFallback();
   }
-
-  if (!authObserverStarted) {
-    authObserverStarted = true;
-    if (!authSnapshot.isOverride) {
-      setAuthSnapshot({
-        error: null,
-        loading: true,
-        user: firebaseAuth.currentUser,
-      });
-      scheduleAuthStartupFallback();
-    }
-
-    onIdTokenChanged(firebaseAuth, async (nextUser) => {
-      if (authSnapshot.isOverride && !nextUser) return;
-      if (nextUser) clearAuthOverride();
+  authClient = import('./firebaseClient')
+    .then(client => {
+      startAuthObserver(client);
+      return client;
+    })
+    .catch(error => {
+      authClient = null;
       clearAuthStartupTimer();
-
-      setAuthSnapshot({
-        error: null,
-        isOverride: false,
-        loading: true,
-        user: nextUser,
-      });
-
-      if (!nextUser) {
-        setAuthSnapshot({ idToken: null, isOverride: false, loading: false });
-        return;
-      }
-
-      try {
-        const nextToken = await withTimeout(
-          nextUser.getIdToken(),
-          TOKEN_TIMEOUT_MS,
-          'Firebase token refresh timed out.',
-        );
-        setAuthSnapshot({ idToken: nextToken, isOverride: false, loading: false, user: nextUser });
-      } catch (nextError) {
-        setAuthSnapshot({
-          error: isAuthTimeout(nextError) ? null : toErrorMessage(nextError),
-          idToken: null,
-          isOverride: false,
-          loading: false,
-          user: nextUser,
-        });
-      }
+      setAuthSnapshot({ error: toErrorMessage(error), loading: false });
+      return null;
     });
-  }
+  return authClient;
+}
 
-  if (!redirectResultStarted) {
-    redirectResultStarted = true;
-    withTimeout(
-      getRedirectResult(firebaseAuth),
-      AUTH_STARTUP_TIMEOUT_MS,
-      'Firebase redirect check timed out.',
-    )
-      .then(async (credential) => {
-        if (credential?.user) {
-          await updateSignedInUser(credential.user);
-        }
-      })
-      .catch((nextError) => {
-        if (isAuthTimeout(nextError)) {
-          if (!authSnapshot.user && !authSnapshot.idToken) {
-            setAuthSnapshot({ loading: false });
-          }
-          return;
-        }
-        setAuthSnapshot({
-          error: toErrorMessage(nextError),
-          loading: false,
-        });
-      })
-      .finally(() => {
+function startAuthObserver({ firebaseAuth, onIdTokenChanged, getRedirectResult }: FirebaseClient) {
+  if (!firebaseAuth) return;
+  onIdTokenChanged(firebaseAuth, nextUser => {
+    if (!authSnapshot.isOverride || nextUser) void syncUser(nextUser);
+  });
+
+  withTimeout(
+    getRedirectResult(firebaseAuth),
+    AUTH_STARTUP_TIMEOUT_MS,
+    'Firebase redirect check timed out.',
+  )
+    .then(async (credential) => {
+      if (credential?.user) {
+        await updateSignedInUser(credential.user);
+      }
+    })
+    .catch((nextError) => {
+      if (isAuthTimeout(nextError)) {
         if (!authSnapshot.user && !authSnapshot.idToken) {
           setAuthSnapshot({ loading: false });
         }
+        return;
+      }
+      setAuthSnapshot({
+        error: toErrorMessage(nextError),
+        loading: false,
       });
-  }
+    })
+    .finally(() => {
+      if (!authSnapshot.user && !authSnapshot.idToken) {
+        setAuthSnapshot({ loading: false });
+      }
+    });
 }
 
 async function updateSignedInUser(nextUser: User) {
-  clearAuthOverride();
   // Activation: a fresh credential resolved (popup success or redirect
   // result). Provider id is the sign-in method — no PII. Token refreshes
   // via onIdTokenChanged do NOT route through here, so this won't double-fire
@@ -266,26 +215,40 @@ async function updateSignedInUser(nextUser: User) {
   track(ANALYTICS_EVENTS.SIGNUP_COMPLETE, {
     provider: nextUser.providerData[0]?.providerId ?? 'unknown',
   });
-  setAuthSnapshot({ error: null, isOverride: false, loading: true, user: nextUser });
+  await syncUser(nextUser);
+}
+
+async function syncUser(user: User | null, refresh = false) {
+  clearAuthStartupTimer();
+  if (user) clearAuthOverride();
+  setAuthSnapshot({
+    error: null,
+    idToken: user && user === authSnapshot.user ? authSnapshot.idToken : null,
+    isOverride: false,
+    loading: Boolean(user),
+    user,
+  });
+  if (!user) return null;
+
   try {
-    setAuthSnapshot({
-      idToken: await withTimeout(
-        nextUser.getIdToken(),
-        TOKEN_TIMEOUT_MS,
-        'Firebase token refresh timed out.',
-      ),
-      isOverride: false,
-      loading: false,
-      user: nextUser,
-    });
+    const idToken = await withTimeout(
+      user.getIdToken(refresh),
+      TOKEN_TIMEOUT_MS,
+      'Firebase token refresh timed out.',
+    );
+    // Signing out or switching accounts invalidates an earlier pending token.
+    if (authSnapshot.user !== user) return null;
+    setAuthSnapshot({ idToken, loading: false });
+    return idToken;
   } catch (nextError) {
-    setAuthSnapshot({
-      error: isAuthTimeout(nextError) ? null : toErrorMessage(nextError),
-      idToken: null,
-      isOverride: false,
-      loading: false,
-      user: nextUser,
-    });
+    if (authSnapshot.user === user) {
+      setAuthSnapshot({
+        error: isAuthTimeout(nextError) ? null : toErrorMessage(nextError),
+        idToken: null,
+        loading: false,
+      });
+    }
+    return null;
   }
 }
 
@@ -306,28 +269,30 @@ function shouldFallbackToRedirect(error: unknown) {
     || code === 'auth/cancelled-popup-request';
 }
 
-async function prepareAuthPersistence() {
-  if (!firebaseAuth) return;
-  await setPersistence(firebaseAuth, browserLocalPersistence).catch(() => undefined);
+async function prepareSignIn() {
+  const client = await ensureAuthObserver();
+  clearAuthStartupTimer();
+  if (!firebaseConfigured) {
+    setAuthSnapshot({ error: 'Firebase is not configured for this build.', loading: false });
+  }
+  if (!client?.firebaseAuth) return null;
+  setAuthSnapshot({ error: null, loading: true });
+  await client.setPersistence(client.firebaseAuth, client.browserLocalPersistence).catch(() => undefined);
+  return client;
 }
 
 async function startSignIn(providerId: LupiAuthProviderId = 'google') {
-  ensureAuthObserver();
-  clearAuthStartupTimer();
-  const provider = providerFor(providerId);
-  if (!firebaseAuth || !provider) {
-    setAuthSnapshot({ error: 'Firebase is not configured for this build.', loading: false });
-    return;
-  }
+  const client = await prepareSignIn();
+  if (!client?.firebaseAuth) return;
+  const { firebaseAuth, googleAuthProvider, githubAuthProvider, signInWithPopup, signInWithRedirect } = client;
+  const provider = providerId === 'github' ? githubAuthProvider : googleAuthProvider;
+  if (!provider) return;
 
   // Activation: signup/sign-in flow opened (Save-moment gate). Provider id
   // only — no PII.
   track(ANALYTICS_EVENTS.SIGNUP_START, { provider: providerId });
 
-  setAuthSnapshot({ error: null, loading: true });
   try {
-    await prepareAuthPersistence();
-
     if (shouldPreferPopupSignIn()) {
       try {
         const credential = await signInWithPopup(firebaseAuth, provider);
@@ -350,17 +315,10 @@ async function startSignIn(providerId: LupiAuthProviderId = 'google') {
 }
 
 async function startCustomTokenSignIn(customToken: string) {
-  ensureAuthObserver();
-  clearAuthStartupTimer();
-  if (!firebaseAuth) {
-    setAuthSnapshot({ error: 'Firebase is not configured for this build.', loading: false });
-    return;
-  }
-
-  setAuthSnapshot({ error: null, loading: true });
+  const client = await prepareSignIn();
+  if (!client?.firebaseAuth) return;
   try {
-    await prepareAuthPersistence();
-    const credential = await signInWithCustomToken(firebaseAuth, customToken);
+    const credential = await client.signInWithCustomToken(client.firebaseAuth, customToken);
     await updateSignedInUser(credential.user);
   } catch (nextError) {
     setAuthSnapshot({
@@ -404,11 +362,12 @@ async function endSignIn() {
     return;
   }
 
-  if (!firebaseAuth) return;
+  const client = await ensureAuthObserver();
+  if (!client?.firebaseAuth) return;
 
   setAuthSnapshot({ error: null, loading: true });
   try {
-    await firebaseSignOut(firebaseAuth);
+    await client.signOut(client.firebaseAuth);
   } catch (nextError) {
     setAuthSnapshot({ error: toErrorMessage(nextError) });
   } finally {
@@ -417,32 +376,10 @@ async function endSignIn() {
 }
 
 async function refreshAuthToken() {
-  ensureAuthObserver();
   if (authSnapshot.isOverride) return authSnapshot.idToken;
+  await ensureAuthObserver();
 
-  if (!firebaseAuth?.currentUser) return null;
-
-  setAuthSnapshot({ error: null, loading: true, user: firebaseAuth.currentUser });
-  try {
-    const freshToken = await withTimeout(
-      firebaseAuth.currentUser.getIdToken(true),
-      TOKEN_TIMEOUT_MS,
-      'Firebase token refresh timed out.',
-    );
-    setAuthSnapshot({
-      idToken: freshToken,
-      isOverride: false,
-      loading: false,
-      user: firebaseAuth.currentUser,
-    });
-    return freshToken;
-  } catch (nextError) {
-    setAuthSnapshot({
-      error: isAuthTimeout(nextError) ? null : toErrorMessage(nextError),
-      loading: false,
-    });
-    return null;
-  }
+  return firebaseAuth?.currentUser ? syncUser(firebaseAuth.currentUser, true) : null;
 }
 
 function authOverrideAvailable() {
@@ -624,22 +561,25 @@ function publishAuthDebugApi() {
 
 publishAuthDebugApi();
 
-export function useFirebaseAuth(): FirebaseAuthState {
-  ensureAuthObserver();
+// Observe on public surfaces. Account actions explicitly request the SDK,
+// while locked public collections have no account-dependent providers.
+export function useFirebaseAuth(mode: 'account' | 'observe' | 'off' = 'account'): FirebaseAuthState {
   const snapshot = useSyncExternalStore(subscribeAuth, getAuthSnapshot, getAuthSnapshot);
-
-  const signIn = useCallback((providerId: LupiAuthProviderId = 'google') => startSignIn(providerId), []);
-  const signInWithOverride = useCallback((account?: LupiAuthOverrideInput) => startOverrideSignIn(account), []);
-  const signOut = useCallback(() => endSignIn(), []);
-  const refreshToken = useCallback(() => refreshAuthToken(), []);
+  useEffect(() => {
+    if (mode === 'off') return;
+    hydrateStoredAuthOverride();
+    if (!firebaseConfigured || authClient) return;
+    if (mode === 'observe' && !firebaseAuth) return watchForSession(ensureAuthObserver);
+    void ensureAuthObserver();
+  }, [mode]);
 
   return {
     ...snapshot,
     authOverrideAvailable: authOverrideAvailable(),
-    refreshToken,
-    signIn,
-    signInWithCustomToken: useCallback((customToken: string) => startCustomTokenSignIn(customToken), []),
-    signInWithOverride,
-    signOut,
+    refreshToken: refreshAuthToken,
+    signIn: startSignIn,
+    signInWithCustomToken: startCustomTokenSignIn,
+    signInWithOverride: startOverrideSignIn,
+    signOut: endSignIn,
   };
 }

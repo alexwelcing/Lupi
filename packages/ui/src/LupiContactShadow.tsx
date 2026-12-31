@@ -23,7 +23,7 @@
  * scatter carries the atoms (display motion; whole at rest and in every
  * capture, where the motion weight is zero).
  */
-import { useEffect, useMemo, useRef, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type JSX } from 'react';
 import { useFrame, useThree } from '@react-three/fiber/webgpu';
 import * as THREE from 'three/webgpu';
 import { cameraPosition, float, length, mix, select, smoothstep, texture, uniform, vec3 } from 'three/tsl';
@@ -78,36 +78,32 @@ export interface ContactShadowSplat {
 /** Shades of the pre-rendered disc sprites (the darkness quantization). */
 const SPRITE_LEVELS = 48;
 const SPRITE_SIZE = 64;
-let sprites: HTMLCanvasElement[] | null = null;
+const sprites: HTMLCanvasElement[] = [];
 
 /**
  * One opaque square sprite per darkness level: a radial gradient (level at
  * the centre, 0.8·level at 70 %, black at the rim and in the corners). Being
  * opaque, `lighten` composites it as an exact per-channel max.
  */
-function shadowSprites(): HTMLCanvasElement[] | null {
-  if (sprites) return sprites;
+function shadowSprite(level: number): HTMLCanvasElement | null {
+  if (sprites[level]) return sprites[level];
   if (typeof document === 'undefined') return null;
-  const built: HTMLCanvasElement[] = [];
-  for (let level = 0; level <= SPRITE_LEVELS; level += 1) {
-    const canvas = document.createElement('canvas');
-    canvas.width = SPRITE_SIZE;
-    canvas.height = SPRITE_SIZE;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    const value = Math.round((255 * level) / SPRITE_LEVELS);
-    const rim = Math.round(value * 0.8);
-    const half = SPRITE_SIZE / 2;
-    const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
-    gradient.addColorStop(0, `rgb(${value},${value},${value})`);
-    gradient.addColorStop(0.7, `rgb(${rim},${rim},${rim})`);
-    gradient.addColorStop(1, 'rgb(0,0,0)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
-    built.push(canvas);
-  }
-  sprites = built;
-  return sprites;
+  const canvas = document.createElement('canvas');
+  canvas.width = SPRITE_SIZE;
+  canvas.height = SPRITE_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const value = Math.round((255 * level) / SPRITE_LEVELS);
+  const rim = Math.round(value * 0.8);
+  const half = SPRITE_SIZE / 2;
+  const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
+  gradient.addColorStop(0, `rgb(${value},${value},${value})`);
+  gradient.addColorStop(0.7, `rgb(${rim},${rim},${rim})`);
+  gradient.addColorStop(1, 'rgb(0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+  sprites[level] = canvas;
+  return canvas;
 }
 
 /**
@@ -146,7 +142,6 @@ export function splatContactShadow(
   const spread = Math.max(0, splat.spread ?? 0);
   const skewX = splat.skew?.[0] ?? 0;
   const skewZ = splat.skew?.[1] ?? 0;
-  const discs = shadowSprites();
   let drawn = 0;
   for (let i = 0; i < frame.natoms; i += 1) {
     const type = frame.types[i];
@@ -171,10 +166,11 @@ export function splatContactShadow(
     if (cx + r < 0 || cy + r < 0 || cx - r > size || cy - r > size) continue;
     const falloff = 1 - height / reach;
     const darkness = falloff * Math.sqrt(radius / worldRadius);
-    if (discs) {
-      const level = Math.round(Math.max(0, Math.min(1, darkness)) * SPRITE_LEVELS);
-      if (level === 0) continue;
-      ctx.drawImage(discs[level], cx - r, cy - r, 2 * r, 2 * r);
+    const shade = Math.round(Math.max(0, Math.min(1, darkness)) * SPRITE_LEVELS);
+    if (shade === 0) continue;
+    const disc = shadowSprite(shade);
+    if (disc) {
+      ctx.drawImage(disc, cx - r, cy - r, 2 * r, 2 * r);
     } else {
       const level = Math.round(255 * darkness);
       const rim = Math.round(level * 0.8);
@@ -257,7 +253,7 @@ export function LupiContactShadow({
   useEffect(() => () => surface?.texture.dispose(), [surface]);
   useEffect(() => () => material.dispose(), [material]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     shading.color.value.set(color);
     shading.opacity.value = opacity;
     shading.cameraFade.value = fadeWithCamera ? 1 : 0;

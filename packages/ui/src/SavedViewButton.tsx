@@ -8,7 +8,6 @@ import {
   makeSavedViewUrl,
   saveCurrentMolecularView,
   slugifySavedViewTitle,
-  type SavedMolecularView,
 } from './savedViews';
 import { useStore, type SavedViewVisibility } from './store';
 import { track, ANALYTICS_EVENTS } from './analytics';
@@ -78,19 +77,19 @@ function openSharePopup(url: string) {
 }
 
 export function SavedViewButton({ compact = false }: { compact?: boolean }) {
+  const [open, setOpen] = useState(false);
   const file = useStore(state => state.file);
-  const loadedAtomCount = useStore(state => state.loadedAtomCount);
-  const frame = useStore(state => state.frame);
-  const showBonds = useStore(state => state.showBonds);
+  const loadedAtomCount = useStore(state => open ? state.loadedAtomCount : 0);
+  const frame = useStore(state => open ? state.frame : 0);
+  const showBonds = useStore(state => open && state.showBonds);
   const activeSavedView = useStore(state => state.activeSavedView);
   const openLibrary = useStore(state => state.setSavedViewsLibraryOpen);
-  const { loading: authLoading, signIn, user, idToken, refreshToken } = useFirebaseAuth();
+  const { loading: authLoading, signIn, user, idToken, refreshToken } = useFirebaseAuth(open ? 'account' : 'observe');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const titleId = useId();
   const panelId = useId();
-  const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(() => defaultSavedViewTitle(file));
   const [slug, setSlug] = useState(() => slugifySavedViewTitle(defaultSavedViewTitle(file)));
   const [slugTouched, setSlugTouched] = useState(false);
@@ -99,7 +98,6 @@ export function SavedViewButton({ compact = false }: { compact?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [savedUrl, setSavedUrl] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<SavedViewVisibility>('public');
-  const [recentViews, setRecentViews] = useState<SavedMolecularView[]>([]);
   // Signature of the owned active view (slug, title, visibility) so a rename
   // or visibility change made elsewhere (the library) resyncs the draft too.
   const lastActiveSignatureRef = useRef<string | null>(null);
@@ -110,9 +108,6 @@ export function SavedViewButton({ compact = false }: { compact?: boolean }) {
 
   // A string: a new file with the same name leaves it, and the draft, as they are.
   const defaultTitle = useMemo(() => defaultSavedViewTitle(file), [file]);
-  const cleanSlug = slugifySavedViewTitle(slug || title || defaultTitle);
-  const urlPreview = makeSavedViewUrl(cleanSlug);
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -192,17 +187,29 @@ export function SavedViewButton({ compact = false }: { compact?: boolean }) {
     staleTime: 1000 * 30,
   });
 
-  useEffect(() => {
-    if (recentViewsQuery.data) {
-      setRecentViews(recentViewsQuery.data);
-    } else if (recentViewsQuery.isError) {
-      setRecentViews([]);
-    }
-  }, [recentViewsQuery.data, recentViewsQuery.isError]);
+  const recentViews = recentViewsQuery.data ?? [];
 
-  // Activation auto-nudge REMOVED: the app no longer auto-opens the Save panel for
-  // anonymous visitors after a delay. There is no unprompted sign-up push — the
-  // panel opens only when the user explicitly clicks Save.
+  if (!file) return null;
+  const trigger = (
+    <LupiUserTrigger
+      active={Boolean(savedUrl) || open}
+      compact={compact}
+      controls={panelId}
+      expanded={open}
+      glyph={<BookmarkGlyph />}
+      label="Save"
+      testId="lupi-save-view-button"
+      title="Save view"
+      onClick={() => setOpen(current => !current)}
+    />
+  );
+  // Keep the same button and draft between openings. Avoid building the
+  // entire panel or formatting the view URL during ordinary playback.
+  if (!open) return <div ref={containerRef}>{trigger}</div>;
+
+  const cleanSlug = slugifySavedViewTitle(slug || title || defaultTitle);
+  const urlPreview = makeSavedViewUrl(cleanSlug);
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const handleTitleChange = (value: string) => {
     setTitle(value);
@@ -290,8 +297,6 @@ export function SavedViewButton({ compact = false }: { compact?: boolean }) {
     openSharePopup(method === 'linkedin' ? linkedInShareUrl(savedUrl) : xShareUrl(savedUrl, title));
     setStatus(method === 'linkedin' ? 'Opened LinkedIn share.' : 'Opened X share.');
   };
-
-  if (!file) return null;
 
   const atomCount = loadedAtomCount || file.trajectory.frames[0]?.natoms || 0;
   const controlSize = isMobile ? 'touch' : 'default';
@@ -645,19 +650,9 @@ export function SavedViewButton({ compact = false }: { compact?: boolean }) {
     // Anchor the desktop panel to the left edge of the whole header so
     // adding Share never pushes Save beyond a narrow tablet viewport.
     <div ref={containerRef}>
-      <LupiUserTrigger
-        active={Boolean(savedUrl) || open}
-        compact={compact}
-        controls={panelId}
-        expanded={open}
-        glyph={<BookmarkGlyph />}
-        label="Save"
-        testId="lupi-save-view-button"
-        title="Save view"
-        onClick={() => setOpen(current => !current)}
-      />
+      {trigger}
 
-      {open && isMobile && (
+      {isMobile && (
         <LupiSheet
           testId="lupi-save-view-panel"
           labelledBy={titleId}
@@ -673,7 +668,7 @@ export function SavedViewButton({ compact = false }: { compact?: boolean }) {
         </LupiSheet>
       )}
 
-      {open && !isMobile && (
+      {!isMobile && (
         <div id={panelId} role="dialog" aria-labelledby={titleId}>
           <LupiPanel testId="lupi-save-view-panel" width={386} align="left">
             {header}

@@ -215,14 +215,16 @@ export function bondMaterialForTier(
   resources: BondImpostorResources,
   tier: AtomQualityTier,
   interpolate = false,
+  artEffects = true,
 ): MeshBasicNodeMaterial {
-  const key = `${tier}${interpolate ? ':lerp' : ''}`;
+  const key = `${tier}${interpolate ? ':lerp' : ''}${artEffects ? '' : ':lit'}`;
   let material = resources.materials.get(key);
   if (!material) {
     const transparent = resources.materials.values().next().value?.transparent ?? false;
     material = createBondImpostorMaterial({
       tier,
       interpolate,
+      artEffects,
       uniforms: resources.uniforms,
       lights: resources.lights,
       env: resources.env,
@@ -277,6 +279,8 @@ interface BondsProps {
   liveStateRef?: { readonly current: { readonly effectiveFrame: number } | null };
   /** Fragment-shader tier (see AtomsOptimized); lowered further by atom count. */
   qualityTier?: AtomQualityTier;
+  /** Include the optional Illustrate, Fuse and Foil shader branches. */
+  artEffects?: boolean;
   /** Bonds thinner than this many device pixels are culled in the vertex shader. */
   cullPixelRadius?: number;
   bondColorMode?: 'type' | 'length' | 'energy' | 'screening';
@@ -367,6 +371,7 @@ export function Bonds({
   frameIndex,
   liveStateRef,
   qualityTier,
+  artEffects = true,
   cullPixelRadius = 0,
   bondColorMode = 'type',
   useGpu = false,
@@ -999,16 +1004,24 @@ export function Bonds({
   // Grow on demand (with headroom), shrink when sustainably under-utilized.
   // The instanced geometry is capacity-keyed so its per-bond attributes are
   // reallocated whenever the ratchet moves.
-  const MIN_BOND_CAPACITY = 1024;
+  const MIN_BOND_CAPACITY = 16;
   const SHRINK_THRESHOLD = 0.5;
   const SHRINK_IDLE_RENDERS = 60;
   const SHRINK_MIN_GAIN = 0.7;
 
   const capacityRef = useRef(MIN_BOND_CAPACITY);
   const idleRendersRef = useRef(0);
+  // A static molecule may never render another 60 times. Size down once
+  // its graph is ready, using the full graph so toggling hidden types or
+  // contacts doesn't repeatedly reallocate the geometry.
+  const graphCount = ((molecular ? perceivedBonds : snapshot)?.pairs ?? detectedBondPairs).length / 2;
+  const settledStill = singleFrame && bondSource !== 'none' && coverage !== UPDATING;
 
   if (bondCount > capacityRef.current) {
     capacityRef.current = Math.max(Math.ceil(capacityRef.current * 1.5), Math.ceil(bondCount * 1.2));
+    idleRendersRef.current = 0;
+  } else if (settledStill && capacityRef.current > MIN_BOND_CAPACITY && graphCount * 4 < capacityRef.current) {
+    capacityRef.current = Math.max(MIN_BOND_CAPACITY, Math.ceil(bondCount * 1.2));
     idleRendersRef.current = 0;
   } else if (
     bondCount > 0 &&
@@ -1087,8 +1100,8 @@ export function Bonds({
   const resources = useMemo(() => createBondImpostorResources(), []);
   const effectiveQualityTier = resolveAtomQualityTier(qualityTier, frame.natoms);
   const material = useMemo(
-    () => bondMaterialForTier(resources, effectiveQualityTier, canInterpolateToNextFrame),
-    [resources, effectiveQualityTier, canInterpolateToNextFrame],
+    () => bondMaterialForTier(resources, effectiveQualityTier, canInterpolateToNextFrame, artEffects),
+    [resources, effectiveQualityTier, canInterpolateToNextFrame, artEffects],
   );
   useEffect(() => () => disposeBondImpostorResources(resources), [resources]);
 
@@ -1280,7 +1293,14 @@ export function Bonds({
 
   useLayoutEffect(() => {
     const drawCount = Math.min(bondCount, capacity);
-    if (drawCount === 0) return;
+    if (drawCount === 0) {
+      // An empty result can retire a large geometry too. Release the
+      // cached references to its buffers even without a subsequent upload.
+      lastAttrGeometryRef.current = null;
+      lastAttrBondPairsRef.current = null;
+      lastAttrTypesRef.current = null;
+      return;
+    }
 
     const isFrameDepColors =
       isPropMode ||

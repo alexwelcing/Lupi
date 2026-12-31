@@ -232,17 +232,13 @@ export function createBuckyStage(host: HTMLElement, opts: BuckyStageOptions): Bu
     items.push(line);
   }
 
-  // ── Projection scratch (no per-frame allocation) ──────────────────
-  const sx = new Float64Array(atomCount);
-  const sy = new Float64Array(atomCount);
-  const sz = new Float64Array(atomCount);
-  /** Perspective magnification per atom (1 when orthographic). */
-  const sk = new Float64Array(atomCount).fill(1);
+  // Format each projected position once for the atom and its three bonds.
+  const sx = new Array<string>(atomCount);
+  const sy = new Array<string>(atomCount);
   let perspective = opts.perspective && opts.perspective > 0 ? opts.perspective : 0;
   const depth = new Float64Array(itemCount);
   const order: number[] = [];
   for (let i = 0; i < itemCount; i += 1) order.push(i);
-  const shown = new Int16Array(itemCount).fill(-1);
   const byDepth = (a: number, b: number) => depth[a] - depth[b];
 
   // ── Pose and motion ───────────────────────────────────────────────
@@ -280,36 +276,33 @@ export function createBuckyStage(host: HTMLElement, opts: BuckyStageOptions): Bu
     const zx = ce * sa;
     const zy = se;
     const zz = ce * ca;
+    const span = 2 * radius;
     for (let i = 0; i < atomCount; i += 1) {
       const px = positions[3 * i];
       const py = positions[3 * i + 1];
       const pz = positions[3 * i + 2];
-      sz[i] = px * zx + py * zy + pz * zz;
-      // Perspective (the relay): a camera `perspective` Å from the centre, like the viewer's.
-      sk[i] = perspective > 0 ? perspective / Math.max(1e-3, perspective - sz[i]) : 1;
-      sx[i] = CENTER + scale * sk[i] * (px * xx + pz * xz);
-      sy[i] = CENTER - scale * sk[i] * (px * yx + py * yy + pz * yz);
-    }
-    const span = 2 * radius;
-    for (let i = 0; i < atomCount; i += 1) {
-      const near = (sz[i] + radius) / span; // 0 at the back, 1 at the front
-      depth[i] = sz[i];
+      const z = px * zx + py * zy + pz * zz;
+      depth[i] = z;
+      const magnification = perspective > 0 ? perspective / Math.max(1e-3, perspective - z) : 1;
+      sx[i] = (CENTER + scale * magnification * (px * xx + pz * xz)).toFixed(2);
+      sy[i] = (CENTER - scale * magnification * (px * yx + py * yy + pz * yz)).toFixed(2);
+      const near = (z + radius) / span; // 0 at the back, 1 at the front
       const circle = circles[i];
-      circle.setAttribute('cx', sx[i].toFixed(2));
-      circle.setAttribute('cy', sy[i].toFixed(2));
-      circle.setAttribute('r', (scale * ATOM_R * sk[i] * (0.88 + 0.2 * near)).toFixed(2));
+      circle.setAttribute('cx', sx[i]);
+      circle.setAttribute('cy', sy[i]);
+      circle.setAttribute('r', (scale * ATOM_R * magnification * (0.88 + 0.2 * near)).toFixed(2));
       circle.setAttribute('opacity', (0.3 + 0.7 * near).toFixed(3));
     }
     for (let b = 0; b < bondCount; b += 1) {
       const i = bonds[2 * b];
       const j = bonds[2 * b + 1];
-      const mid = (sz[i] + sz[j]) / 2;
+      const mid = (depth[i] + depth[j]) / 2;
       depth[atomCount + b] = mid - BOND_DEPTH_BIAS;
       const line = lines[b];
-      line.setAttribute('x1', sx[i].toFixed(2));
-      line.setAttribute('y1', sy[i].toFixed(2));
-      line.setAttribute('x2', sx[j].toFixed(2));
-      line.setAttribute('y2', sy[j].toFixed(2));
+      line.setAttribute('x1', sx[i]);
+      line.setAttribute('y1', sy[i]);
+      line.setAttribute('x2', sx[j]);
+      line.setAttribute('y2', sy[j]);
       line.setAttribute('stroke-opacity', (0.16 + 0.7 * ((mid + radius) / span)).toFixed(3));
     }
     // The key light on screen: the highlight slides as the ball turns under it.
@@ -317,20 +310,13 @@ export function createBuckyStage(host: HTMLElement, opts: BuckyStageOptions): Bu
     const ly = KEY_LIGHT[0] * yx + KEY_LIGHT[1] * yy + KEY_LIGHT[2] * yz;
     gradient.setAttribute('fx', (0.5 + 0.3 * lx).toFixed(3));
     gradient.setAttribute('fy', (0.5 - 0.3 * ly).toFixed(3));
-    // Painter's order, back to front; the DOM is touched only when it changed.
+    // Reuse the order of neighboring frames. Only move nodes crossing in depth.
     order.sort(byDepth);
-    let changed = false;
-    for (let k = 0; k < itemCount; k += 1) {
-      if (shown[k] !== order[k]) {
-        changed = true;
-        break;
-      }
-    }
-    if (changed) {
-      for (let k = 0; k < itemCount; k += 1) {
-        shown[k] = order[k];
-        layer.appendChild(items[order[k]]);
-      }
+    let next = layer.firstChild;
+    for (const index of order) {
+      const item = items[index];
+      if (item === next) next = item.nextSibling;
+      else layer.insertBefore(item, next);
     }
     opts.onPoseChange?.();
   }

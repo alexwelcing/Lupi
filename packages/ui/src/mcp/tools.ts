@@ -9,15 +9,7 @@
 import { runPrepareCapture } from '@atlas/scene';
 import { useStore, type BackgroundBackdropShape, type BackgroundBackdropPattern, type ExportRequest } from '../store';
 import { getCameraRig } from '../camera/rigApi';
-import {
-  assessAsset,
-  byteSourceFromUrl,
-  envelopeSource,
-  trajectorySource,
-  type AssessmentContext,
-  type AssetEnvelope,
-  type AssessmentSource,
-} from '@atlas/assessment';
+import type { AssessmentContext, AssetEnvelope, AssessmentSource } from '@atlas/assessment';
 import type { LupiMcpRequest, LupiMcpResponseResult, LupiMcpToolDefinition } from './types';
 import type { LupiMcpRendererStatus } from './driver';
 import { getLupiRendererRuntime } from '../viewer/createLupiRenderer';
@@ -33,13 +25,8 @@ import {
 } from '../molecules/remoteOmol';
 import { LUPI_VIEWER_MCP_VERSION } from './protocol';
 import { assertBrowserImageExportIntent } from '../export/renderCaptureState';
-import { validateArtifactBytesV1 } from '../export/artifactByteValidation';
 import { computeRenderArtifactDigestV1 } from '@atlas/core';
 import { OMOL25_COLLECTION_IDS, OMOL25_VIEWER_BOND_RECIPE } from '@atlas/core/omol25';
-import {
-  createBrowserRenderArtifactPlanV1,
-  createInlineBrowserDeliveryV1,
-} from './renderArtifactAdapter';
 
 /* ─── Helpers ─── */
 
@@ -485,8 +472,13 @@ async function exportAsset(
   request: LupiMcpRequest,
   onAtomScaleBoost: (from: number, to: number) => void,
 ): Promise<LupiMcpResponseResult> {
+  // Never export a replacement molecule if the file changes mid-download.
+  const source = useStore.getState().file;
+  if (!source) throw new Error('No molecule is loaded. Call lupi.generate_molecule or lupi.load_molecule_url first.');
+  const [{ createBrowserRenderArtifactPlanV1, createInlineBrowserDeliveryV1 }, { validateArtifactBytesV1 }] =
+    await Promise.all([import('./renderArtifactAdapter'), import('../export/artifactByteValidation')]);
   const state = useStore.getState();
-  if (!state.file) throw new Error('No molecule is loaded. Call lupi.generate_molecule or lupi.load_molecule_url first.');
+  if (state.file !== source) throw new Error('The loaded molecule changed while preparing the export.');
 
   const args = request.arguments;
   const rawFormat = args.format ?? args.type;
@@ -757,6 +749,7 @@ async function handleAssessAsset(request: LupiMcpRequest): Promise<LupiMcpRespon
     ? args.context as AssessmentContext
     : undefined;
 
+  const { assessAsset, byteSourceFromUrl, envelopeSource, trajectorySource } = await import('@atlas/assessment');
   let source: AssessmentSource;
   if (requestedSource === 'active') {
     const state = useStore.getState();

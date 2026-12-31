@@ -48,7 +48,10 @@ describe('bond impostor', () => {
     const tier2Lerp = bondMaterialForTier(resources, 2, true);
     expect(bondMaterialForTier(resources, 2)).toBe(tier2);
     expect(tier2Lerp).not.toBe(tier2);
-    for (const material of [bondMaterialForTier(resources, 0), bondMaterialForTier(resources, 1), tier2, tier2Lerp]) {
+    const lit = bondMaterialForTier(resources, 2, false, false);
+    expect(bondMaterialForTier(resources, 2, false, false)).toBe(lit);
+    expect(lit).not.toBe(tier2);
+    for (const material of [lit, bondMaterialForTier(resources, 0), bondMaterialForTier(resources, 1), tier2, tier2Lerp]) {
       expect((material as { isMeshBasicNodeMaterial?: boolean }).isMeshBasicNodeMaterial).toBe(true);
       expect(material.side).toBe(THREE.FrontSide);
       expect(material.vertexNode).toBeTruthy();

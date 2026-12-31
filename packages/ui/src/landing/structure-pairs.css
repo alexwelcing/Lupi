@@ -37,7 +37,7 @@
 .pair-study nav a:hover { color: #fff; }
 .pair-study nav [aria-current] { color: var(--pair-a); border-color: currentColor; }
 .pair-prompt { grid-area: prompt; }
-.pair-prompt h3 {
+.pair-study .pair-prompt h3 {
   font: 400 clamp(1.65rem, 2.9vw, 2.45rem)/1.07 Georgia, serif;
   letter-spacing: -.035em;
   text-wrap: balance;
@@ -102,7 +102,7 @@
   }
   .pair-study nav { gap: 0; }
   .pair-study nav a { font-size: .8rem; padding-inline: 2px; }
-  .pair-prompt h3 { margin: 4px 0 8px; }
+  .pair-study .pair-prompt h3 { margin: 4px 0 8px; }
   .pair-plates { gap: 8px; }
   .pair-notes { gap: 4px; }
   .pair-plate > a:first-child { font-size: .8rem; }
