@@ -15,6 +15,9 @@
   "scripts": {
     "start": "node tools/serve-web.mjs",
     "dev": "turbo run dev",
+    "dev:subatomic": "node tools/serve-subatomic.mjs",
+    "check:subatomic": "node tools/check-subatomic.mjs",
+    "verify:subatomic": "node tools/verify-subatomic.mjs",
     "build": "turbo run build",
     "build:wasm": "cd packages/parsers/wasm && wasm-pack build --target web --out-dir ../pkg",
     "nist:build": "tsx scripts/build-nist-catalog.ts",

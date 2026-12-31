@@ -18,6 +18,8 @@ interface ViewerCanvasProps {
    * structures get a smaller pixel budget.
    */
   atomCount?: number;
+  /** An opaque, independent inspection covers the live viewer. */
+  suspended?: boolean;
   children: ReactNode;
 }
 
@@ -91,7 +93,7 @@ export function viewerDprRange(
  * Quiet Idle: the canvas renders on demand and FrameDemandDriver keeps it
  * drawing only while something changes or moves, so a still view costs no
  * GPU work. `?frameloop=always` restores continuous rendering. The prop is
- * read once and never changes, so ExportManager's `setFrameloop('always')`
+ * read once. Suspension only applies outside exports, so `setFrameloop('always')`
  * for a video recording is never overridden mid-recording. `?frames=1` shows
  * a small frame meter (fps, what keeps the loop awake).
  */
@@ -101,6 +103,7 @@ export function ViewerCanvas({
   cameraNear,
   center,
   atomCount = 0,
+  suspended = false,
   children,
 }: ViewerCanvasProps) {
   const tier = useMemo(getDeviceTier, []);
@@ -125,7 +128,7 @@ export function ViewerCanvas({
       <LupiCanvas
         id={VIEWER_CANVAS_ID}
         capability={capability}
-        frameloop={frameloop}
+        frameloop={suspended ? 'never' : frameloop}
         camera={{
           position: [center[0], center[1], center[2] + cameraDistance],
           fov: 50,

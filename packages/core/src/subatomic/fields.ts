@@ -1,0 +1,190 @@
+import { hasAngstromDistances, resolveAtomicNumber } from '../frameSemantics';
+import type { Frame } from '../types';
+import { equalize, type EEQFailure } from './equalize';
+import { ATOMIC_FITS } from './fieldParameters';
+
+export interface ElectronField {
+  /** Neutral means a reference made from neutral atoms, even for a charged input. */
+  chargeModel: 'neutral' | 'monatomic' | 'equalized';
+  /** Present only when 'auto' tried EEQ and fell back to neutral atoms. */
+  eeqFailure?: EEQFailure;
+  /** Charges in units of e for this field, in atom order. */
+  charges: Float64Array;
+  electronCount: number;
+  /** Electron number density in e/Å³. All coordinates in Å. */
+  densityAt(x: number, y: number, z: number): number;
+  /** Electrostatic potential in V, zero at infinity and +∞ at a point nucleus. */
+  potentialAt(x: number, y: number, z: number): number;
+  /** Deterministic density samples (flat xyz in Å), not individual electrons. */
+  sampleCloud(maxPoints: number): Float32Array;
+}
+
+type FieldFrame = Pick<Frame,
+  'natoms' | 'types' | 'positions' | 'typeSemantics' | 'distanceSemantics' | 'chemistry' | 'periodic'
+>;
+
+export const MAX_FIELD_ATOMS = 128;
+const COULOMB_V_ANGSTROM = 14.39964548; // e / (4πε₀) in V Å
+const EXTENT = 16; // Å, beyond which only the net charge contributes
+const BINS = 2048;
+const SCALE = BINS / Math.sqrt(Math.sqrt(EXTENT));
+
+interface Profile {
+  density: Float64Array;
+  screening: Float64Array;
+  cdf: Float64Array;
+}
+const profiles = new Map<number, Profile>();
+
+/**
+ * Tabulate once per element on a uniform fourth-root grid to resolve the core.
+ * Lobato et al., 10.1107/S2053273326012635. Each analytic term carries
+ * charge proportional to a/b. Normalize their signed sum to exactly one
+ * electron before scaling by each site's population. The other two columns
+ * are the same radial density integrated to obtain rV/(ke) and the enclosed
+ * fraction of electrons. Accumulate in float64 as large terms can cancel.
+ */
+function profile(z: number): Profile {
+  const cached = profiles.get(z);
+  if (cached) return cached;
+  const density = new Float64Array(BINS + 1);
+  const screening = new Float64Array(BINS + 1);
+  const cdf = new Float64Array(BINS + 1);
+  const fit = Float32Array.from(ATOMIC_FITS[z]);
+  let norm = 0;
+  for (let i = 0; i < fit.length; i += 2) norm += fit[i] / fit[i + 1];
+  for (let i = 0; i < fit.length; i += 2) {
+    const weight = fit[i] / fit[i + 1] / norm;
+    const decay = 2 * Math.PI / Math.sqrt(fit[i + 1]);
+    const rho = decay ** 3 / (8 * Math.PI);
+    const pade = i === fit.length - 2;
+    for (let j = 0; j <= BINS; j++) {
+      const t = decay * (j / SCALE) ** 4;
+      const w = weight * Math.exp(-t);
+      density[j] += rho * w * (pade ? (1 + t) / 4 : 1);
+      screening[j] += w * (pade ? 1 + t * (5 + t) / 8 : 1 + t / 2);
+      cdf[j] -= w * (1 + t + t*t/2 + (pade ? t*t*t/8 : 0));
+    }
+  }
+  cdf[0] = 0;
+  for (let i = 1; i < BINS; i++) cdf[i] = Math.min(1, Math.max(cdf[i - 1], 1 + cdf[i]));
+  cdf[BINS] = 1;
+  const result = { density, screening, cdf };
+  profiles.set(z, result);
+  return result;
+}
+
+function lookup(table: Float64Array, distance: number): number {
+  const u = Math.sqrt(Math.sqrt(distance)) * SCALE;
+  const i = Math.floor(u);
+  return table[i] + (table[i + 1] - table[i]) * (u - i);
+}
+
+// Inverse-transform stratified samples of total electron mass. The radial
+// quantile increases monotonically within each atom, so a single cursor
+// suffices. R2 low-discrepancy directions keep the cloud stable on redraw.
+function cloud(
+  xyz: Float32Array, atoms: Profile[], populations: number[], electrons: number, maxPoints: number,
+): Float32Array {
+  if (!electrons || !Number.isFinite(maxPoints) || maxPoints < 1) return new Float32Array();
+  const count = Math.min(100_000, Math.floor(maxPoints));
+  const points = new Float32Array(count * 3);
+  let cursor = 0;
+  let start = 0;
+  for (let i = 0; i < atoms.length; i++) {
+    const { cdf } = atoms[i];
+    const end = start + populations[i];
+    let bin = 1;
+    while (cursor < count) {
+      const mass = (cursor + 0.5) * electrons / count;
+      if (mass >= end) break;
+      const p = (mass - start) / populations[i];
+      while (bin < BINS && cdf[bin] <= p) bin++;
+      const fraction = (p - cdf[bin - 1]) / (cdf[bin] - cdf[bin - 1]);
+      const r = ((bin - 1 + fraction) / SCALE) ** 4;
+      const h = 2 * (((cursor + 1) * 0.7548776662466927) % 1) - 1;
+      const phi = 2 * Math.PI * (((cursor + 1) * 0.5698402909980532) % 1);
+      const radial = r * Math.sqrt(1 - h * h);
+      points[3*cursor] = xyz[3*i] + radial * Math.cos(phi);
+      points[3*cursor+1] = xyz[3*i+1] + radial * Math.sin(phi);
+      points[3*cursor+2] = xyz[3*i+2] + r * h;
+      cursor++;
+    }
+    start = end;
+  }
+  return points;
+}
+
+/**
+ * Instant independent-atom reference. 'auto' scales each free-atom profile
+ * by (Z−q)/Z, using EEQ partial charges for isolated molecules. This preserves
+ * positivity and electron count, but cannot predict bonding orbitals, ionic
+ * relaxation, spin or charge redistribution within a site. Use 'neutral' for
+ * cropped regions and comparisons with electronic structure calculations.
+ * Failed charge fits retain the neutral reference for existing callers.
+ * Check eeqFailure before comparing fields across geometries.
+ */
+export function createElectronField(
+  frame: FieldFrame,
+  mode: 'auto' | 'neutral' = 'auto',
+): ElectronField | null {
+  const n = frame.natoms;
+  if (!Number.isInteger(n) || n < 1 || n > MAX_FIELD_ATOMS || !hasAngstromDistances(frame)
+    || frame.positions.length < 3*n || frame.types.length < n) return null;
+  const xyz = frame.positions.slice(0, 3*n);
+  if (!xyz.every(Number.isFinite)) return null;
+  const numbers: number[] = [];
+  let protons = 0;
+  for (let i = 0; i < n; i++) {
+    const z = resolveAtomicNumber(frame, frame.types[i]);
+    if (z === undefined) return null;
+    numbers.push(z);
+    protons += z;
+  }
+
+  const total = frame.chemistry?.totalCharge ?? 0;
+  let chargeModel: ElectronField['chargeModel'] = 'neutral';
+  let eeqFailure: EEQFailure | undefined;
+  const q = new Float64Array(n);
+  if (mode === 'auto' && !frame.periodic && Number.isSafeInteger(total) && total <= protons) {
+    if (n === 1 && total !== 0) {
+      q[0] = total;
+      chargeModel = 'monatomic';
+    } else if (n > 1) {
+      const fit = equalize(numbers, xyz, total);
+      if (typeof fit === 'string') {
+        eeqFailure = fit;
+      } else {
+        q.set(fit);
+        chargeModel = 'equalized';
+      }
+    }
+  }
+  const electronCount = protons - (chargeModel === 'neutral' ? 0 : total);
+  const populations = numbers.map((z, i) => z - q[i]);
+  const atoms = numbers.map(profile);
+
+  // Screen the neutral part of each site. Keeping q/r separate preserves
+  // the correct monopole at long range and avoids cancellation of 1/r terms.
+  function evaluate(x: number, y: number, z: number, potential: boolean): number {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = x - xyz[3*i], dy = y - xyz[3*i+1], dz = z - xyz[3*i+2];
+      const r = Math.sqrt(dx*dx + dy*dy + dz*dz);
+      if (potential) {
+        if (r === 0) return Infinity;
+        const screened = r < EXTENT ? populations[i] * lookup(atoms[i].screening, r) : 0;
+        sum += (q[i] + screened) / r;
+      } else if (r < EXTENT) {
+        sum += populations[i] * lookup(atoms[i].density, r);
+      }
+    }
+    return potential ? sum * COULOMB_V_ANGSTROM : sum;
+  }
+  return {
+    chargeModel, eeqFailure, charges: q.slice(), electronCount,
+    densityAt: (x, y, z) => evaluate(x, y, z, false),
+    potentialAt: (x, y, z) => evaluate(x, y, z, true),
+    sampleCloud: maxPoints => cloud(xyz, atoms, populations, electronCount, maxPoints),
+  };
+}

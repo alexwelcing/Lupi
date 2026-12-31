@@ -19,7 +19,9 @@ import {
   type RenderCapabilityV1,
   type RenderRequestSpecV1,
 } from '@atlas/core';
+import { readStreamBounded } from './body';
 import { routeScienceData } from './scienceData';
+import { SUBATOMIC_PATH, handleSubatomic } from './subatomic';
 import { AUDIENCE_EVENTS_PATH, AUDIENCE_SCRIPT_PATH, handleAudienceRequest, type AudienceCollectorBinding } from './audience';
 import { CHATGPT_MCP_PATH, handleChatGptMcp } from './chatgpt';
 import { JEV_ROUTES, handleSwitchJudge, handleViewerCommand, jevConfigured } from './jev';
@@ -69,6 +71,10 @@ interface FetcherLike {
   fetch(request: Request): Promise<Response>;
 }
 
+interface FieldRateLimit {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 interface D1PreparedStatementLike {
   bind(...values: unknown[]): D1PreparedStatementLike;
   first<T = Record<string, unknown>>(): Promise<T | null>;
@@ -91,6 +97,11 @@ interface WorkerVersionMetadata {
 
 export interface Env {
   AUDIENCE_COLLECTOR?: AudienceCollectorBinding;
+  RHIZO_FIELDS?: FetcherLike;
+  FIELD_SOLVES_IP?: FieldRateLimit;
+  FIELD_SOLVES_TOTAL?: FieldRateLimit;
+  FIELD_PROBES_IP?: FieldRateLimit;
+  FIELD_PROBES_TOTAL?: FieldRateLimit;
   WEB_ASSETS?: FetcherLike;
   ASSETS?: R2BucketLike;
   /** Private, bearer-gated render receipts and bytes. Never bind this bucket
@@ -694,6 +705,10 @@ export async function handleRequest(
   env: Env = {},
 ): Promise<Response> {
   const url = new URL(request.url);
+  // Molecular coordinates are same-origin only, including preflight.
+  if (url.pathname === SUBATOMIC_PATH) {
+    return handleSubatomic(request, env, hostedFieldEndpoint(url, env));
+  }
   const cors = corsHeaders(request, env);
 
   // First-party anonymous analytics owns its narrow origin/method policy.
@@ -1478,6 +1493,18 @@ function requirePrivateRendererEndpoint(value: string | undefined): string {
   return url.toString();
 }
 
+// The explicit service binding takes precedence. Neither preview hosts nor
+// a broken service binding can fall through to production compute.
+function hostedFieldEndpoint(url: URL, env: Env): string | undefined {
+  if (env.RHIZO_FIELDS || url.origin !== DEFAULT_PUBLIC_ORIGIN || !env.RENDERER_TOKEN) return;
+  try {
+    const endpoint = new URL(requirePrivateRendererEndpoint(env.RENDERER_ENDPOINT));
+    if (endpoint.protocol === 'https:') return new URL(SUBATOMIC_PATH, endpoint).href;
+  } catch {
+    // An invalid endpoint leaves the optional service disabled.
+  }
+}
+
 async function writePrivateRenderJob(env: Env, job: Record<string, unknown>): Promise<void> {
   if (!env.RENDER_ASSETS) throw new RenderServiceConfigurationError('Private render job storage is not configured.');
   await env.RENDER_ASSETS.put(privateRenderJobKey(String(job.jobId)), JSON.stringify(job), {
@@ -1720,35 +1747,6 @@ async function readJsonResponseBody(response: Response, maxBytes: number): Promi
   } catch {
     throw new RendererProtocolError('Renderer response is not valid JSON.');
   }
-}
-
-async function readStreamBounded(
-  stream: ReadableStream<Uint8Array>,
-  maxBytes: number,
-  limitError: () => Error,
-): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) throw limitError();
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 }
 
 function requireOnlyKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {

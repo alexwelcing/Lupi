@@ -9,8 +9,8 @@
  * composed from packages/ui/src/app/* and primitives/AppShell.
  */
 
-import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { useStore, initSettingsPersistence } from './store';
+import { lazy, Suspense, useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { useStore, initSettingsPersistence, type LoadedFile } from './store';
 import {
   getMaxSafeAtomCount,
   getDefaultQualityTier,
@@ -140,7 +140,16 @@ async function askPaletteCommand(query: string, signal: AbortSignal): Promise<Co
   };
 }
 
+const SubatomicView = lazy(() => import('./subatomic/SubatomicView'));
+
 export function ViewerApp() {
+  const [inspection, setInspection] = useState<LoadedFile | null>(null);
+  const inspect = useCallback(() => {
+    const state = useStore.getState();
+    if (!state.file) return;
+    if (state.playing) state.togglePlay();
+    setInspection(state.file);
+  }, []);
   const [hashRoute, setHashRoute] = useState(currentHashRoute);
   const [pathRoute, setPathRoute] = useState(currentPathRoute);
   const [isExportingQuickLook, setIsExportingQuickLook] = useState(false);
@@ -186,6 +195,9 @@ export function ViewerApp() {
   }
 
   const { file, ghostFile, frame, loadedAtomCount } = useViewerFileState();
+  // Drop the old trajectory and any pending solution on external navigation.
+  if (inspection && inspection !== file) setInspection(null);
+  const inspecting = !!file && inspection === file && !isEmbeddedMobileViewer;
   const { playing, playbackSpeed, setFrame, nextFrame, togglePlay } = useViewerPlaybackState();
   const loopMode = useStore(s => s.loopMode);
   const { activePanel, setActivePanel } = useViewerPanelState();
@@ -661,6 +673,7 @@ export function ViewerApp() {
           <AppHeader
             isMobile={isMobile}
             clearLoadedFile={clearLoadedFile}
+            inspect={inspect}
           />
         </div>
       )}
@@ -689,6 +702,7 @@ export function ViewerApp() {
           `}</style>
             <ViewerCanvas
               capability={renderCapability}
+              suspended={inspecting && exportRequest.type === null}
               center={center}
               cameraDistance={cameraDistance}
               cameraNear={cameraNear}
@@ -786,6 +800,16 @@ export function ViewerApp() {
           </div>
         )}
 
+        {inspecting && (
+          <Suspense fallback={null}>
+            <SubatomicView
+              key={frame}
+              file={file}
+              frameIndex={frame}
+              onClose={() => setInspection(null)}
+            />
+          </Suspense>
+        )}
         {file && !isEmbeddedMobileViewer && <ViewerCommandDeck compact={isMobile} />}
         {file && !isEmbeddedMobileViewer && <PanelHost stowed={uiStowed} />}
 
@@ -966,6 +990,13 @@ export function ViewerApp() {
               shortcut: 'X',
               disabled: !file,
               onSelect: () => setActivePanel('export'),
+            },
+            {
+              id: 'subatomic',
+              label: 'Subatomic view · electrons, nuclei and fields',
+              group: 'Panels',
+              disabled: !file,
+              onSelect: inspect,
             },
             {
               id: 'study-lens',
@@ -1159,7 +1190,7 @@ export function ViewerApp() {
             },
           ];
           return list;
-        }, [file, activePanel, totalFrames, clearLoadedFile, setActivePanel, togglePlay])}
+        }, [file, activePanel, totalFrames, clearLoadedFile, setActivePanel, togglePlay, inspect])}
       />
     </div>
   );

@@ -540,6 +540,19 @@ export default defineConfig(({ command }) => ({
     port: Number(process.env.VITE_DEV_PORT) || 3000,
     strictPort: true,
     proxy: {
+      // Optional loopback Rhizo worker. Never proxy a structure to a public default.
+      '/v1/subatomic': {
+        target: 'http://127.0.0.1:7432',
+        changeOrigin: true,
+        configure(proxy) {
+          proxy.on('proxyReq', (outgoing, _incoming, response) => {
+            outgoing.removeHeader('cookie');
+            outgoing.removeHeader('authorization');
+            outgoing.removeHeader('referer');
+            response.once('close', () => outgoing.destroy());
+          });
+        },
+      },
       // The production app serves scientific catalog routes from the same
       // Cloudflare Worker. During Vite development, forward only that narrow
       // namespace to a local `wrangler dev` process so the UI exercises the

@@ -25,6 +25,21 @@ the code:
   and is needed only to save views. Saved views live in Firestore
   (`lupiViews`). A small structure opened from a local file is stored inline
   in the view.
+- **[Subatomic](subatomic.md)** checks solver availability without sending the
+  structure. **Calculate with Rhizo** posts atomic numbers, positions for the
+  current frame (including hidden atoms), total charge and spin multiplicity.
+  Lupi Live permits selected public examples anonymously. Other calculations
+  require sign-in. The Worker checks the Firebase token and only forwards
+  the scientific inputs and a service credential to the solver.
+  **Measure axis** sends a temporary ID and sample positions for each new
+  axis. On Lupi Live it also sends back the encrypted input and density
+  matrices held in tab memory. Treat this state and ID as private. Together
+  they authorize measurements for 30 minutes. Hosted jobs exit after each
+  request without a shared cache. The local development server instead keeps
+  up to eight successful inputs and results in memory until eviction or shutdown.
+  Moving the slider stays local. **Save CSV** writes measurements and coordinates
+  to a file on your device. The ID and encrypted state stay out of that file.
+  The viewer does not write these fields into saved views, analytics or browser storage.
 - **One first-party cookie**: `lupi_viewer_auth=1` (30 days, a signed-in hint).
   Preferences and Lupi Daily results stay in local/session storage.
 - **Input sent to other services**: molecule-name lookups go from the browser
