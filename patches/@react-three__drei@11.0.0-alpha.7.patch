@@ -1,5 +1,5 @@
 diff --git a/webgpu/index.mjs b/webgpu/index.mjs
-index d52491bdd96765b4541ef4b2a6412fae37a360ce..40e457ea76c15e4e1f6e5a87d0a5f2b6d72a48fb 100644
+index d52491bdd96765b4541ef4b2a6412fae37a360ce..d49e6d22724ac8132c0ba418cd908af88732f3fb 100644
 --- a/webgpu/index.mjs
 +++ b/webgpu/index.mjs
 @@ -49,7 +49,9 @@
@@ -33,3 +33,98 @@ index d52491bdd96765b4541ef4b2a6412fae37a360ce..40e457ea76c15e4e1f6e5a87d0a5f2b6
          const thicknessSmear = thickness.mul(max(pow(roughness, 0.33), anisotropicBlurUniform));
          Loop(sampleCount, ({ i }) => {
            const fi = float(i);
+@@ -8925,7 +8933,11 @@ class KTX2LoaderServiceImpl {
+     this.pendingCallbacks = [];
+   }
+ }
+-const KTX2LoaderService = globalThis[SERVICE_KEY] || (globalThis[SERVICE_KEY] = new KTX2LoaderServiceImpl());
++// Defer the shared decoder service until a GLTF or KTX2 hook needs it.
++// This lets unused texture loaders drop out of the viewer bundle.
++function getKTX2LoaderService() {
++  return globalThis[SERVICE_KEY] || (globalThis[SERVICE_KEY] = new KTX2LoaderServiceImpl());
++}
+
+ let dracoLoader = null;
+ let decoderPath = "https://www.gstatic.com/draco/versioned/decoders/1.5.5/";
+@@ -8958,7 +8970,7 @@ function extensions(useDraco = true, useMeshopt = true, useKTX2 = false, extendL
+       loader.setMeshoptDecoder(decoder);
+     }
+     if (useKTX2) {
+-      const ktx2Loader = KTX2LoaderService.getLoader();
++      const ktx2Loader = getKTX2LoaderService().getLoader();
+       if (typeof useKTX2 === "string") {
+         ktx2Loader.setTranscoderPath(useKTX2);
+       }
+@@ -8989,7 +9001,7 @@ function useGLTF(path, optionsOrDraco, useMeshoptArg, useKTX2Arg, extendLoaderAr
+   const renderer = useThree((state) => state.renderer);
+   useLayoutEffect(() => {
+     if (ktx2) {
+-      KTX2LoaderService.registerRenderer(renderer);
++      getKTX2LoaderService().registerRenderer(renderer);
+     }
+   }, [ktx2, renderer]);
+   return useLoader(GLTFLoader, path, extensions(draco, meshopt, ktx2, extendLoader, ktx2 ? renderer : void 0));
+@@ -9012,8 +9024,8 @@ useGLTF.preload = (path, optionsOrDraco, useMeshoptArg, useKTX2Arg, extendLoader
+     extendLoader = extendLoaderArg;
+   }
+   if (ktx2) {
+-    KTX2LoaderService.onReady(() => {
+-      const renderer = KTX2LoaderService.getRenderer();
++    getKTX2LoaderService().onReady(() => {
++      const renderer = getKTX2LoaderService().getRenderer();
+       useLoader.preload(GLTFLoader, path, extensions(draco, meshopt, ktx2, extendLoader, renderer));
+     });
+   } else {
+@@ -9025,7 +9037,7 @@ useGLTF.setDecoderPath = (path) => {
+   decoderPath = path;
+ };
+ useGLTF.setKTX2TranscoderPath = (path) => {
+-  KTX2LoaderService.setTranscoderPath(path);
++  getKTX2LoaderService().setTranscoderPath(path);
+ };
+ const Gltf = /* @__PURE__ */ React.forwardRef(
+   ({ src, useDraco, useMeshOpt, extendLoader, options, ...props }, ref) => {
+@@ -9042,14 +9054,14 @@ const Gltf = /* @__PURE__ */ React.forwardRef(
+ function useKTX2(input, basisPath = true, extendLoader) {
+   const renderer = useThree((state) => state.renderer);
+   useLayoutEffect(() => {
+-    KTX2LoaderService.registerRenderer(renderer);
++    getKTX2LoaderService().registerRenderer(renderer);
+   }, [renderer]);
+   const textures = useLoader(KTX2Loader, IsObject(input) ? Object.values(input) : input, (loader) => {
+     if (extendLoader) {
+       extendLoader(loader);
+     }
+     if (basisPath) {
+-      const path = typeof basisPath === "string" ? basisPath : KTX2LoaderService.getTranscoderPath();
++      const path = typeof basisPath === "string" ? basisPath : getKTX2LoaderService().getTranscoderPath();
+       loader.setTranscoderPath(path);
+     }
+     loader.detectSupport(renderer);
+@@ -9072,14 +9084,14 @@ function useKTX2(input, basisPath = true, extendLoader) {
+   }
+ }
+ useKTX2.preload = (url, basisPath = true, extendLoader) => {
+-  KTX2LoaderService.onReady(() => {
+-    const renderer = KTX2LoaderService.getRenderer();
++  getKTX2LoaderService().onReady(() => {
++    const renderer = getKTX2LoaderService().getRenderer();
+     useLoader.preload(KTX2Loader, url, (loader) => {
+       if (extendLoader) {
+         extendLoader(loader);
+       }
+       if (basisPath) {
+-        const path = typeof basisPath === "string" ? basisPath : KTX2LoaderService.getTranscoderPath();
++        const path = typeof basisPath === "string" ? basisPath : getKTX2LoaderService().getTranscoderPath();
+         loader.setTranscoderPath(path);
+       }
+       if (renderer) {
+@@ -9090,7 +9102,7 @@ useKTX2.preload = (url, basisPath = true, extendLoader) => {
+ };
+ useKTX2.clear = (input) => useLoader.clear(KTX2Loader, input);
+ useKTX2.setTranscoderPath = (path) => {
+-  KTX2LoaderService.setTranscoderPath(path);
++  getKTX2LoaderService().setTranscoderPath(path);
+ };
+ const Ktx2 = ({ children, input, basisPath, extendLoader }) => {
+   const texture = useKTX2(input, basisPath, extendLoader);

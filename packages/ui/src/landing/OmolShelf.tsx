@@ -4,6 +4,7 @@ import type { OpenEntry } from '../analytics/openEntry';
 import { useStore } from '../store';
 import { LandingIntentContext } from './landingIntent';
 import { lightInkTile } from './MoleculeFinder';
+import { useNearViewport } from './useNearViewport';
 import {
   OMOL_INDEXED_ROWS,
   OMOL_PICK_FAILURE,
@@ -153,10 +154,12 @@ export function OmolPickTiles({
   );
 }
 
-/** A closed disclosure keeps the six lazy ink drawings out of the initial viewport. */
+/** Keep the anchor and collection links in place. Prepare only the hidden picks on approach. */
 export function OmolShelf() {
   const intent = useContext(LandingIntentContext);
-  const picks = useMemo(() => todaysOmolPicks(), []);
+  const [details, ready, setReady] = useNearViewport<HTMLDetailsElement>();
+  const prepare = ready ? undefined : () => setReady(true);
+  const picks = useMemo(() => ready ? todaysOmolPicks() : null, [ready]);
   const opener = useOmolOpener();
 
   return (
@@ -208,9 +211,9 @@ export function OmolShelf() {
           Filter by element <span aria-hidden="true">→</span>
         </a>
       </p>
-      <details className="omol-picks">
+      <details className="omol-picks" ref={details} onFocus={prepare} onToggle={prepare}>
         <summary>Today’s six structures</summary>
-        <OmolPickTiles picks={picks} entry="home-shelf" opener={opener} prefetchViewer={intent.prefetchViewer} />
+        {picks && <OmolPickTiles picks={picks} entry="home-shelf" opener={opener} prefetchViewer={intent.prefetchViewer} />}
       </details>
       <OmolOpenerStatus opener={opener} />
       <p className="omol-shelf__caption">{omolShelfTruth()}</p>

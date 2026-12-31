@@ -51,6 +51,7 @@ import { selectViewerFrames } from './viewer/artifactFrameSelection';
 import { PresetLegacyBridge } from './viewer/PresetLegacyBridge';
 
 import { McpViewerBridge } from './mcpViewerBridge';
+export { bindAssetExport } from './mcp/tools';
 import { DeferredCommandPalette, type CommandAction } from './CommandPalette';
 import { askViewerCommand } from './jev/askViewerCommand';
 import { recognizeLupiUrlPayload } from './lupiUrlRecognition';
