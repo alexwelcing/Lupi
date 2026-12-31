@@ -102,18 +102,28 @@ interface AtomInfoHUDProps {
   onDismissCard?: (atomIndex: number) => void;
 }
 
-export function AtomInfoHUD({
+export function AtomInfoHUD(props: AtomInfoHUDProps) {
+  const atomIndex = props.selectedAtoms[0];
+  // Keep the subscriptions and display follower off the idle scene.
+  if (!Number.isInteger(atomIndex) || atomIndex < 0 || atomIndex >= props.frame.natoms) return null;
+  return <AtomInfoCard {...props} atomIndex={atomIndex} />;
+}
+
+function clearHighlightedNeighbors() {
+  const state = useStore.getState();
+  if (state.highlightedNeighbors.size) state.setHighlightedNeighbors(new Set());
+}
+
+function AtomInfoCard({
   frame,
-  selectedAtoms,
+  atomIndex,
   activeProperty,
   onDismissCard,
-}: AtomInfoHUDProps) {
-  const atomIndex = selectedAtoms[0];
+}: Omit<AtomInfoHUDProps, 'selectedAtoms'> & { atomIndex: number }) {
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const knowledgeLabels = useStore(s => s.knowledgeLabels);
   const showNeighbors = useStore(s => s.showNeighbors);
   const setShowNeighbors = useStore(s => s.setShowNeighbors);
-  const setHighlightedNeighbors = useStore(s => s.setHighlightedNeighbors);
   const showBonds = useStore(s => s.showBonds);
   const bondProfile = useStore(s => s.bondProfile);
   const bondTolerance = useStore(s => s.bondTolerance);
@@ -165,6 +175,7 @@ export function AtomInfoHUD({
       occluderObserver.current?.disconnect();
       occluderObserver.current = null;
       setViewOccluder(OCCLUDER_ID, null);
+      clearHighlightedNeighbors();
     },
     [],
   );
@@ -174,7 +185,7 @@ export function AtomInfoHUD({
   const followPoint = useRef(new Float64Array(3));
   useDisplayFollower({
     mode: 'steady',
-    points: () => (!isMobileRef.current && atomRestPoint(frame, atomIndex ?? -1, followPoint.current) ? followPoint.current : null),
+    points: () => (!isMobileRef.current && atomRestPoint(frame, atomIndex, followPoint.current) ? followPoint.current : null),
     apply: (offsets) => {
       const o = followOffset.current;
       o[0] = offsets ? offsets[0] : 0;
@@ -187,22 +198,12 @@ export function AtomInfoHUD({
       anchoredCardPosition(object, camera, size, radiusRef.current, cardRef.current, followOffset.current),
     [],
   );
-  const validAtomIndex = atomIndex != null && atomIndex >= 0 && atomIndex < frame.natoms;
-  const nodeLabel = validAtomIndex
-    ? knowledgeLabels.find((l) => l.kind === 'node' && l.atomIndex === atomIndex)
-    : undefined;
-
-  // Auto-populate neighbors when a node is selected and showNeighbors is on.
-  // The guard keeps every hook unconditional without changing the empty-card path.
+  const nodeLabel = knowledgeLabels.find((l) => l.kind === 'node' && l.atomIndex === atomIndex);
+  const neighbors = showNeighbors ? nodeLabel?.neighbors : undefined;
   useEffect(() => {
-    if (validAtomIndex && showNeighbors && nodeLabel?.neighbors) {
-      setHighlightedNeighbors(new Set(nodeLabel.neighbors));
-    } else {
-      setHighlightedNeighbors(new Set());
-    }
-  }, [validAtomIndex, showNeighbors, nodeLabel, setHighlightedNeighbors]);
-
-  if (!validAtomIndex) return null;
+    if (neighbors?.length) useStore.getState().setHighlightedNeighbors(new Set(neighbors));
+    else clearHighlightedNeighbors();
+  }, [neighbors]);
 
   const x = frame.positions[atomIndex * 3];
   const y = frame.positions[atomIndex * 3 + 1];

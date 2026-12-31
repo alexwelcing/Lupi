@@ -50,10 +50,12 @@
 @media (max-width: 640px), (max-height: 500px) and (max-width: 900px) {
   .home-question {
     top: auto;
-    bottom: calc(130px + env(safe-area-inset-bottom));
+    /* Leave the camera scale and Play controls clear of the action row. */
+    --guide-bottom: calc(56px + var(--lupi-scalebar-lift, 104px));
+    bottom: var(--guide-bottom);
     left: 10px;
     width: calc(100% - 20px);
-    max-height: calc(100dvh - 206px);
+    max-height: calc(100dvh - var(--guide-bottom) - 76px);
     overflow: auto;
     padding: 14px 16px;
   }
