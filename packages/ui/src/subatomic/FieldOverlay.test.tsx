@@ -115,14 +115,16 @@ it('uses one worker across layer and selection changes, suspends on displacement
     await vi.advanceTimersByTimeAsync(0);
     expect(lupiFrameStats().awake).toBe(true);
     // The reply landed before the navigation preview was released.
-    setRenderOverride(store, () => {});
+    setRenderOverride(store, Object.assign(() => {}, { lupiNavigation: true }));
     await tick();
     expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'grid', site: 'O 1' }));
     expect(lupiFrameStats().awake).toBe(false);
-    setRenderOverride(store, null);
+    // The regular TSL pipeline is itself a render override.
+    setRenderOverride(store, () => {});
     await tick();
     expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'direct', site: 'O 1' }));
     expect(lupiFrameStats().awake).toBe(false);
+    setRenderOverride(store, null);
     await root.update(view(2));
     await tick();
     expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ site: 'H 3' }));

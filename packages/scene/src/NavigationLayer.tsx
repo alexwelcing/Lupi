@@ -224,6 +224,9 @@ export function NavigationLayer({
         atomCount: frame.natoms, representedCount: represented, primitives: cells?.counts.length ?? represented, drawMs: elapsed,
       } }));
     };
+    // The regular TSL pipeline also installs an override. Let field overlays
+    // distinguish this grid preview from a full render before either runs.
+    paint.lupiNavigation = true;
     setRenderOverride(store, paint);
     // Preserve the stationary-frame guard through short stalls. Once the
     // pose is quiet, sleep until the final full render. Input and camera

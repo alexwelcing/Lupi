@@ -141,7 +141,9 @@ export function FieldOverlay(props: OverlayProps) {
       return () => { current.mesh.visible = visible; };
     } });
   }, [current]);
-  useFrame(({ camera, internal }) => current?.update(camera, props, !!internal.renderOverride),
-    { phase: LUPI_PHASE.overlays, id: LUPI_JOB.fieldOverlay });
+  useFrame(({ camera, internal }) => {
+    const render = internal.renderOverride;
+    current?.update(camera, props, !!render && 'lupiNavigation' in render);
+  }, { phase: LUPI_PHASE.overlays, id: LUPI_JOB.fieldOverlay });
   return current ? <primitive object={current.mesh} dispose={null} /> : null;
 }
