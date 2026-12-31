@@ -81,11 +81,11 @@ export function activateViewerCommand(command: ViewerCommand) {
  * mobile tab bar. This deck owns the complete task hierarchy and guarantees
  * that only one large surface is active at a time.
  */
-export const ViewerCommandDeck = memo(function ViewerCommandDeck({ compact }: { compact: boolean }) {
+export const ViewerCommandDeck = memo(function ViewerCommandDeck() {
   const activePanel = useStore(s => s.activePanel);
   const studyLensOpen = useStore(s => s.studyLensOpen);
   const hasScience = useStore(s => Boolean(s.file?.science));
 
-  return <CommandButtons compact={compact} hasScience={hasScience} activate={activateViewerCommand}
+  return <CommandButtons hasScience={hasScience} activate={activateViewerCommand}
     isActive={id => commandIsActive(id, activePanel, studyLensOpen)} />;
 });

@@ -23,7 +23,7 @@ describe('ViewerCommandDeck', () => {
   });
 
   it('maps the visible game commands to one canonical surface at a time', () => {
-    render(<ViewerCommandDeck compact={false} />);
+    render(<ViewerCommandDeck />);
 
     expect(screen.getAllByRole('button')).toHaveLength(6);
 
@@ -51,7 +51,7 @@ describe('ViewerCommandDeck', () => {
   });
 
   it('makes Learn exclusive and lets an active command close itself', () => {
-    render(<ViewerCommandDeck compact />);
+    render(<ViewerCommandDeck />);
 
     const analyze = screen.getByRole('button', { name: 'Data command' });
     fireEvent.click(analyze);
@@ -71,13 +71,13 @@ describe('ViewerCommandDeck', () => {
   });
 
   it('shows the Path command only for science-bound loads and maps it to the science panel', () => {
-    const { unmount } = render(<ViewerCommandDeck compact={false} />);
+    const { unmount } = render(<ViewerCommandDeck />);
     // Ordinary molecule: no Path command.
     expect(screen.queryByRole('button', { name: 'Path command' })).toBeNull();
     unmount();
 
     loadMolecule(true);
-    render(<ViewerCommandDeck compact={false} />);
+    render(<ViewerCommandDeck />);
     const science = screen.getByRole('button', { name: 'Path command' });
     fireEvent.click(science);
     expect(useStore.getState().activePanel).toBe('science');

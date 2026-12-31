@@ -893,7 +893,7 @@ export function ViewerApp() {
             />
           </Suspense>
         )}
-        {file && !isEmbeddedMobileViewer && <ViewerCommandDeck compact={isMobile} />}
+        {file && !isEmbeddedMobileViewer && <ViewerCommandDeck />}
         {file && !isEmbeddedMobileViewer && <PanelHost stowed={uiStowed} />}
 
         {file && !isEmbeddedMobileViewer && (

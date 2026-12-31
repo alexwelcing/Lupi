@@ -4,7 +4,7 @@ import { setRenderOverride, useFrame, useStore, useThree } from '@react-three/fi
 import { Matrix4, Vector3 } from 'three';
 import type { AtomsOptimizedProps } from './AtomsOptimized';
 import type { PickBonds } from './atomPick';
-import { moleculeRaster } from './moleculeRaster';
+import { navigationMolecule } from './navigationMolecule';
 import { sphereSources, sphereStyles } from './sphereRaster';
 import { registerCaptureGuard, registerRecordingGuard } from './captureGuards';
 import { LUPI_JOB, LUPI_PHASE } from './framePhases';
@@ -39,10 +39,24 @@ function makeSurface(width: number, height: number, individualAtoms: number) {
   if (!ctx) return null;
   const image = ctx.createImageData(canvas.width, canvas.height);
   const buffer = individualAtoms ? null : navigationBuffer(canvas.width, canvas.height, image.data);
-  const molecule = individualAtoms ? moleculeRaster(image, individualAtoms) : null;
+  const molecule = individualAtoms ? navigationMolecule(image, individualAtoms) : null;
+  let wake: number | undefined;
   return {
     canvas, ctx, buffer, molecule, image, label, point: new Vector3(),
-    hide() { canvas.remove(); label?.remove(); },
+    wakeAtRest(delay: number, invalidate: () => void) {
+      if (wake === undefined) {
+        wake = window.setTimeout(() => {
+          wake = undefined;
+          invalidate();
+        }, Math.ceil(delay));
+      }
+    },
+    hide() {
+      window.clearTimeout(wake);
+      wake = undefined;
+      canvas.remove();
+      label?.remove();
+    },
     lastView: new Matrix4(), lastProjection: new Matrix4(),
     initialized: false, until: 0, stationary: 0,
     locked: 0, level: 0, fastFrames: 0, drawing: false,
@@ -112,7 +126,13 @@ export function NavigationLayer({
     const canvas = store.getState().gl.domElement;
     const wheel = () => { surface.until = performance.now() + 360; };
     canvas.addEventListener('wheel', wheel, { passive: true });
-    const release = registerCaptureGuard({ prepare: () => { surface.until = 0; }, begin: lock });
+    const release = registerCaptureGuard({
+      prepare() {
+        surface.until = 0;
+        if (surface.canvas.isConnected) store.getState().invalidate();
+      },
+      begin: lock,
+    });
     const stop = registerRecordingGuard(lock);
     return () => {
       canvas.removeEventListener('wheel', wheel);
@@ -168,12 +188,13 @@ export function NavigationLayer({
       const start = performance.now();
       let represented: number;
       if (surface.molecule && bonds !== undefined) {
-        represented = surface.molecule(frame.positions, source.slots, styles, bonds, view, projection, camera.near, camera.far);
+        represented = surface.molecule.draw(frame.positions, source.slots, styles, bonds, view, projection, camera.near, camera.far);
+        surface.molecule.upload(ctx);
       } else if (buffer && cells) {
         drawNavigation(buffer, cells, view, projection, camera.near, camera.far);
+        ctx.putImageData(image, 0, 0);
         represented = cells.represented;
       } else return;
-      ctx.putImageData(image, 0, 0);
       root.dispatchEvent(new CustomEvent('lupi:motion-overlay', { detail: { ctx } }));
       // Preserve the exact position of the picked nucleus even inside a cell.
       for (const i of selected) {
@@ -204,8 +225,12 @@ export function NavigationLayer({
       } }));
     };
     setRenderOverride(store, paint);
-    // Quiet Idle must run a full frame at rest, even after one wheel tick.
-    requestLupiFrames(2, 0);
+    // Preserve the stationary-frame guard through short stalls. Once the
+    // pose is quiet, sleep until the final full render. Input and camera
+    // motion wake the root independently. An extended deadline is checked
+    // again on wake, so even a single wheel tick gets a full frame.
+    if (busy && surface.stationary < 5) requestLupiFrames(2, 0);
+    else surface.wakeAtRest(surface.until - now, store.getState().invalidate);
   }, { phase: LUPI_PHASE.canonical, id: LUPI_JOB.navigation });
 
   useFrame(() => {

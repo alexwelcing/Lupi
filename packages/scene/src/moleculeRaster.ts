@@ -12,6 +12,10 @@ type Matrix = { elements: ArrayLike<number> };
  */
 export function moleculeRaster(
   image: ImageData, atomCount: number, hits?: Uint32Array, scratch?: Float32Array,
+  patch?: {
+    reset(depth: Float32Array, far: number): void;
+    include(left: number, top: number, right: number, bottom: number): void;
+  },
 ) {
   const { width, height, data } = image;
   const count = width * height;
@@ -32,8 +36,11 @@ export function moleculeRaster(
     // whole shapes against the four side planes before visiting any pixels.
     const lo = -ox/sx, hi = (width-1-ox)/sx, low = (oy-height+1)/sy, high = oy/sy;
     const l = Math.hypot(1,lo), h = Math.hypot(1,hi), d = Math.hypot(1,low), u = Math.hypot(1,high);
-    depth.fill(far, 0, count);
-    data.fill(0);
+    if (patch) patch.reset(depth, far);
+    else {
+      depth.fill(far, 0, count);
+      data.fill(0);
+    }
     hits?.fill(0);
 
     // Right, up, positive depth. Project both kinds of surface with the
@@ -102,7 +109,8 @@ export function moleculeRaster(
       const right = full ? width-1 : Math.min(width-1, Math.floor(ox+sx*Math.max(ua+ra,ub+rb)));
       const top = full ? 0 : Math.max(0, Math.ceil(oy-sy*Math.max(va+ra,vb+rb)));
       const bottom = full ? height-1 : Math.min(height-1, Math.floor(oy-sy*Math.min(va-ra,vb-rb)));
-      if (left > right || top > bottom) return;
+      if (!(left <= right && top <= bottom)) return;
+      patch?.include(left, top, right, bottom);
 
       // For perspective spheres solve the tangent cone once per scanline.
       // At fixed v the ray discriminant is quadratic in u, with leading

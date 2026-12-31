@@ -27,7 +27,8 @@ function presenter(frame: Frame, job: VolumeSession, onStatus: OverlayProps['onS
     section => {
       if (!section) return;
       surface.setDetail(section);
-      requestLupiFrames();
+      // The mesh is mounted and the texture is ready for the next draw.
+      requestLupiFrames(1, 0);
     });
   const world = new Matrix4(), projection = new Matrix4();
   let slice: Slice | null = null;
@@ -47,7 +48,7 @@ function presenter(frame: Frame, job: VolumeSession, onStatus: OverlayProps['onS
     drawMotion(event: Event) {
       if (slice) surface.drawMotion((event as CustomEvent<{ ctx: CanvasRenderingContext2D }>).detail.ctx, layer, slice);
     },
-    update(camera: Camera, props: OverlayProps) {
+    update(camera: Camera, props: OverlayProps, preview: boolean) {
       const selected = props.selected ?? -1;
       const next = Number.isInteger(selected) && selected >= 0 && selected < frame.natoms ? selected : middle;
       const paused = props.suspended?.();
@@ -79,9 +80,12 @@ function presenter(frame: Frame, job: VolumeSession, onStatus: OverlayProps['onS
       }
       layer = props.layer;
       surface.setLayer(layer);
-      const kind = surface.refined ? 'direct' : 'grid';
+      // The motion canvas draws the grid even if the direct texture is
+      // already ready. Report its spacing until the full draw takes over.
+      const direct = surface.refined && !preview;
+      const kind = direct ? 'direct' : 'grid';
       if (focusChanged || status?.kind !== kind) {
-        notify(fieldStatus(frame, job.info, index, surface.refined ? slice.plane : undefined));
+        notify(fieldStatus(frame, job.info, index, direct ? slice.plane : undefined));
       }
     },
   };
@@ -137,6 +141,7 @@ export function FieldOverlay(props: OverlayProps) {
       return () => { current.mesh.visible = visible; };
     } });
   }, [current]);
-  useFrame(({ camera }) => current?.update(camera, props), { phase: LUPI_PHASE.overlays, id: LUPI_JOB.fieldOverlay });
+  useFrame(({ camera, internal }) => current?.update(camera, props, !!internal.renderOverride),
+    { phase: LUPI_PHASE.overlays, id: LUPI_JOB.fieldOverlay });
   return current ? <primitive object={current.mesh} dispose={null} /> : null;
 }

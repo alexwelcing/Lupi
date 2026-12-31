@@ -1,0 +1,98 @@
+.scene-controls { padding: 14px; display: grid; gap: 14px; font: .875rem/1.5 var(--font-body, system-ui); }
+.scene-controls__intro p { margin: 0 0 2px; font-family: Georgia, serif; font-size: 1.5rem; line-height: 1.2; }
+.scene-controls__intro span, .scene-controls__hint { color: var(--scene-muted); font-size: .75rem; }
+.scene-controls__hint { margin: 0; text-wrap: pretty; }
+.scene-controls__looks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.scene-look { min-width: 0; padding: 4px 4px 8px; display: grid; gap: 4px; text-align: left; color: var(--scene-ink); background: #1c3027; border: 1px solid var(--scene-border); border-radius: 12px; cursor: pointer; touch-action: manipulation; }
+.scene-look[aria-pressed='true'] { border-color: var(--scene-accent); box-shadow: 0 0 0 1px var(--scene-accent); }
+.scene-look strong { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: .875rem; font-weight: 650; padding-inline: 4px; }
+.scene-look strong svg { color: var(--scene-accent); flex-shrink: 0; }
+.scene-look small { font-size: .6875rem; line-height: 1.4; padding-inline: 4px; color: var(--scene-muted); }
+.scene-look__sample { height: 60px; overflow: hidden; position: relative; border-radius: 8px; background: radial-gradient(ellipse at 50% 45%, #49665b, #12251f); }
+.scene-look[data-look='paper'] .scene-look__sample { background: linear-gradient(120deg, #f6f5ef, #d7ded8); }
+.scene-look[data-look='night'] .scene-look__sample { background: radial-gradient(ellipse at 80% 0%, #344b62, #050d18); }
+.scene-look[data-look='prism'] .scene-look__sample { background: radial-gradient(ellipse at 70% 20%, #745494, #182641 60%, #102e32); }
+.scene-look[data-look='prism'] .scene-look__sample::after { content: ''; position: absolute; width: 52px; height: 52px; border-radius: 50%; left: calc(50% - 26px); top: 3px; box-shadow: inset 1px 0 4px #92f7ff, inset -2px 1px 5px #edacff; border: 1px solid #c7baff66; }
+.scene-look__sample i { position: absolute; width: 28px; height: 28px; left: calc(50% - 21px); top: 13px; border-radius: 50%; background: radial-gradient(circle at 30% 25%, #fbfff0, #acb5a7 35%, #485c51 76%); box-shadow: 2px 4px 6px #0005; }
+.scene-look__sample i:nth-child(2) { width: 21px; height: 21px; left: calc(50% + 1px); top: 25px; background: radial-gradient(circle at 30% 25%, #ffebdf, #c77966 35%, #75362a 76%); }
+.scene-look__sample i:nth-child(3) { width: 16px; height: 16px; left: calc(50% - 33px); top: 30px; }
+.scene-look[data-look='paper'] i { box-shadow: 2px 4px 6px #52645830; }
+.scene-look[data-look='night'] i { filter: contrast(1.2); }
+/* Illustrate, Sketch, Engrave and Halftone: the sample is drawn, flat colour, hatching, engraved lines or print dots, in ink; Chalk in chalk on the dark plate. */
+.scene-look[data-look='ink'] .scene-look__sample { background: #101817; }
+.scene-look[data-look='ink'] .scene-look__sample i { box-shadow: none; border: 2px solid #0c1211; background: radial-gradient(circle at 34% 30%, #f3f5ef 0 12%, #b9c0b6 13% 54%, #66726b 55%); }
+.scene-look[data-look='ink'] .scene-look__sample i:nth-child(2) { background: radial-gradient(circle at 34% 30%, #fff1ec 0 12%, #e2584a 13% 54%, #8f362b 55%); }
+.scene-look[data-look='sketch'] .scene-look__sample { background: #e7ebe3; }
+.scene-look[data-look='sketch'] .scene-look__sample i { box-shadow: none; border: 1.5px solid #0c1211; background: linear-gradient(135deg, transparent 52%, #0c121108 52%), repeating-linear-gradient(45deg, transparent 0 3px, #0c121159 3px 4px) 60% 60% / 100% 100% no-repeat, radial-gradient(circle at 34% 30%, #fbfcf8 0 34%, #dfe4dc 35%); }
+.scene-look[data-look='sketch'] .scene-look__sample i:nth-child(2) { background: repeating-linear-gradient(45deg, transparent 0 3px, #0c121159 3px 4px) 60% 60% / 100% 100% no-repeat, radial-gradient(circle at 34% 30%, #fff6f3 0 34%, #f3c2b8 35%); }
+.scene-look[data-look='engrave'] .scene-look__sample { background: #e7ebe3; }
+.scene-look[data-look='engrave'] .scene-look__sample i { box-shadow: none; border: 1.5px solid #0c1211; background: repeating-linear-gradient(172deg, transparent 0 2px, #0c121166 2px 3px), radial-gradient(circle at 34% 30%, #fbfcf8 0 30%, #d3d9cf 31%); }
+.scene-look[data-look='engrave'] .scene-look__sample i:nth-child(2) { background: repeating-linear-gradient(172deg, transparent 0 2px, #0c121166 2px 3px), radial-gradient(circle at 34% 30%, #fff6f3 0 30%, #eeb3a7 31%); }
+.scene-look[data-look='halftone'] .scene-look__sample { background: #e7ebe3; }
+.scene-look[data-look='halftone'] .scene-look__sample i { box-shadow: none; border: 1.5px solid #0c1211; background: radial-gradient(circle, #0c1211b3 0 1px, transparent 1.4px) 0 0 / 4px 4px, radial-gradient(circle at 34% 30%, #fbfcf8 0 38%, #cfd6cb 39%); }
+.scene-look[data-look='halftone'] .scene-look__sample i:nth-child(2) { background: radial-gradient(circle, #0c1211b3 0 1px, transparent 1.4px) 0 0 / 4px 4px, radial-gradient(circle at 34% 30%, #fff6f3 0 38%, #e98f80 39%); }
+.scene-look[data-look='chalk'] .scene-look__sample { background: #101817; }
+.scene-look[data-look='chalk'] .scene-look__sample i { box-shadow: none; border: 1.5px solid #eceadbd9; background: radial-gradient(circle at 34% 30%, #eceadbe6 0 9%, transparent 10%), repeating-linear-gradient(45deg, transparent 0 3px, #eceadb66 3px 4px) 0 0 / 62% 62% no-repeat, radial-gradient(circle at 34% 30%, #a4ab9f80 0 40%, #a4ab9f1f 72%, transparent 73%); }
+.scene-look[data-look='chalk'] .scene-look__sample i:nth-child(2) { background: radial-gradient(circle at 34% 30%, #eceadbe6 0 9%, transparent 10%), repeating-linear-gradient(45deg, transparent 0 3px, #f2c4ba73 3px 4px) 0 0 / 62% 62% no-repeat, radial-gradient(circle at 34% 30%, #e98f8080 0 40%, #e98f801f 72%, transparent 73%); }
+.scene-mod-plates { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.scene-mod-plates .scene-controls__button[aria-pressed='true'] { border-color: var(--scene-accent); box-shadow: 0 0 0 1px var(--scene-accent); }
+.scene-controls__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: sticky; bottom: 0; background: #14241e; padding-block: 4px; }
+.scene-controls__button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 9px 12px; color: var(--scene-ink); background: #233b2f; border: 1px solid var(--scene-border); border-radius: 9px; font: inherit; cursor: pointer; touch-action: manipulation; }
+.scene-controls__button > svg { flex-shrink: 0; }
+.scene-controls__button--primary { --action-fill: var(--scene-accent); --action-edge: var(--scene-accent); color: #213224; background: var(--action-fill); border-color: var(--action-edge); font-weight: 650; }
+.scene-controls button:focus-visible, .scene-controls input:focus-visible { outline: 2px solid var(--scene-accent); outline-offset: 3px; }
+.scene-controls__adjustments { display: grid; gap: 8px; }
+.scene-controls__range { display: grid; }
+.scene-controls__range span { display: flex; justify-content: space-between; gap: 12px; }
+.scene-controls__range output { color: var(--scene-muted); font-variant-numeric: tabular-nums; }
+.scene-controls__range input { width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--scene-accent); }
+.scene-controls__toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; cursor: pointer; }
+.scene-controls__toggle input { width: 22px; height: 22px; accent-color: var(--scene-accent); }
+.scene-remix-bar { display: grid; grid-template-columns: 1fr auto; gap: 8px; position: sticky; top: 0; z-index: 3; background: #14241e; padding-block: 6px; }
+.scene-remix { --action-fill: linear-gradient(115deg, #d7eba5, #e4dab4 65%, #d9bfe7); --action-edge: #ebdd9a; min-height: 52px; border: 1px solid var(--action-edge); border-radius: 15px; color: #242c27; background: var(--action-fill); font: 650 1rem/1.3 var(--font-body, system-ui); cursor: pointer; touch-action: manipulation; box-shadow: inset 0 1px 0 #ffffff88, 0 3px 16px #b8dac518; }
+.scene-remix .lupi-action__content > svg { width: 24px; height: 24px; }
+/* The look's Remix code under the button: tap for the Remix sheet. A Foil
+   code wears its finish as its border. */
+.scene-remix-code { margin-top: -6px; justify-content: center; font: 680 .86rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .03em; }
+.scene-remix-code[data-foil] { border: 1.5px solid transparent; background: linear-gradient(#14241e, #14241e) padding-box, var(--lupi-foil-edge) border-box; }
+.scene-remix-code[data-foil='holo'] { --lupi-foil-edge: conic-gradient(from 200deg, #ff9de6, #9df3ff, #d5ef9c, #ffe59d, #c7a6ff, #ff9de6); }
+.scene-remix-code[data-foil='gold'] { --lupi-foil-edge: linear-gradient(135deg, #fff2c4, #c99a3c 35%, #f7e1a1 55%, #9c7128 80%, #fff2c4); }
+.scene-remix-code[data-foil='pearl'] { --lupi-foil-edge: conic-gradient(from 120deg, #fff6f8, #e3efff, #f1ffe9, #fff0e2, #f6ecff, #fff6f8); }
+.scene-controls button:disabled { opacity: .4; cursor: default; }
+.scene-controls__announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* One row however many categories there are: a wrapped nav doubles the sticky chrome over the mods. */
+.scene-mod-nav { display: grid; grid-auto-flow: column; grid-auto-columns: auto; gap: 3px; padding: 4px; background: #0c1c17; border-radius: 12px; position: sticky; top: 68px; z-index: 2; }
+.scene-mod-nav button { min-width: 0; min-height: 44px; padding: 4px 0; font: 500 .75rem/1.4 var(--font-body, system-ui); color: var(--scene-muted); border: 1px solid transparent; border-radius: 8px; background: transparent; cursor: pointer; overflow-wrap: anywhere; }
+.scene-mod-nav button[aria-pressed='true'] { background: #2b4236; color: #f0efdc; border-color: #627752; }
+.scene-mod-fields { display: grid; gap: 10px; min-width: 0; }
+.scene-mod-fields h3 { margin: 10px 0 0; font: 600 .875rem/1.5 var(--font-body, system-ui); color: #e0e9ba; }
+.scene-mod-select { min-width: 0; display: grid; gap: 5px; }
+.scene-mod-select select { width: 100%; min-width: 0; min-height: 44px; padding: 8px 30px 8px 10px; border-radius: 9px; border: 1px solid var(--scene-border); background: #23372d; color: var(--scene-ink); font: inherit; font-size: 1rem; text-overflow: ellipsis; }
+.scene-mod-select option, .scene-mod-select optgroup { background: #20342b; color: #f0efdf; }
+.scene-mod-color { display: flex; min-height: 48px; gap: 12px; justify-content: space-between; align-items: center; }
+.scene-mod-color input { width: 64px; height: 44px; padding: 3px; border: 1px solid var(--scene-border); background: #20342b; border-radius: 9px; cursor: pointer; }
+.scene-mod-details { border-top: 1px solid var(--scene-border); padding-block: 6px; }
+.scene-mod-details summary { min-height: 44px; align-content: center; cursor: pointer; }
+.scene-mod-fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--scene-border); border-radius: 10px; }
+.scene-mod-fieldset:disabled { opacity: .5; }
+.scene-mod-fieldset legend { padding-inline: 4px; color: var(--scene-muted); }
+.scene-controls select:focus-visible, .scene-controls summary:focus-visible { outline: 2px solid var(--scene-accent); outline-offset: 3px; }
+
+@media (max-width: 640px), (max-height: 500px) and (max-width: 900px) {
+  .lupine-app-root .scene-controls__button { white-space: nowrap; min-width: 0; padding: 9px 10px; font-size: 13px; }
+}
+
+@media (max-height: 500px) and (min-width: 641px) and (max-width: 900px) {
+  .lupine-app-root .scene-controls__button { font-size: 12px; padding: 8px; gap: 5px; }
+  .scene-controls { gap: 8px; padding: 10px; }
+  .scene-controls__intro, .scene-controls > .scene-controls__hint { display: none; }
+  .scene-look__sample { height: 36px; }
+}
+
+/* A landscape phone's side column is too short for sticky rows above and
+   below the looks (together they cover every look); keep them in flow. */
+@media (max-height: 500px) and (max-width: 900px) and (orientation: landscape) {
+  .scene-controls .scene-remix-bar,
+  .scene-controls .scene-controls__actions { position: static; }
+  .scene-controls .scene-mod-nav { top: 0; }
+}

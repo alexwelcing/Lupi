@@ -1,5 +1,6 @@
 import { Matrix4, OrthographicCamera, PerspectiveCamera, Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { navigationMolecule } from './navigationMolecule';
 import { moleculeRaster } from './moleculeRaster';
 import type { PickBonds } from './atomPick';
 
@@ -20,6 +21,51 @@ function target(n: number) {
 }
 
 describe('individual atoms in motion', () => {
+  it('uploads only the visible patch and never retains an earlier atom, overlay or depth', () => {
+    const width = 121, height = 85;
+    const image = () => ({
+      data: new Uint8ClampedArray(4 * width * height), width, height, colorSpace: 'srgb' as const,
+    });
+    const reference = image(), screen = image();
+    const full = moleculeRaster(reference, 2);
+    const motion = navigationMolecule(image(), 2);
+    const view = new Matrix4();
+    const projection = new PerspectiveCamera(54, width / height, .1, 100).projectionMatrix;
+    const slots = Uint8Array.of(0,1);
+    let copied = 0;
+    const ctx = {
+      clearRect() { screen.data.fill(0); },
+      putImageData(src: ImageData, _x: number, _y: number, x: number, y: number, w: number, h: number) {
+        copied += w * h;
+        for (let row = y; row < y+h; row++) {
+          const a = 4 * (width*row + x);
+          screen.data.set(src.data.subarray(a, a+4*w), a);
+        }
+      },
+    } as CanvasRenderingContext2D;
+    function paint(x: number, y: number, z: number, far: number) {
+      // Simulate selection or field paint outside the last molecule.
+      screen.data.fill(255);
+      copied = 0;
+      const positions = Float32Array.of(x, y, z, x+.85, y+.45, z-.2);
+      full(positions, slots, [red,blue], stick, view, projection, .1, far);
+      motion.draw(positions, slots, [red,blue], stick, view, projection, .1, far);
+      motion.upload(ctx);
+      expect(screen.data.every((v,i) => v === reference.data[i])).toBe(true);
+    }
+    paint(-1.4, -.9, -6, 9);
+    expect(copied).toBeGreaterThan(0);
+    expect(copied).toBeLessThan(width * height / 4);
+    paint(1.1, 1.2, -5, 9);
+    paint(-6, 0, -5, 9);
+    expect(copied).toBe(0);
+    paint(-7, 0, -5, 9);
+    paint(-.5, 0, -15, 30);
+    paint(-.4, -.2, -.8, 30);
+    paint(-.4, -.2, -7, 30);
+    paint(0, 0, -6, 1);
+  });
+
   for (const camera of [new PerspectiveCamera(50,1,.1,80), new OrthographicCamera(-2,2,2,-2,.1,80)]) {
     const p = camera.projectionMatrix;
     it('depth-tests atoms against both halves of a stick in ' + camera.type, () => {
