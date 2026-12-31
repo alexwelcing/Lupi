@@ -378,6 +378,15 @@ export class RigController implements LupiCameraRigApi {
     return this.mode === 'glide' || this.mode === 'detent' || this.mode === 'relevel';
   }
 
+  /** A held pointer owns the pose but need not redraw it. The input sink
+   * invalidates on every drag delta and on release. Keep animating when
+   * leveling, rebounding, or settling a pose without another input. */
+  needsFrame(): boolean {
+    if (this.mode === 'drag') return this.hasPending() || this.dragRighting;
+    if (this.mode === 'idle' && this.holding > 0) return this.zoomActive() || this.boing;
+    return this.isBusy();
+  }
+
   /** Anything in flight (including a held pointer, zoom easing or a pending store write). */
   isBusy(): boolean {
     return (

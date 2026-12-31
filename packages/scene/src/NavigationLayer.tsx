@@ -123,7 +123,7 @@ export function NavigationLayer({
     // hide selections, field changes or a finished refinement indefinitely.
     const busy = active();
     if (busy && (changed || !surface.busy)) {
-      surface.until = Math.max(surface.until, now + 210);
+      surface.until = Math.max(surface.until, now + (changed ? 210 : 500));
       surface.stationary = 0;
     } else {
       surface.stationary++;
@@ -171,7 +171,7 @@ export function NavigationLayer({
     };
     setRenderOverride(store, paint);
     // Quiet Idle must run a full frame at rest, even after one wheel tick.
-    requestLupiFrames(2, 0);
+    if (changed || surface.canvas.isConnected) requestLupiFrames(2, 0);
   }, { phase: LUPI_PHASE.canonical, id: LUPI_JOB.navigation });
 
   useFrame(() => {

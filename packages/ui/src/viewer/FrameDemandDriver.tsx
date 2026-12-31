@@ -33,6 +33,7 @@ import {
 } from '@atlas/scene';
 import { useStore, type AppState } from '../store';
 import { installPlayDevHooks, registerPlayDevHook } from '../play/devHooks';
+import { getCameraRig } from '../camera/rigApi';
 import { motionMeter } from './FrameMeter';
 
 export type ViewerFrameloop = 'always' | 'demand';
@@ -67,7 +68,7 @@ export function FrameDemandDriver(): null {
     (state) => {
       if (driveLupiFrameDemand()) state.invalidate();
       if (motionMeter && !document.hidden) {
-        motionMeter.sample(performance.now(), state.camera.matrixWorld, lupiFrameStats().awakeBy.includes('camera-rig'));
+        motionMeter.sample(performance.now(), state.camera.matrixWorld, getCameraRig()?.isBusy?.() ?? false);
       }
     },
     { phase: 'finish', id: LUPI_JOB.frameDemand },

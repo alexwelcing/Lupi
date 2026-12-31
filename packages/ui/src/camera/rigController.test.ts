@@ -55,6 +55,27 @@ function isLevel(camera: PerspectiveCamera): boolean {
 }
 
 describe('RigController', () => {
+  it('sleeps during a stationary press or drag and resumes on the next pan', () => {
+    const { rig, writes } = makeRig();
+    rig.beginGesture();
+    expect(rig.isBusy()).toBe(true);
+    expect(rig.needsFrame()).toBe(false);
+    rig.startDrag();
+    for (const dx of [20, 30]) {
+      rig.panBy(dx, 0);
+      expect(rig.needsFrame()).toBe(true);
+      rig.frame(1/60);
+      expect(rig.needsFrame()).toBe(false);
+      expect(rig.isBusy()).toBe(true);
+      expect(writes).toHaveLength(0);
+    }
+    rig.endDrag(null);
+    rig.endGesture();
+    runToRest(rig, 1/60);
+    expect(writes).toHaveLength(1);
+    expect(rig.needsFrame()).toBe(false);
+  });
+
   it('coasts the same at 30, 60 and 120 Hz', () => {
     const runs = [1 / 30, 1 / 60, 1 / 120].map((dt) => {
       const { rig, camera } = makeRig();

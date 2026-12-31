@@ -123,7 +123,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
   useEffect(() => {
     const cleanups = [
       registerCameraRig(rig),
-      keepLupiAwake('camera-rig', () => rig.isBusy()),
+      keepLupiAwake('camera-rig', () => rig.needsFrame()),
       registerCanvasInputSource(),
       registerCaptureGuard({ prepare: () => rig.settleNow() }),
       registerRecordingGuard(() => {
@@ -173,7 +173,10 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
         rig.beginGesture();
         invalidate();
       },
-      endGesture: () => rig.endGesture(),
+      endGesture: () => {
+        rig.endGesture();
+        if (rig.needsFrame()) invalidate();
+      },
       startDrag: () => rig.startDrag(),
       orbitBy: (dx, dy) => {
         rig.orbitBy(dx, dy);
