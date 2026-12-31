@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { LupiIntent } from '@atlas/scene';
 import { RigController, type RigHost, type RigStorePatch } from './rigController';
@@ -259,6 +259,88 @@ function expectPixel(camera: PerspectiveCamera, point: Vector3, x: number, y: nu
   expect((1 + projected.x) * 400).toBeCloseTo(x, 5);
   expect((1 - projected.y) * 300).toBeCloseTo(y, 5);
 }
+
+describe('zoom demand', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('sleeps between wheel ticks and commits once after the last visible tick', () => {
+    vi.useFakeTimers();
+    const { rig, host, writes, camera } = makeRig();
+    const wake = vi.fn();
+    host.wake = wake;
+    const point = atPixel(camera, 520, 190);
+    for (let tick = 0; tick < 13; tick++) {
+      rig.wheelZoom(0.95, 520, 190);
+      expect(rig.needsFrame()).toBe(true);
+      rig.frame(tick ? 0.125 : 1);
+      expect(rig.isBusy()).toBe(true);
+      expect(rig.needsFrame()).toBe(false);
+      vi.advanceTimersByTime(125);
+      expect(wake).toHaveBeenCalledTimes(tick + 1);
+    }
+    expect(writes).toHaveLength(0);
+    vi.advanceTimersByTime(25);
+    expect(wake).toHaveBeenCalledTimes(14);
+    // A shared scheduler can supply only the last frame's delta.
+    rig.frame(1 / 60);
+    expect(rig.isBusy()).toBe(false);
+    expect(writes).toHaveLength(1);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(10 * 0.95 ** 13, 8);
+    expectPixel(camera, point, 520, 190);
+  });
+
+  it('cancels a pending wake on capture, external writes and disposal', () => {
+    vi.useFakeTimers();
+    const { rig, host, writes, camera } = makeRig();
+    const wake = vi.fn();
+    host.wake = wake;
+    for (const action of ['capture', 'external', 'dispose']) {
+      rig.wheelZoom(0.9, 400, 300);
+      rig.frame(1 / 60);
+      expect(rig.needsFrame()).toBe(false);
+      if (action === 'capture') rig.settleNow();
+      else if (action === 'external') {
+        camera.position.z = 15;
+        rig.controls.update();
+      } else rig.dispose();
+      wake.mockClear();
+      vi.advanceTimersByTime(200);
+      expect(wake).not.toHaveBeenCalled();
+      expect(writes).toHaveLength(1);
+    }
+  });
+
+  it('continues drawing for a soft-limit rebound', () => {
+    vi.useFakeTimers();
+    const { rig, host, camera, writes } = makeRig();
+    host.wake = vi.fn();
+    rig.beginGesture();
+    rig.startDrag();
+    rig.zoomBy(Math.log(0.1), 630, 230);
+    rig.frame(1 / 60);
+    rig.endDrag(null);
+    rig.endGesture();
+    rig.frame(1 / 60);
+    expect(rig.needsFrame()).toBe(true);
+    runToRest(rig, 1 / 60);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(2, 8);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('wakes immediately if a changed limit requires a rebound during the quiet period', () => {
+    vi.useFakeTimers();
+    const { rig, host, camera } = makeRig();
+    host.wake = vi.fn();
+    rig.wheelZoom(0.5, 400, 300);
+    rig.frame(1 / 60);
+    expect(rig.needsFrame()).toBe(false);
+    rig.setLimits(6, 60);
+    expect(host.wake).toHaveBeenCalledTimes(2);
+    expect(rig.needsFrame()).toBe(true);
+    runToRest(rig, 1 / 60);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(6, 8);
+  });
+});
 
 describe('screen-anchored navigation', () => {
   it('counts wheel quiet time from the first draw after an idle gap', () => {

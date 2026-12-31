@@ -15,6 +15,21 @@ import { execFileSync } from 'node:child_process';
 
 const FULL_GIT_SHA_PATTERN = /^[0-9a-f]{40}$/i;
 
+/** Limit only Fiber's dynamic catalogue. Renderers, shaders, exporters and
+ * the catalogue itself still import from the same unmodified Three module. */
+export function fiberCataloguePlugin() {
+  return {
+    name: 'lupi-fiber-catalogue',
+    apply: 'build' as const,
+    enforce: 'pre' as const,
+    resolveId(id: string, importer?: string) {
+      if (id === 'three/webgpu' && importer?.endsWith('/@react-three/fiber/dist/chunks/webgpu.mjs')) {
+        return path.resolve(__dirname, 'src/fiberCatalogue.ts');
+      }
+    },
+  } satisfies Plugin;
+}
+
 function repositoryHeadSha(): string | undefined {
   try {
     return execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
@@ -506,6 +521,7 @@ export default defineConfig(({ command }) => ({
   // resolve from the site root after the server falls back to index.html.
   base: '/',
   plugins: [
+    fiberCataloguePlugin(),
     reactPerformanceTrackGuardPlugin(),
     audienceScriptPlugin(),
     react(),

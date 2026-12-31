@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./moleculeUrl": "./src/moleculeUrl.ts",
     "./xyzParser": "./src/xyzParser.ts",
+    "./parseFile": "./src/parseFile.ts",
     "./parserWorker": "./src/parserWorker.ts",
     "./StreamingLoader": "./src/StreamingLoader.ts",
     "./LocalGlimbinSource": "./src/LocalGlimbinSource.ts"

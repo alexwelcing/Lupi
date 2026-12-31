@@ -80,7 +80,9 @@ export function AtomGlowDriver({ hoveredAtom, selectedAtoms, enabled }: AtomGlow
       hover.target = 0;
     }
     ATOM_GLOW.uHoverLevel.value = hover.level;
-    requestLupiFrames();
+    // A single post-commit draw is enough in Still. The keeper above
+    // continues drawing when the hover highlight actually fades.
+    requestLupiFrames(1, 0);
   }, [hoveredAtom, enabled]);
 
   // Selection: the first four selected atoms; a changed selection fades in again.

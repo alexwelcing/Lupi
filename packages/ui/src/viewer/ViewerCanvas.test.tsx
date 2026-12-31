@@ -30,7 +30,11 @@ describe('ViewerCanvas renderer policy', () => {
     const pose: typeof initial = { ...hud, cameraPosition: [1, 2, 3], cameraPreset: 'free' };
     expect(storeFrameDemand({ ...initial }, initial)).toBe('none');
     expect(storeFrameDemand(hud, initial)).toBe('none');
-    expect(storeFrameDemand(pose, initial)).toBe('pose');
+    expect(storeFrameDemand(pose, initial)).toBe('once');
+    const hover = { ...hud, hoveredAtom: 0 };
+    expect(storeFrameDemand(hover, initial)).toBe('once');
+    expect(storeFrameDemand(initial, hover)).toBe('once');
+    expect(storeFrameDemand({ ...hover, selectedAtoms: [0] }, initial)).toBe('scene');
     expect(storeFrameDemand({ ...pose, cameraFov: initial.cameraFov + 1 }, initial)).toBe('scene');
     expect(storeFrameDemand({ ...hud, selectedAtoms: [1] }, initial)).toBe('scene');
     expect(storeFrameDemand({ ...pose, exportRequest: { type: 'image' } }, initial)).toBe('scene');

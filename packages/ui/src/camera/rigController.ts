@@ -284,6 +284,7 @@ export class RigController implements LupiCameraRigApi {
   private zoomAnchor: { x: number; y: number } | null = null;
   private lastZoomInput = Number.NEGATIVE_INFINITY;
   private wheelSinceDraw = false;
+  private zoomWake?: ReturnType<typeof setTimeout>;
   private boing = false;
   /** Only a user zoom springs back into the limits (an MCP or saved pose outside them stays exact). */
   private zoomedByUser = false;
@@ -320,6 +321,10 @@ export class RigController implements LupiCameraRigApi {
   setLimits(minDistance: number, maxDistance: number): void {
     this.minDistance = Number.isFinite(minDistance) && minDistance > 0 ? minDistance : 0;
     this.maxDistance = Number.isFinite(maxDistance) && maxDistance > this.minDistance ? maxDistance : Number.POSITIVE_INFINITY;
+    if (this.zoomWake !== undefined && this.outsideLimits()) {
+      this.cancelZoomWake();
+      this.host.wake?.();
+    }
   }
 
   isEnabled(): boolean {
@@ -383,7 +388,9 @@ export class RigController implements LupiCameraRigApi {
    * leveling, rebounding, or settling a pose without another input. */
   needsFrame(): boolean {
     if (this.mode === 'drag') return this.hasPending() || this.dragRighting;
-    if (this.mode === 'idle' && this.holding > 0) return this.zoomActive() || this.boing;
+    if (this.mode === 'idle' && (this.holding > 0 || this.zoomWake !== undefined)) {
+      return this.zoomActive() || this.boing;
+    }
     return this.isBusy();
   }
 
@@ -456,6 +463,7 @@ export class RigController implements LupiCameraRigApi {
   /** A pointer went down on the canvas: hold whatever is drifting slowly. */
   beginGesture(): void {
     // A resting press changes no pixels. The first drag delta wakes the rig.
+    this.cancelZoomWake();
     this.holding += 1;
     if (this.holding !== 1 || !this.canManipulate()) return;
     if (this.mode === 'coast') {
@@ -693,6 +701,7 @@ export class RigController implements LupiCameraRigApi {
   // ─── Recording ────────────────────────────────────────────────────
 
   suspend(): void {
+    this.cancelZoomWake();
     this.suspended = true;
     this.clearPending();
     this.dragActive = false;
@@ -799,15 +808,35 @@ export class RigController implements LupiCameraRigApi {
 
   // ─── Internals: rest ──────────────────────────────────────────────
 
+  private cancelZoomWake(): void {
+    if (this.zoomWake === undefined) return;
+    clearTimeout(this.zoomWake);
+    this.zoomWake = undefined;
+  }
+
   private maybeRest(): void {
     if (!this.dirty || this.holding > 0 || this.dragActive || this.mode !== 'idle') return;
     if (this.zoomActive() || this.boing) return;
-    if (this.clock - this.lastZoomInput < RIG.wheelQuietS) return;
     if (this.outsideLimits()) return; // the boing starts first
+    const remaining = RIG.wheelQuietS - (this.clock - this.lastZoomInput);
+    if (remaining > 0) {
+      // The pose is final. Stay busy for capture and input routing, but
+      // wake just once to commit it if no newer zoom arrives.
+      if (this.host.wake && this.zoomWake === undefined) {
+        this.zoomWake = setTimeout(() => {
+          this.zoomWake = undefined;
+          // Fiber may cap the next delta when another root stays awake.
+          this.lastZoomInput = Number.NEGATIVE_INFINITY;
+          this.host.wake?.();
+        }, Math.ceil(remaining * 1000));
+      }
+      return;
+    }
     this.rest();
   }
 
   private rest(): void {
+    this.cancelZoomWake();
     this.dirty = false;
     const cam = this.camera;
     const position: Vec3 = [cam.position.x, cam.position.y, cam.position.z];
@@ -1274,6 +1303,7 @@ export class RigController implements LupiCameraRigApi {
   }
 
   private stopZoom(): void {
+    this.cancelZoomWake();
     this.zoom.value = 0;
     this.zoom.velocity = 0;
     this.zoomGoal = 0;
@@ -1289,6 +1319,7 @@ export class RigController implements LupiCameraRigApi {
   }
 
   private queueZoom(factor: number, clientX: number, clientY: number, token?: MotionToken): void {
+    this.cancelZoomWake();
     const pending = this.zoomGoal - this.zoom.value;
     const goalDistance = this.distance * Math.exp(pending);
     const lo = this.minDistance;
