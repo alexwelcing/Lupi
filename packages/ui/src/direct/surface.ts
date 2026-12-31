@@ -37,10 +37,12 @@ export function createSurface(
   if (!context) throw new Error('A 2D canvas is unavailable.');
   const { positions, slots, styles, center, radius, diagonal } = model;
   const bonds = { pairs: model.bonds, radius: model.bondRadius };
-  const reference = diagonal * 1.4;
+  // For an isolated atom the centres span zero. Use its visible diameter
+  // for the zoom range so both wheel and pinch still have room to move.
+  const reference = (diagonal || 2 * radius) * 1.4;
   const near = clamp(reference * .002, .01, .1);
   const far = Math.max(10000, reference * 100);
-  const minimum = slots.length < 300 ? Math.max(1.8, reference * .28) : Math.max(.5, reference * .04);
+  const minimum = !diagonal ? radius + near : slots.length < 300 ? Math.max(1.8, reference * .28) : Math.max(.5, reference * .04);
 
   // As in setFile, the previous camera supplies only the direction and FOV.
   const [x, y, z] = cameraPosition.map((v, i) => v - cameraTarget[i]);

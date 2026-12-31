@@ -24,9 +24,12 @@ export function waitForBridge(activate: () => void) {
     if (pending.length) activate();
   }
   window.addEventListener('message', wake);
-  return () => {
+  return (cancel = false) => {
     window.removeEventListener('message', wake);
-    window.addEventListener('message', receive);
+    if (cancel) {
+      window.removeEventListener('message', receive);
+      pending = [];
+    } else window.addEventListener('message', receive);
     for (const handle of handles) {
       if (Object.getOwnPropertyDescriptor(window, handle)?.get === demand) Reflect.deleteProperty(window, handle);
     }

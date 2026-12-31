@@ -44,19 +44,26 @@ describe('file import intent', () => {
     ['repeated properties', 'input.xyz', '1\nProperties=species:S:1:pos:R:3 Properties=species:S:1:pos:R:3:q:R:1\nO 0 0 0 0', 'parse-xyz'],
     ['multiple frames', 'input.xyz', '1\n\nC 0 0 0\n1\n\nH 1 1 1', 'parse-xyz'],
     ['extra columns', 'input.xyz', '1\nProperties=species:S:1:pos:R:3:forces:R:3\nC 0 0 0 1 2 3', 'parse-xyz'],
-    ['over 256 atoms', 'input.xyz', '257\n\n' + 'C 0 0 0\n'.repeat(257), 'parse-xyz'],
-    ['partial probe', 'input.xyz', '1\n' + 'x'.repeat(4096) + '\nC 0 0 0', 'parse-xyz'],
+    ['over 512 atoms', 'input.xyz', '513\n\n' + 'C 0 0 0\n'.repeat(513), 'parse-xyz'],
+    ['over 16 KiB', 'input.xyz', '1\n\nC 0 0 0'.padEnd(16 * 1024 + 1), 'parse-xyz'],
+    ['long comment', 'input.xyz', '1\n' + 'x'.repeat(513) + '\nC 0 0 0', 'parse-xyz'],
+    ['long token', 'input.xyz', '1\n\nC ' + '9'.repeat(513) + ' 0 0', 'parse-xyz'],
+    ['second frame after probe', 'input.xyz', '512\n\n' + 'H 0 0 0\n'.repeat(512) + '1\n\nO 0 0 0', 'parse-xyz'],
+    ['dump marker beyond byte 4096', 'wrong.dump', '1\n' + 'é'.repeat(2048) + '\nITEM: STEP', 'parse-xyz'],
     ['dump by content', 'wrong.xyz', 'ITEM: TIMESTEP\n0\n', 'parse-dump'],
     ['data by content', 'wrong.xyz', '1 atoms\nAtoms\n', 'parse-data'],
     ['log by extension', 'log.lammps', 'Step Temp\n', 'parse-log'],
   ])('keeps %s on the worker', async (_case, name, text, type) => {
     const file = new File([text], name);
+    const slice = vi.spyOn(file, 'slice');
     const result = parseFile(file);
     await vi.waitFor(() => expect(created[0]?.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ type, payload: file }),
     ));
     created[0].onerror?.({ message: 'worker dispatched' });
     await expect(result).rejects.toThrow('worker dispatched');
+    expect(slice).toHaveBeenCalledOnce();
+    if (file.size > 16 * 1024) expect(slice).toHaveBeenCalledWith(0, 4096);
   });
 
   it('does no work before intent, starts once, and releases a cancelled file picker', () => {

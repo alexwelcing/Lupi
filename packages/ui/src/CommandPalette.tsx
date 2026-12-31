@@ -1,11 +1,10 @@
 /**
- * CommandPalette — Cmd/Ctrl+K quick navigation for Lupi.
- *
- * A premium, tactile command surface: searchable actions, keyboard-first
- * navigation, spring-physics selection, and a glassmorphic floating modal.
- * This is the missing SaaS navigation layer for the viewer.
+ * The input and Escape are available immediately, even on a slow first
+ * import. Only the results need the command list and suggestion client.
  */
-import { useEffect, useMemo, useRef, useState, useCallback, type ComponentProps } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+
+const CommandPaletteResults = lazy(() => import('./CommandPaletteResults'));
 
 export interface CommandAction {
   id: string;
@@ -19,136 +18,35 @@ export interface CommandAction {
   onSelect: () => void;
 }
 
-interface CommandPaletteProps {
-  open: boolean;
+export interface CommandPaletteProps {
+  hasFile: boolean;
+  hasPanel: boolean;
+  totalFrames: number;
+  inspect: () => void;
+  clearLoadedFile: () => void;
   onClose: () => void;
-  actions: CommandAction[];
-  /**
-   * Called when no action matches the typed text. Resolves to one action to
-   * offer (executed only when the user selects it) or null. Aborted when the
-   * text changes or the palette closes.
-   */
-  onAsk?: (query: string, signal: AbortSignal) => Promise<CommandAction | null>;
-  /** Minimum characters before `onAsk` runs. */
-  askMinChars?: number;
 }
 
-const ASK_DEBOUNCE_MS = 250;
+export function DeferredCommandPalette(props: CommandPaletteProps & { open: boolean }) {
+  return props.open ? <CommandPalette {...props} /> : null;
+}
 
-export function CommandPalette({ open, onClose, actions, onAsk, askMinChars = 3 }: CommandPaletteProps) {
+function CommandPalette(props: CommandPaletteProps) {
+  const { onClose } = props;
   const [query, setQuery] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [suggestion, setSuggestion] = useState<{ query: string; action: CommandAction | null; pending: boolean } | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-
-  const matched = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return actions.filter(a => !a.disabled);
-    return actions
-      .filter(a => !a.disabled)
-      .filter(a =>
-        a.label.toLowerCase().includes(q) ||
-        a.group.toLowerCase().includes(q)
-      );
-  }, [actions, query]);
-
-  const trimmedQuery = query.trim();
-  const askable = Boolean(onAsk) && matched.length === 0 && trimmedQuery.length >= askMinChars;
 
   useEffect(() => {
-    if (!open || !askable || !onAsk) {
-      setSuggestion(null);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      setSuggestion({ query: trimmedQuery, action: null, pending: true });
-      onAsk(trimmedQuery, controller.signal)
-        .then((action) => {
-          if (!controller.signal.aborted) setSuggestion({ query: trimmedQuery, action, pending: false });
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setSuggestion({ query: trimmedQuery, action: null, pending: false });
-        });
-    }, ASK_DEBOUNCE_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // The viewer's window shortcuts also use Escape to clear selection.
+      // Consume it before those handlers run, even while results are loading.
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
     };
-  }, [open, askable, onAsk, trimmedQuery]);
-
-  const filtered = useMemo(() => {
-    if (matched.length > 0) return matched;
-    return suggestion?.action && suggestion.query === trimmedQuery ? [suggestion.action] : [];
-  }, [matched, suggestion, trimmedQuery]);
-  const asking = askable && suggestion?.pending === true && suggestion.query === trimmedQuery;
-
-  const grouped = useMemo(() => {
-    const map = new Map<string, CommandAction[]>();
-    for (const action of filtered) {
-      const list = map.get(action.group) ?? [];
-      list.push(action);
-      map.set(action.group, list);
-    }
-    return Array.from(map.entries());
-  }, [filtered]);
-
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
-
-  useEffect(() => {
-    if (open) {
-      setQuery('');
-      setSelectedIndex(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
-  }, [open]);
-
-  const execute = useCallback((action: CommandAction) => {
-    action.onSelect();
-    onClose();
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
   }, [onClose]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-        return;
-      }
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSelectedIndex(i => Math.min(i + 1, filtered.length - 1));
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSelectedIndex(i => Math.max(i - 1, 0));
-        return;
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const action = filtered[selectedIndex];
-        if (action) execute(action);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [open, filtered, selectedIndex, execute, onClose]);
-
-  useEffect(() => {
-    const selectedEl = listRef.current?.querySelector('[data-selected="true"]') as HTMLElement | null;
-    if (selectedEl) {
-      selectedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
-  }, [selectedIndex]);
-
-  if (!open) return null;
-
-  let flatIndex = 0;
 
   return (
     <div
@@ -191,7 +89,7 @@ export function CommandPalette({ open, onClose, actions, onAsk, askMinChars = 3 
             <path d="m21 21-4.35-4.35" />
           </svg>
           <input
-            ref={inputRef}
+            autoFocus
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -220,76 +118,9 @@ export function CommandPalette({ open, onClose, actions, onAsk, askMinChars = 3 
           }}>ESC</kbd>
         </div>
 
-        {/* Results */}
-        <div
-          ref={listRef}
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '8px',
-          }}
-          className="lupine-scroll"
-        >
-          {filtered.length === 0 && (
-            <div
-              role="status"
-              style={{
-                padding: '32px 16px',
-                textAlign: 'center',
-                color: 'var(--text-muted)',
-                fontSize: 14,
-              }}
-            >
-              {asking ? <>Asking about “{query}”…</> : <>No commands match “{query}”</>}
-            </div>
-          )}
-
-          {grouped.map(([group, items]) => (
-            <div key={group} style={{ marginBottom: 8 }}>
-              <div style={{
-                padding: '6px 10px 4px',
-                fontSize: 10,
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '0.08em',
-                color: 'var(--text-dim)',
-              }}>
-                {group}
-              </div>
-              {items.map((action) => {
-                const isSelected = flatIndex === selectedIndex;
-                const index = flatIndex++;
-                return (
-                  <button
-                    key={action.id}
-                    data-selected={isSelected}
-                    onClick={() => execute(action)}
-                    onMouseEnter={() => setSelectedIndex(index)}
-                    className="lupine-menu-item"
-                    style={{
-                      background: isSelected ? 'rgba(30, 220, 224, 0.10)' : undefined,
-                      borderColor: isSelected ? 'rgba(30, 220, 224, 0.25)' : 'transparent',
-                      color: isSelected ? '#1edce0' : 'var(--text-secondary)',
-                    }}
-                  >
-                    {action.icon && (
-                      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 18, opacity: 0.9 }}>
-                        {action.icon}
-                      </span>
-                    )}
-                    <span style={{ fontWeight: 500 }}>{action.label}</span>
-                    {action.note && (
-                      <span className="lupine-menu-item__note" style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>{action.note}</span>
-                    )}
-                    {action.shortcut && (
-                      <span className="lupine-menu-item__shortcut">{action.shortcut}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
+        <Suspense fallback={<div role="status" style={{ padding: 16 }}>Loading commands…</div>}>
+          <CommandPaletteResults {...props} query={query} />
+        </Suspense>
 
         {/* Footer hints */}
         <div style={{
@@ -308,9 +139,4 @@ export function CommandPalette({ open, onClose, actions, onAsk, askMinChars = 3 
       </div>
     </div>
   );
-}
-
-/** Keep the palette's search/grouping work out of the render tree while closed. */
-export function DeferredCommandPalette(props: ComponentProps<typeof CommandPalette>) {
-  return props.open ? <CommandPalette {...props} /> : null;
 }

@@ -22,7 +22,6 @@ interface LabelPerfState {
 }
 
 export function LabelPerfHUD() {
-  const show = useStore((s) => s.showLabelPerfHud);
   const maxCount = useStore((s) => s.knowledgeLabelMaxCount);
   const cullDistance = useStore((s) => s.knowledgeLabelCullDistance);
 
@@ -35,7 +34,6 @@ export function LabelPerfHUD() {
   });
 
   useEffect(() => {
-    if (!show) return;
     const id = setInterval(() => {
       const w = (window as any).__atlas ?? {};
       const perf = w.perf ?? {};
@@ -49,9 +47,7 @@ export function LabelPerfHUD() {
       });
     }, 500);
     return () => clearInterval(id);
-  }, [show, maxCount, cullDistance]);
-
-  if (!show) return null;
+  }, [maxCount, cullDistance]);
 
   const atLimit = metrics.renderedLabels >= metrics.maxCount;
 

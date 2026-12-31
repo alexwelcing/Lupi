@@ -38,3 +38,25 @@ it('delivers allowed requests made during the download exactly once and in order
   window.removeEventListener('message', onMessage);
   expect(received).toEqual(['1', '2', '4']);
 });
+
+it('discards messages from a file closed before its renderer loads', () => {
+  const stop = waitForBridge(vi.fn());
+  const request = new MessageEvent('message', {
+    origin: location.origin, data: { type: 'lupi:mcp:execute', requestId: 'stale' },
+  });
+  window.dispatchEvent(request);
+  stop();
+  window.dispatchEvent(request);
+  stop(true);
+  window.dispatchEvent(request);
+
+  const next = vi.fn();
+  const clear = waitForBridge(next);
+  expect(window.__lupiViewerMcpReady).toBeUndefined();
+  expect(next).toHaveBeenCalledOnce();
+  clear();
+  const listener = vi.fn();
+  attachBridge(listener);
+  expect(listener).not.toHaveBeenCalled();
+  window.removeEventListener('message', listener);
+});

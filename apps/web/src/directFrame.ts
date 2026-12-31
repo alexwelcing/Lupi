@@ -6,6 +6,7 @@ import type { DirectStructure } from '@atlas/ui/direct/model';
 // for every published model, including the padded box and provenance.
 const frames = new WeakMap<DirectStructure, Frame>();
 export function directFrame(structure: DirectStructure): Frame {
+  if (structure.frame) return structure.frame;
   const existing = frames.get(structure);
   if (existing) return existing;
   const { positions, slots, styles, timestep = 0 } = structure;

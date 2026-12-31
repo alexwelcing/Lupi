@@ -59,20 +59,27 @@ export async function prepareDirectView(request: DirectViewRequest): Promise<Tra
   if (!result.ok) throw new Error(result.message);
   if (!file || activeCardId !== id) return null;
 
-  const { cameraPosition, cameraTarget, cameraFov, cameraViewportAspect, selectedAtom, fieldLayer } = request.pose();
+  markArrivalSeen(id);
+  return adoptDirectPose(file.trajectory, request.pose, command);
+}
+
+/** A local file already belongs to the store. Only the controls and camera
+ * change hands. Ignore stale callbacks without sampling or freezing a newer view. */
+export function adoptDirectPose(trajectory: Trajectory, pose: DirectViewRequest['pose'], command?: DirectCommand) {
+  if (useStore.getState().file?.trajectory !== trajectory) return null;
+  const { cameraPosition, cameraTarget, cameraFov, cameraViewportAspect, selectedAtom, fieldLayer } = pose();
   const atomAction = typeof command === 'object' && 'atom' in command;
   const pick = atomAction ? command.atom : selectedAtom;
-  const valid = pick != null && Number.isInteger(pick) && pick >= 0 && pick < result.atomCount;
+  const valid = pick != null && Number.isInteger(pick) && pick >= 0 && pick < (trajectory.frames[0]?.natoms ?? 0);
   const selectedAtoms = valid ? [pick] : [];
   positions.add(cameraPosition);
   if (valid) selections.add(selectedAtoms);
-  markArrivalSeen(id);
   useStore.setState({
     cameraPosition, cameraTarget, cameraFov, cameraViewportAspect, cameraPreset: 'free', selectedAtoms,
   });
   const action = valid || !atomAction ? command : undefined;
-  if (action !== undefined || fieldLayer) pending.set(file.trajectory, { command: action, fieldLayer });
-  return file.trajectory;
+  if (action !== undefined || fieldLayer) pending.set(trajectory, { command: action, fieldLayer });
+  return trajectory;
 }
 
 /** The frame can precede the React effect. Consume once in either order,

@@ -1,6 +1,8 @@
 import './styles/global.css';
 import { onFirstFrame } from '@atlas/ui/relay/firstFrame';
 import { RendererFallbackContext, type OpeningSurface } from '@atlas/ui/relay/rendererFallback';
+import { localMolecule } from '@atlas/ui/direct/localFile';
+import type { MountViewer } from '@atlas/ui/viewer/useBrowseSession';
 import type { DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { createRoot, type Root } from 'react-dom/client';
 import { Suspense, type ReactNode } from 'react';
@@ -152,13 +154,28 @@ async function mountViewer(render: (node: ReactNode) => void = node => root.rend
   }
 }
 
+const openFromHome: MountViewer = async (render, state) => {
+  const file = localMolecule(state);
+  if (file && !location.search && !location.hash && window.parent === window && !window.opener) {
+    render(<Splash />);
+    try {
+      const { LocalViewer } = await import('./LocalViewer');
+      render(<LocalViewer file={file} fallback={() => mountViewer(render)} />);
+      return;
+    } catch (error) {
+      console.warn('[lupi] Opening with the regular viewer', error);
+    }
+  }
+  return mountViewer(render);
+};
+
 async function mountLanding() {
   try {
     const mod = await import('@atlas/ui/LandingShell');
     const LandingShell = mod.LandingShell;
     // No Suspense fallback needed here: LandingShell and its closure are static
     // imports in this chunk, so the landing paints as soon as the module loads.
-    root.render(<LandingShell onEnterViewer={mountViewer} onPrefetchViewer={prefetchViewer} />);
+    root.render(<LandingShell onEnterViewer={openFromHome} onPrefetchViewer={prefetchViewer} />);
   } catch (err) {
     renderError('Landing import', err);
   }

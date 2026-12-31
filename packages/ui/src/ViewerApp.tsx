@@ -51,8 +51,7 @@ import { PresetLegacyBridge } from './viewer/PresetLegacyBridge';
 
 import { McpViewerBridge } from './mcpViewerBridge';
 export { bindAssetExport } from './mcp/tools';
-import { DeferredCommandPalette, type CommandAction } from './CommandPalette';
-import { askViewerCommand } from './jev/askViewerCommand';
+import { DeferredCommandPalette } from './CommandPalette';
 import { recognizeLupiUrlPayload } from './lupiUrlRecognition';
 import { assertAllowedRemoteMoleculeUrl } from './remoteMoleculeUrlPolicy';
 import { decodeFlythrough } from './flythrough';
@@ -87,30 +86,22 @@ import { cancelViewerLoad } from './viewer/loadGuard';
 import { IconFirst, IconPrev, IconPlay, IconPause, IconNext, IconLast } from './icons';
 import { TransportButton } from './controls';
 
-import { TelemetryHUD } from './TelemetryHUD';
 import { StateInspector } from './StateInspector';
-import { LabelPerfHUD } from './LabelPerfHUD';
 import { PropertyLegendHUD } from './PropertyLegendHUD';
 import { BondLegendHUD } from './bonds/BondLegendHUD';
-import { DevProbe } from './DevProbe';
 import { ScaleBar, ScaleBarTracker, type ScaleBarHandle } from '@atlas/scene/ScaleBar';
 import { emitIntent } from '@atlas/scene';
 import { PlayPill } from './play/PlayPill';
 import { useReplayStore } from './replay/replayStore';
 import { intakeReplayParam } from './replay/intake';
-import { openReplaySheet } from './replay/actions';
 import { RemixDriver } from './remix/RemixDriver';
 import { useRemixStore } from './remix/remixStore';
 import { intakeRemixParam } from './remix/links';
-import { openRemixSheet, rollRemix, undoRemix } from './remix/actions';
-import { PLAY_VERB_LABEL, playStore, type PlayVerb } from './play/playStore';
-import { intakeInkParam, setIllustrate } from './ink/illustrate';
-import { sceneLookPatch } from './sceneLooks';
-import { getComfort } from './motion/comfort';
+import { playStore } from './play/playStore';
+import { intakeInkParam } from './ink/illustrate';
 import { LandingFallback } from './relay/LandingFallback';
 import { FirstFrameOverlay } from './relay/FirstFrameOverlay';
 import { opensMolecule } from './relay/preview';
-import { withCameraGlide } from './camera/rigApi';
 
 const McpViewerHarness = lazy(() => import('./McpViewerHarness'));
 const EMPTY_TRAJECTORY_FRAMES: Array<import('@atlas/core/types').Frame | undefined> = [];
@@ -119,26 +110,6 @@ const EMPTY_TRAJECTORY_FRAMES: Array<import('@atlas/core/types').Frame | undefin
 // evaluates — before the component effect decodes `?s=`, so an explicit share
 // URL always wins over stored device settings. Idempotent and SSR/test-safe.
 initSettingsPersistence();
-
-/**
- * Command-palette fallback: when nothing in the action list matches, ask the
- * edge to interpret the text as one code-owned viewer command. The result is
- * offered as a labeled suggestion and runs only when the user selects it.
- */
-async function askPaletteCommand(query: string, signal: AbortSignal): Promise<CommandAction | null> {
-  const suggestion = await askViewerCommand(query, signal);
-  if (!suggestion) return null;
-  const percent = Math.round(suggestion.confidence * 100);
-  return {
-    id: `ask:${suggestion.action}`,
-    label: suggestion.label,
-    group: 'Ask',
-    note: suggestion.source === 'local' ? 'exact match' : `Jev · ${percent}% · inferred`,
-    onSelect: () => {
-      void window.__lupiViewerMcp?.execute({ id: `palette-${Date.now()}`, tool: suggestion.command.tool, arguments: suggestion.command.arguments });
-    },
-  };
-}
 
 const loadInspector = () => import('./subatomic/SubatomicView');
 const LazySubatomicView = lazy(loadInspector);
@@ -149,6 +120,14 @@ const BatchAssetGenerator = lazy(() => import('./BatchAssetGenerator').then(m =>
 const StudyLensPanel = lazy(() => import('./StudyLensPanel').then(m => ({ default: m.StudyLensPanel })));
 const ReplaySheet = lazy(() => import('./replay/ReplaySheet').then(m => ({ default: m.ReplaySheet })));
 const RemixSheet = lazy(() => import('./remix/RemixSheet').then(m => ({ default: m.RemixSheet })));
+const DevProbe = lazy(() => import('./DevProbe').then(m => ({ default: m.DevProbe })));
+const TelemetryHUD = lazy(() => import('./TelemetryHUD').then(m => ({ default: m.TelemetryHUD })));
+const LabelPerfHUD = lazy(() => import('./LabelPerfHUD').then(m => ({ default: m.LabelPerfHUD })));
+
+function LabelPerfOverlay() {
+  const visible = useStore(s => s.showLabelPerfHud);
+  return visible ? <Suspense fallback={null}><LabelPerfHUD /></Suspense> : null;
+}
 
 function inspectorPose() {
   const { cameraPosition, cameraTarget, selectedAtoms } = useStore.getState();
@@ -250,7 +229,7 @@ export function ViewerApp() {
     }
   }, changeField), [file?.trajectory, changeField, inspect]);
   const loopMode = useStore(s => s.loopMode);
-  const { activePanel, setActivePanel } = useViewerPanelState();
+  const { activePanel } = useViewerPanelState();
   const {
     backgroundPreset,
     backgroundStyle,
@@ -777,7 +756,9 @@ export function ViewerApp() {
               cameraNear={cameraNear}
               atomCount={dprBudgetRef.current.count}
             >
-              {(import.meta.env.DEV || showDebugHud) && <DevProbe enabled={showDebugHud} />}
+              {(import.meta.env.DEV || showDebugHud) && (
+                <Suspense fallback={null}><DevProbe enabled={showDebugHud} /></Suspense>
+              )}
               <ViewerScene
                 file={file}
                 currentFrame={currentFrame}
@@ -855,8 +836,8 @@ export function ViewerApp() {
               <PlaybackStatus frame={frame} totalFrames={totalFrames} showFrame={!isMobile} />
             )}
 
-            {!isEmbeddedMobileViewer && showDebugHud && <TelemetryHUD />}
-            {!isEmbeddedMobileViewer && <LabelPerfHUD />}
+            {!isEmbeddedMobileViewer && showDebugHud && <Suspense fallback={null}><TelemetryHUD /></Suspense>}
+            {!isEmbeddedMobileViewer && <LabelPerfOverlay />}
             {!isEmbeddedMobileViewer && (
               <PropertyLegendHUD
                 frame={currentFrame}
@@ -1006,270 +987,11 @@ export function ViewerApp() {
       <DeferredCommandPalette
         open={!isEmbeddedMobileViewer && commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
-        onAsk={file ? askPaletteCommand : undefined}
-        actions={useMemo(() => {
-          const list: import('./CommandPalette').CommandAction[] = [
-            {
-              id: 'gallery',
-              label: 'Open gallery',
-              group: 'Discover',
-              shortcut: 'G',
-              onSelect: () => {
-                const el = document.getElementById('gallery');
-                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                else window.location.href = '/#gallery';
-              },
-            },
-            {
-              id: 'daily',
-              label: 'Play Lupi Daily: name today’s mystery molecule',
-              group: 'Discover',
-              onSelect: () => {
-                window.location.href = '/daily/';
-              },
-            },
-            {
-              id: 'omol25-browse',
-              label: 'Browse OMol25 · 34.3M DFT structures',
-              group: 'Discover',
-              onSelect: () => {
-                window.location.href = '/library/omol25';
-              },
-            },
-            {
-              id: 'omol25-random',
-              label: 'Open a random OMol25 structure',
-              group: 'Discover',
-              onSelect: () => {
-                // One row of the 34.3M neutral split, opened in place; a failure lands in the store's error.
-                void Promise.all([import('./analytics/openEntry'), import('./molecules/randomOmol')]).then(
-                  ([{ markOpenEntry }, { openRandomOmol25Molecule }]) => {
-                    markOpenEntry('palette');
-                    return openRandomOmol25Molecule();
-                  },
-                );
-              },
-            },
-            {
-              id: 'controls-molecule',
-              label: 'Open Style',
-              group: 'Panels',
-              shortcut: 'V',
-              disabled: !file,
-              onSelect: () => {
-                useStore.getState().setViewMenuOpen(false);
-                useStore.getState().setStudioDeck('molecule');
-                useStore.getState().setActivePanel('studio');
-              },
-            },
-            {
-              id: 'export-panel',
-              label: 'Open figure export',
-              group: 'Panels',
-              shortcut: 'X',
-              disabled: !file,
-              onSelect: () => setActivePanel('export'),
-            },
-            {
-              id: 'subatomic',
-              label: 'Subatomic view · electrons, nuclei and fields',
-              group: 'Panels',
-              disabled: !file,
-              onSelect: inspect,
-            },
-            {
-              id: 'study-lens',
-              label: 'Toggle Study Guide',
-              group: 'Panels',
-              disabled: !file,
-              onSelect: () => useStore.getState().toggleStudyLens(),
-            },
-            {
-              id: 'telemetry-panel',
-              label: 'Open Data and measurements',
-              group: 'Panels',
-              shortcut: 'T',
-              disabled: !file,
-              onSelect: () => setActivePanel('telemetry'),
-            },
-            {
-              id: 'flythrough-panel',
-              label: 'Open Camera',
-              group: 'Panels',
-              disabled: !file,
-              onSelect: () => setActivePanel('flythrough'),
-            },
-            {
-              id: 'settings-panel',
-              label: 'Open settings',
-              group: 'Panels',
-              // Panels mount with a molecule (PanelHost needs a file).
-              disabled: !file,
-              onSelect: () => setActivePanel('settings'),
-            },
-            {
-              id: 'play-tray',
-              label: 'Open Play',
-              group: 'Scene',
-              shortcut: 'P',
-              disabled: !file,
-              onSelect: () => emitIntent({ type: 'play.toggleTray', source: 'palette' }),
-            },
-            {
-              id: 'play-replay',
-              label: 'Replay the last moment (link and clip)',
-              group: 'Scene',
-              shortcut: 'R',
-              disabled: !file,
-              onSelect: () => {
-                openReplaySheet();
-              },
-            },
-            {
-              id: 'remix-roll',
-              label: 'Remix: roll a new look (a code you can share)',
-              group: 'Scene',
-              shortcut: 'M',
-              disabled: !file,
-              onSelect: () => {
-                rollRemix('palette');
-              },
-            },
-            {
-              id: 'remix-undo',
-              label: 'Remix: back to the previous look',
-              group: 'Scene',
-              shortcut: '⇧M',
-              disabled: !file,
-              onSelect: () => {
-                undoRemix();
-              },
-            },
-            {
-              id: 'remix-codes',
-              label: 'Remix codes: copy, share or type a look code',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: () => openRemixSheet(),
-            },
-            {
-              id: 'play-reset',
-              label: 'Reset illustrative motion',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: () => emitIntent({ type: 'play.reset' }),
-            },
-            {
-              id: 'look-ink',
-              label: 'Ink: draw it like the Lupi drawings (Illustrate look)',
-              group: 'Scene',
-              shortcut: 'I',
-              disabled: !file,
-              onSelect: () => setIllustrate(true, { flash: true }),
-            },
-            {
-              id: 'look-sketch',
-              label: 'Ink: hatched sketch on paper (Sketch look)',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: () => useStore.setState(sceneLookPatch('sketch', useStore.getState().file?.trajectory.frames[0]?.natoms ?? 0)),
-            },
-            {
-              id: 'look-engrave',
-              label: 'Ink: banknote line engraving on paper (Engrave look)',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: () => useStore.setState(sceneLookPatch('engrave', useStore.getState().file?.trajectory.frames[0]?.natoms ?? 0)),
-            },
-            {
-              id: 'look-halftone',
-              label: 'Ink: halftone print dots on paper (Halftone look)',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: () => useStore.setState(sceneLookPatch('halftone', useStore.getState().file?.trajectory.frames[0]?.natoms ?? 0)),
-            },
-            {
-              id: 'look-chalk',
-              label: 'Chalk: a chalkboard drawing on the dark plate (Chalk look)',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: () => useStore.setState(sceneLookPatch('chalk', useStore.getState().file?.trajectory.frames[0]?.natoms ?? 0)),
-            },
-            {
-              id: 'look-lit',
-              label: 'Lit: turn the light back on (leave the ink look)',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: () => setIllustrate(false, { flash: true }),
-            },
-            ...(['orbit', 'poke', 'tug', 'burst', 'heat'] as PlayVerb[]).map((verb) => ({
-              id: `play-verb-${verb}`,
-              label: verb === 'orbit'
-                ? 'One finger: Orbit'
-                : `One finger: ${PLAY_VERB_LABEL[verb]} (illustrative)`,
-              group: 'Scene',
-              disabled: !file || (verb !== 'orbit' && getComfort() === 'still'),
-              onSelect: () => playStore.getState().setVerb(verb),
-            })),
-            {
-              id: 'camera-top',
-              label: 'Camera top view',
-              group: 'Camera',
-              disabled: !file,
-              onSelect: () => withCameraGlide(() => useStore.getState().setCameraPreset('top')),
-            },
-            {
-              id: 'camera-side',
-              label: 'Camera side view',
-              group: 'Camera',
-              disabled: !file,
-              onSelect: () => withCameraGlide(() => useStore.getState().setCameraPreset('side')),
-            },
-            {
-              id: 'camera-front',
-              label: 'Camera front view',
-              group: 'Camera',
-              disabled: !file,
-              onSelect: () => withCameraGlide(() => useStore.getState().setCameraPreset('front')),
-            },
-            {
-              id: 'camera-iso',
-              label: 'Camera isometric view',
-              group: 'Camera',
-              disabled: !file,
-              onSelect: () => withCameraGlide(() => useStore.getState().setCameraPreset('iso')),
-            },
-            {
-              id: 'toggle-bonds',
-              label: 'Toggle bond guides',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: () => useStore.getState().toggleBonds(),
-            },
-            {
-              id: 'toggle-playback',
-              label: 'Play / pause trajectory',
-              group: 'Scene',
-              disabled: !file || totalFrames <= 1,
-              onSelect: () => togglePlay(),
-            },
-            {
-              id: 'close-file',
-              label: 'Close current molecule',
-              group: 'Scene',
-              disabled: !file,
-              onSelect: clearLoadedFile,
-            },
-            {
-              id: 'close-panel',
-              label: 'Close tool panel',
-              group: 'Scene',
-              disabled: !activePanel,
-              onSelect: () => setActivePanel(null),
-            },
-          ];
-          return list;
-        }, [file, activePanel, totalFrames, clearLoadedFile, setActivePanel, togglePlay, inspect])}
+        hasFile={!!file}
+        hasPanel={!!activePanel}
+        totalFrames={totalFrames}
+        clearLoadedFile={clearLoadedFile}
+        inspect={inspect}
       />
     </div>
   );
