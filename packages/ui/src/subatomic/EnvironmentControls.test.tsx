@@ -61,6 +61,8 @@ describe('EnvironmentControls', () => {
     const summary = screen.getByText('Environment');
     expect(summary.closest('details')?.open).toBe(false);
     fireEvent.click(summary);
+    expect(screen.getByText('Ideal gas only')).toBeTruthy();
+    expect(screen.getByText(/electronic state stay fixed/)).toBeTruthy();
     const temperature = screen.getByRole('slider', { name: 'Temperature' });
     const pressure = screen.getByRole('slider', { name: 'Pressure' });
     fireEvent.change(pressure, { target: { value: '8' } });

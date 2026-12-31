@@ -22,6 +22,7 @@ export interface Fields {
   grid?: Grid;
   energyHartree?: number;
   cached?: boolean;
+  calculationId?: string;
 }
 
 export interface Region {

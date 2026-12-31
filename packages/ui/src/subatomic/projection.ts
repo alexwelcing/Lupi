@@ -1,6 +1,10 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { interpolate, type Fields, type Layer, type Region, type Site, type Vec3 } from './data';
 
+// Distances in Å, independent of screen zoom and the sampled grid.
+export const SLICE_TOLERANCE = 0.1;
+export const potentialExclusionRadius = (step: number) => Math.sqrt(3) * step;
+
 export function initialView(eye: Vec3, target: Vec3) {
   const look = new Matrix4().lookAt(new Vector3(...eye), new Vector3(...target), new Vector3(0, 1, 0));
   return new Quaternion().setFromRotationMatrix(look).invert();
@@ -29,9 +33,22 @@ export function project(region: Region, selected: Site, view: Quaternion, zoom: 
   };
   const anchor = screen(selected.at);
   const sites = region.sites.map(site => ({ ...screen(site.at), site })).sort((a,b) => a.depth - b.depth);
-  return { m, scale, anchor, sites, selected, c, w, h };
+  const inPlane = (point: { depth: number }) => Math.abs(point.depth - anchor.depth) <= SLICE_TOLERANCE;
+  return { m, scale, anchor, sites, section: sites.filter(inPlane), selected, c, w, h, screen, inPlane };
 }
 export type Projection = ReturnType<typeof project>;
+
+/** The same set of nuclei is drawn and selectable. */
+export function pickSite(projection: Projection, layer: Layer, x: number, y: number) {
+  if (layer === 'nucleus') return -1;
+  let distance = layer === 'cloud' ? Math.max(19, Math.min(44, projection.scale*.2)) : 18;
+  let hit = -1;
+  for (const point of layer === 'cloud' ? projection.sites : projection.section) {
+    const d = Math.hypot(point.x - x, point.y - y);
+    if (d <= distance) { hit = point.site.index; distance = d; }
+  }
+  return hit;
+}
 
 export function probe(projection: Projection, fields: Fields, layer: Layer, x: number, y: number) {
   const { grid } = fields;
@@ -40,6 +57,23 @@ export function probe(projection: Projection, fields: Fields, layer: Layer, x: n
   const { m, scale, selected: { at }, anchor } = projection;
   const u = (x - anchor.x) / scale, v = (anchor.y - y) / scale;
   return interpolate(grid, values, at[0]+u*m[0]+v*m[1], at[1]+u*m[4]+v*m[5], at[2]+u*m[8]+v*m[9]);
+}
+
+/** Withhold point estimates within one grid-cell diagonal of a Coulomb
+ * singularity. Include nuclei above and below the plane even if hidden. */
+export function probeReadout(projection: Projection, fields: Fields, layer: 'potential' | 'deformation', x: number, y: number) {
+  const value = probe(projection, fields, layer, x, y);
+  if (!fields.grid || !Number.isFinite(value)) return 'Outside grid · no data';
+  if (layer === 'potential') {
+    const cutoff = potentialExclusionRadius(fields.grid.step);
+    for (const point of projection.sites) {
+      const dz = point.depth - projection.anchor.depth;
+      if (Math.abs(dz) > cutoff) continue;
+      const dx = (point.x - x) / projection.scale, dy = (point.y - y) / projection.scale;
+      if (dx*dx + dy*dy + dz*dz <= cutoff*cutoff) return 'Near nucleus · unresolved';
+    }
+  }
+  return 'Grid ≈ ' + Number(value.toPrecision(3)) + (layer === 'potential' ? ' V' : ' e/Å³');
 }
 
 /** An illustrative close packing. Fill successive radial shells of an FCC
@@ -65,17 +99,18 @@ export function cluster(protons: number, neutrons: number) {
   return { points, radius: 0.72 + Math.max(...points.map(p => p.point.length())) };
 }
 
-/** Place the closest non-collinear neighbours in the section. Use the
- * smallest rotation to keep the chosen atom and its surroundings legible. */
-export function alignSlice(region: Region, selected: Site, view: Quaternion) {
+/** Include the probe axis when present, then the closest non-collinear
+ * neighbours. Use the smallest rotation preserving the screen orientation. */
+export function alignSlice(region: Region, selected: Site, view: Quaternion, partner?: Site) {
   const origin = new Vector3(...selected.at);
   const offsets = region.sites.map(s => new Vector3(...s.at).sub(origin).applyQuaternion(view))
     .filter(v => v.lengthSq() > 1e-8).sort((a,b) => a.lengthSq() - b.lengthSq());
   if (!offsets.length) return;
-  const direction = offsets[0].normalize();
+  const axis = partner && new Vector3(...partner.at).sub(origin).applyQuaternion(view);
+  const direction = (axis && axis.lengthSq() > 1e-8 ? axis : offsets[0]).normalize();
   const up = new Vector3(0, 0, 1);
   let normal = new Vector3();
-  for (const other of offsets.slice(1)) {
+  for (const other of offsets) {
     normal.crossVectors(direction, other.normalize());
     if (normal.lengthSq() > 1e-6) break;
   }

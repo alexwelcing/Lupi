@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { createMockFrame } from '@atlas/core/test-utils';
 import { MAX_FIELD_ATOMS } from '@atlas/core/subatomic';
 import { interpolate, regionFor, type Grid } from './data';
-import { alignSlice, cluster, initialView, probe, project, rotate } from './projection';
+import { alignSlice, cluster, initialView, pickSite, probe, probeReadout, project, rotate } from './projection';
+import { fieldColor, FIELD_STYLES } from './paint';
 import { decodeFields, fieldRequest, orbitalCount, spinFits, suggestedSpin } from './rhizo';
 
 function frame(natoms = 2) {
@@ -67,6 +68,63 @@ describe('subatomic view', () => {
     alignSlice(region, region.sites[0], view);
     const { anchor, sites } = project(region, region.sites[0], view, 1, 900, 600);
     for (const { depth } of sites) expect(depth).toBeCloseTo(anchor.depth);
+  });
+
+  it('excludes off-plane markers and hits, then aligns the probe axis and nearest independent site', () => {
+    const molecule = frame(4);
+    molecule.positions = new Float32Array([0,0,0, 1,0,.09, 0,1,.11, 2,0,2]);
+    const region = regionFor(molecule, 0)!;
+    const view = initialView([0,0,10],[0,0,0]);
+    const draw = () => project(region, region.sites[0], view, 1.25, 900, 600);
+    const projection = draw();
+    expect(projection.section.map(p => p.site.index)).toEqual([0,1]);
+    const { x, y } = projection.screen(region.sites[2].at);
+    expect(pickSite(projection, 'deformation', x, y)).toBe(-1);
+    expect(pickSite(projection, 'potential', x, y)).toBe(-1);
+    expect(pickSite(projection, 'cloud', x, y)).toBe(2);
+    alignSlice(region, region.sites[0], view, region.sites[3]);
+    const aligned = draw();
+    expect(aligned.section.map(p => p.site.index).sort()).toEqual([0,1,3]);
+    expect(aligned.inPlane(aligned.screen([3,0,3]))).toBe(true);
+  });
+
+  it('withholds near-core potential readouts including unresolved off-plane nuclei', () => {
+    const molecule = frame();
+    molecule.positions[5] = .2;
+    const region = regionFor(molecule, 0)!;
+    const view = initialView([0,0,10],[0,0,0]);
+    const projection = project(region, region.sites[0], view, 1, 800, 600);
+    const potential = new Float32Array(11*11*11).fill(4);
+    const grid: Grid = { shape: [11,11,11], origin: [0,0,0], step: .2, potential, deformation: potential };
+    const fields = { method: 'test', grid, points: new Float32Array() };
+    const read = (u: number, layer: 'potential' | 'deformation' = 'potential') => {
+      const { x, y } = projection.screen([u,0,0]);
+      return probeReadout(projection, fields, layer, x, y);
+    };
+    expect(read(0)).toContain('unresolved');
+    expect(read(.99)).toContain('unresolved');
+    expect(read(.5)).toBe('Grid ≈ 4 V');
+    expect(read(0, 'deformation')).toBe('Grid ≈ 4 e/Å³');
+    expect(read(3)).toContain('no data');
+  });
+
+  it('uses the legend colors and clipping for both fields and distinguishes zero from no data', () => {
+    for (const style of Object.values(FIELD_STYLES)) {
+      const { colors, limit, contours } = style;
+      const middle = (colors.length - 1)/2;
+      expect(fieldColor(style, NaN)).toBe(0);
+      expect(fieldColor(style, 0)).toBe(colors[middle]);
+      expect(colors[middle]).not.toBe(0);
+      for (const sign of [-1,1]) {
+        const full = fieldColor(style, sign*limit);
+        expect(full).toBe(colors[middle + sign*middle]);
+        expect(fieldColor(style, sign*limit*100)).toBe(full);
+        for (const level of contours) {
+          const tick = Math.log1p(level/style.scale) / Math.log1p(limit/style.scale);
+          expect(fieldColor(style, sign*level)).toBe(colors[middle + sign*Math.round(middle*tick)]);
+        }
+      }
+    }
   });
 
   it('packs exactly the requested nucleons', () => {

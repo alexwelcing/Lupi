@@ -1,8 +1,10 @@
 import { createElectronField } from '@atlas/core/subatomic';
 import type { Region, Vec3 } from './data';
 
-self.onmessage = ({ data }: MessageEvent<{ region: Region; charge: number }>) => {
-  const { region: { sites, periodic, cropped, isolationUnknown }, charge } = data;
+type Request = { region: Region; charge: number; mode?: 'auto' | 'neutral' };
+
+self.onmessage = ({ data }: MessageEvent<Request>) => {
+  const { region: { sites, periodic, cropped, isolationUnknown }, charge, mode = 'auto' } = data;
   const positions = Float32Array.from(sites.flatMap(s => s.at));
   const field = createElectronField({
     positions, periodic,
@@ -10,13 +12,30 @@ self.onmessage = ({ data }: MessageEvent<{ region: Region; charge: number }>) =>
     distanceSemantics: { kind: 'angstrom', provenance: 'source-declared' },
     typeSemantics: { kind: 'atomic-number', provenance: 'xyz-element-token' },
     chemistry: { totalCharge: charge, spinMultiplicity: null, domain: null, source: 'unavailable' },
-  }, cropped || isolationUnknown ? 'neutral' : 'auto');
+  }, cropped || isolationUnknown ? 'neutral' : mode);
   if (!field) {
     self.postMessage(null);
     return;
   }
+  // EEQ can lose connectivity after a very small displacement. Publishing
+  // a neutral field here would turn a change of model into a jump in V.
+  if (field.eeqFailure && field.eeqFailure !== 'unsupported') {
+    const reason = {
+      disconnected: 'The EEQ distance cutoff separates this geometry into fragments. Their charges are unknown.',
+      coincident: 'EEQ cannot assign charges to nuclei at the same position.',
+      unstable: 'EEQ could not find a stable charge distribution for this geometry and charge.',
+    }[field.eeqFailure];
+    self.postMessage({ abstained: true, reason });
+    return;
+  }
+  const neutral = ['Neutral free atoms'];
+  if (charge !== 0) neutral.push('net charge omitted');
+  if (field.eeqFailure === 'unsupported') neutral.push('EEQ unavailable for these elements');
+  if (cropped) neutral.push('cropped region');
+  if (periodic) neutral.push('periodic copies omitted');
+  if (isolationUnknown) neutral.push('boundaries unknown');
   const method = {
-    neutral: charge !== 0 ? 'Neutral free atoms · net charge omitted' : 'Neutral free atoms',
+    neutral: neutral.join(' · '),
     equalized: 'EEQ · scaled free atoms',
     monatomic: 'Charge-scaled atom',
   }[field.chargeModel];

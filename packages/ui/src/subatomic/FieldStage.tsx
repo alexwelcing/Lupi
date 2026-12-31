@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { Quaternion } from 'three';
 import { useStore } from '../store';
-import type { Fields, Layer, Region, Site } from './data';
+import type { Fields, Layer, Region, Site, Vec3 } from './data';
 import { createPainter, FIELD_STYLES } from './paint';
-import { alignSlice, initialView, probe, project, rotate, type Projection } from './projection';
+import { alignSlice, initialView, pickSite, probeReadout, project, rotate, SLICE_TOLERANCE, type Projection } from './projection';
+import './fieldStage.css';
 
 const labels = {
   cloud: 'Electron density',
@@ -11,27 +13,59 @@ const labels = {
   nucleus: 'Inside the nucleus',
 };
 
+interface Pin { from: Site; at: Vec3 }
+
 interface StageProps {
   region: Region;
   selected: Site;
   select: (index: number) => void;
   fields: Fields | null;
   layer: Layer;
+  pin?: Pin;
 }
 
-export function FieldStage({ region, selected, select, fields, layer }: StageProps) {
+/** A moving profile cursor should never resample the field image. */
+function PinGuide({ projection, pin }: { projection: Projection; pin: Pin }) {
+  const { anchor, screen, inPlane, w, h } = projection;
+  const from = screen(pin.from.at), point = screen(pin.at);
+  if (!inPlane(from) || !inPlane(point)) return (
+    <span className="sub-pin-hint">Align slice to see probe</span>
+  );
+  // Stop the dashes at the rims so the two element symbols stay legible.
+  const dx = anchor.x-from.x, dy = anchor.y-from.y;
+  const distance = Math.hypot(dx, dy);
+  const ux = dx/(distance || 1), uy = dy/(distance || 1);
+  const beyond = (point.x-anchor.x)*ux + (point.y-anchor.y)*uy;
+  const outside = point.x < 0 || point.y < 0 || point.x > w || point.y > h;
+  return (
+    <>
+      <svg className="sub-pin-guide" aria-hidden="true">
+        {distance > 28 && <line x1={from.x+12*ux} y1={from.y+12*uy} x2={anchor.x-16*ux} y2={anchor.y-16*uy} />}
+        {beyond > 22 && <line x1={anchor.x+16*ux} y1={anchor.y+16*uy} x2={point.x-6*ux} y2={point.y-6*uy} />}
+        <circle cx={point.x} cy={point.y} r="6" />
+      </svg>
+      {outside && <span className="sub-pin-hint">Probe off screen · zoom out</span>}
+    </>
+  );
+}
+
+export function FieldStage({ region, selected, select, fields, layer, pin }: StageProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scaleBar = useRef<HTMLSpanElement>(null);
   const readout = useRef<HTMLOutputElement>(null);
-  const controls = useRef({ zoom: (_factor: number) => {}, reset: () => {}, align: () => {} });
+  const controls = useRef({ zoom: (_factor: number) => {}, reset: () => {}, align: (_partner?: Site) => {} });
   const [start] = useState(() => {
     const state = useStore.getState();
     return initialView(state.cameraPosition, state.cameraTarget);
   });
-  const [view] = useState(() => start.clone());
+  const [moleculeView] = useState(() => start.clone());
+  const [nucleusView] = useState(() => new Quaternion());
+  const view = layer === 'nucleus' ? nucleusView : moleculeView;
   const zoom = useRef(1);
   const painter = useRef<ReturnType<typeof createPainter> | null>(null);
   const sliced = layer === 'potential' || layer === 'deformation';
+  const showGuide = sliced && !!pin;
+  const [guideView, setGuideView] = useState<Projection>();
 
   useEffect(() => {
     const el = canvas.current!;
@@ -54,6 +88,7 @@ export function FieldStage({ region, selected, select, fields, layer }: StagePro
       ctx.setTransform(dpr,0,0,dpr,0,0);
       projection = project(region, selected, view, zoom.current, w, h);
       paint(ctx, projection, view, fields, layer, !!drag || !!settling);
+      if (showGuide) setGuideView(projection);
       if (bar) {
         const length = 2 ** Math.floor(Math.log2(100/projection.scale));
         bar.style.width = length*projection.scale + 'px';
@@ -81,21 +116,29 @@ export function FieldStage({ region, selected, select, fields, layer }: StagePro
     }
     controls.current = {
       zoom: magnify,
-      align: () => { alignSlice(region, selected, view); invalidate(); },
-      reset: () => { view.copy(start); zoom.current = 1; invalidate(); },
+      align: partner => { alignSlice(region, selected, view, partner); invalidate(); },
+      reset: () => {
+        if (layer === 'nucleus') view.identity();
+        else { view.copy(start); zoom.current = 1; }
+        invalidate();
+      },
     };
     function down(e: PointerEvent) {
       if (drag || e.button !== 0) return;
       el.setPointerCapture(e.pointerId);
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
     }
+    function read(e: PointerEvent) {
+      if (label && fields?.grid && projection && sliced) {
+        label.textContent = probeReadout(projection, fields, layer, e.offsetX, e.offsetY);
+      }
+    }
+    function leave(e: PointerEvent) {
+      if (label && e.pointerType !== 'touch') label.textContent = '';
+    }
     function move(e: PointerEvent) {
       if (!drag) {
-        if (label && fields?.grid && projection) {
-          const value = probe(projection, fields, layer, e.offsetX, e.offsetY);
-          label.textContent = Number.isFinite(value) ? Number(value.toPrecision(3)) +
-            (layer === 'potential' ? ' V' : ' e/Å³') : '';
-        }
+        read(e);
         return;
       }
       if (e.pointerId !== drag.id) return;
@@ -110,15 +153,10 @@ export function FieldStage({ region, selected, select, fields, layer }: StagePro
       if (!drag || drag.id !== e.pointerId) return;
       const tap = !drag.moved && e.type === 'pointerup';
       drag = null;
-      invalidate();
-      if (!tap || !projection || layer === 'nucleus') return;
-      let distance = Math.max(19, Math.min(44, projection.scale*.2));
-      let hit = -1;
-      for (const { x, y, site } of projection.sites) {
-        const d = Math.hypot(x - e.offsetX, y - e.offsetY);
-        if (d <= distance) { hit = site.index; distance = d; }
-      }
+      if (!tap || !projection) return invalidate();
+      const hit = pickSite(projection, layer, e.offsetX, e.offsetY);
       if (hit !== -1) select(hit);
+      else read(e);
     }
     function wheel(e: WheelEvent) {
       e.preventDefault();
@@ -138,6 +176,7 @@ export function FieldStage({ region, selected, select, fields, layer }: StagePro
     observer.observe(el);
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
+    el.addEventListener('pointerleave', leave);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
     el.addEventListener('wheel', wheel, { passive: false });
@@ -149,21 +188,24 @@ export function FieldStage({ region, selected, select, fields, layer }: StagePro
       window.clearTimeout(settling);
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerleave', leave);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
       el.removeEventListener('wheel', wheel);
       el.removeEventListener('keydown', key);
     };
-  }, [fields, layer, region, select, selected, start, view]);
+  }, [fields, layer, region, select, selected, showGuide, sliced, start, view]);
 
   return (
     <div className="sub-stage">
-      <canvas tabIndex={0} ref={canvas} aria-label={labels[layer] + '. Drag or use the arrow keys to rotate. Home resets the view.'} />
+      <canvas tabIndex={0} ref={canvas} className={sliced && fields?.grid ? 'sub-outside-grid' : undefined}
+        aria-label={labels[layer] + '. Drag or use the arrow keys to rotate. Home resets the view.'} />
+      {sliced && pin && guideView && <PinGuide pin={pin} projection={guideView} />}
       <div className="sub-caption">
         <h2>{labels[layer]}</h2>
         {layer === 'nucleus' ? 'Enlarged schematic · positions illustrative'
-          : sliced ? 'Section through ' + selected.symbol + ' · atom ' + (selected.index + 1)
-          : '3D samples · nuclei enlarged'}
+          : sliced ? `Section through ${selected.symbol} ${selected.index + 1} · markers ±${SLICE_TOLERANCE} Å`
+          : fields ? `${(fields.points.length/3).toLocaleString()} density samples · nuclei enlarged` : 'Nuclei enlarged'}
         {sliced && <output ref={readout} />}
       </div>
       {layer !== 'nucleus' && (!fields || (sliced && !fields.grid)) &&
@@ -173,8 +215,9 @@ export function FieldStage({ region, selected, select, fields, layer }: StagePro
         <span className="sub-tip">Drag to rotate{layer !== 'nucleus' && ' · Tap a nucleus'}</span>
         <div className="sub-tools">
           {sliced && region.sites.length > 1 && (
-            <button type="button" className="sub-align" title="Include the nearest non-collinear neighbours in this section"
-              onClick={() => controls.current.align()}>Align slice</button>
+            <button type="button" className="sub-align"
+              title={pin ? 'Include the probe axis in this section' : 'Include the nearest non-collinear neighbours in this section'}
+              onClick={() => controls.current.align(pin?.from)}>Align slice</button>
           )}
           {layer !== 'nucleus' && (
             <>
@@ -198,14 +241,27 @@ export function Legend({ layer }: { layer: Layer }) {
     <div className="sub-legend">
       <span>Protons</span>
       <span>Neutrons</span>
-      {layer === 'cloud' && <span>Electrons</span>}
+      {layer === 'cloud' && <span>Density</span>}
     </div>
   );
-  const { positive, negative, limit, units } = FIELD_STYLES[layer];
+  return <SliceKey layer={layer} />;
+}
+
+function SliceKey({ layer }: { layer: 'potential' | 'deformation' }) {
+  const { colors, contours, limit, scale, units } = FIELD_STYLES[layer];
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = canvas.current!.getContext('2d')!;
+    const pixels = ctx.createImageData(colors.length, 1);
+    new Uint32Array(pixels.data.buffer).set(colors);
+    ctx.putImageData(pixels, 0, 0);
+  }, [colors]);
   return (
-    <div className="sub-key">
-      <div style={{ background: 'linear-gradient(to right, rgb(' + negative + '), #0a1417, rgb(' + positive + '))' }} />
-      <div><span>−{limit}</span><span>0 {units}</span><span>+{limit}</span></div>
+    <div className="sub-slice-key" title={`Symmetric scale · log(1 + magnitude / ${scale} ${units})`}>
+      <canvas aria-hidden="true" ref={canvas} width={colors.length} height={1} />
+      <div><span>≤ −{limit}</span><span>0 {units}</span><span>≥ +{limit}</span></div>
+      <div>Contours {contours.map(level => '±' + level).join(', ')} {units}</div>
+      <div><span>Symmetric log · clipped</span><span><i className="sub-outside-grid" />No data</span></div>
     </div>
   );
 }

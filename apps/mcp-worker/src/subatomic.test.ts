@@ -139,3 +139,36 @@ describe('same-origin molecular fields', () => {
     }
   });
 });
+
+describe('same-origin direct profiles', () => {
+  const request = { schema: 'lupine.probes.v1', calculationId: '1'.repeat(32), probes: [[0.37, 0, 0]] };
+  const result = { ...request, potential: [2.5], deformation: [-0.1] };
+
+  it('bounds the batch and preserves the private JSON contract', async () => {
+    const fetch = vi.fn(async (_req: Request) => Response.json(result));
+    const env = { RHIZO_FIELDS: { fetch } };
+    for (const change of [{ probes: [] }, { probes: Array(65).fill([0,0,0]) }, { probes: [[0, 0, null]] },
+      { calculationId: 'bad' }, { positions: [] }]) {
+      expect((await handleRequest(post(JSON.stringify({ ...request, ...change })), env)).status).toBe(400);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    const response = await handleRequest(post(JSON.stringify(request), { cookie: 'private' }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(result);
+    privateResponse(response);
+    expect(fetch.mock.calls[0][0].headers.has('cookie')).toBe(false);
+    expect(await fetch.mock.calls[0][0].json()).toEqual(request);
+  });
+
+  it('handles eviction and never accepts oversized or binary profile responses', async () => {
+    for (const [upstream, status] of [
+      [Response.json({ error: 'private' }, { status: 410 }), 410],
+      [Response.json({ ...result, extra: 'private'.repeat(10000) }), 502],
+      [new Response('private', { headers: binary }), 502],
+    ] as const) {
+      const response = await handleRequest(post(JSON.stringify(request)), { RHIZO_FIELDS: { fetch: async () => upstream } });
+      expect(response.status).toBe(status);
+      expect(await response.text()).not.toContain('private');
+    }
+  });
+});

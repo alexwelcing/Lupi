@@ -31,6 +31,7 @@ async function bounded(message: Request | Response, limit: number) {
 // Do not relay diagnostic text, tracebacks or molecular inputs in errors.
 const ERRORS: Record<number, string> = {
   400: 'Invalid molecular field request.',
+  410: 'This calculation expired. Calculate again to measure a new profile.',
   413: 'Molecular field request is too large.',
   415: 'Send uncompressed application/json.',
   422: 'Unsupported geometry, elements, charge or spin.',
@@ -55,6 +56,7 @@ export async function handleSubatomic(request: Request, service: Env['RHIZO_FIEL
   }
 
   let body: Uint8Array<ArrayBuffer> | undefined;
+  let profile = false;
   if (post) {
     if (contentType(request) !== JSON_TYPE || request.headers.has('content-encoding')) {
       return error(415, ERRORS[415]);
@@ -63,7 +65,14 @@ export async function handleSubatomic(request: Request, service: Env['RHIZO_FIEL
       body = await bounded(request, MAX_REQUEST);
       // Preserve the original bytes so Rhizo can reject duplicate JSON keys.
       const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
-      if (data?.schema !== SCHEMA || Object.keys(data).length !== 5
+      if (data?.schema === 'lupine.probes.v1') {
+        profile = true;
+        if (Object.keys(data).length !== 3 || typeof data.calculationId !== 'string'
+          || !/^[0-9a-f]{32}$/.test(data.calculationId)
+          || !Array.isArray(data.probes) || !data.probes.length || data.probes.length > 64
+          || !data.probes.every((p: unknown) => Array.isArray(p) && p.length === 3
+            && p.every(v => Number.isFinite(v) && Math.abs(v) <= 10_000))) return error(400, ERRORS[400]);
+      } else if (data?.schema !== SCHEMA || Object.keys(data).length !== 5
         || !Array.isArray(data.numbers) || !Array.isArray(data.positions)
         || !Number.isInteger(data.charge) || !Number.isInteger(data.multiplicity)) {
         return error(400, ERRORS[400]);
@@ -78,15 +87,16 @@ export async function handleSubatomic(request: Request, service: Env['RHIZO_FIEL
       method: request.method, credentials: 'omit', redirect: 'manual', signal: request.signal,
       headers: post ? { 'content-type': JSON_TYPE } : {}, body,
     }));
-    if (upstream.redirected || upstream.status !== 200 || contentType(upstream) !== (post ? FIELD_TYPE : JSON_TYPE)) {
+    const type = post && !profile ? FIELD_TYPE : JSON_TYPE;
+    if (upstream.redirected || upstream.status !== 200 || contentType(upstream) !== type) {
       void upstream.body?.cancel().catch(() => undefined);
       if (!upstream.redirected && ERRORS[upstream.status]) return error(upstream.status, ERRORS[upstream.status]);
       return error(502, 'Invalid Rhizo response.');
     }
-    const bytes = await bounded(upstream, post ? MAX_RESPONSE : 4096);
+    const bytes = await bounded(upstream, profile ? 16_384 : post ? MAX_RESPONSE : 4096);
     if (post) {
-      // The viewer validates the binary envelope, geometry binding and arrays.
-      return new Response(bytes, { headers: { ...HEADERS, 'content-type': FIELD_TYPE } });
+      // The viewer binds each response to its geometry or exact probe batch.
+      return new Response(bytes, { headers: { ...HEADERS, 'content-type': type } });
     }
     const status = JSON.parse(new TextDecoder().decode(bytes));
     if (status?.schema !== SCHEMA) return error(502, 'Incompatible Rhizo service.');

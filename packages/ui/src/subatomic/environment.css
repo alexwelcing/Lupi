@@ -74,6 +74,7 @@
 .lupi-gas__result svg { grid-row: span 2; color: var(--gas-mint); }
 .lupi-gas__result output { color: var(--gas-mint); text-align: right; }
 .lupi-gas p { margin: 8px 0; }
+.lupi-gas .lupi-gas__note { margin: 0 0 6px; font-size: 12px; }
 
 .lupi-gas__speed {
   margin: 4px 0 8px;

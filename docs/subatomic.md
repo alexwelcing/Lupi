@@ -6,12 +6,17 @@ selected atom. It pauses playback and preserves the underlying camera.
 Drag or use arrow keys to rotate, use + and − to zoom, and press Home to
 reset. Select a nucleus to move the section, or use the previous and next
 buttons. **Align slice** includes the closest independent neighbour directions.
-Hover over a section for an interpolated value. Escape returns to the viewer.
+Slice markers and taps include only nuclei within ±0.10 Å of the plane.
+Use the atom arrows to select a site outside that band. Hover readings are
+interpolated grid estimates. Near a nucleus, within one cell diagonal,
+the potential readout is withheld. Rotating the schematic nucleus leaves
+the molecular orientation unchanged. Escape returns to the viewer.
 
 The first view runs in the browser. To calculate molecular fields, check
 the total charge and spin multiplicity (2S + 1) and choose **Calculate with
 Rhizo**. Only that action sends the current elements and coordinates,
 including hidden atoms, and those two numbers to the configured solver.
+Measuring an axis sends a temporary calculation ID and the requested points.
 Closing the view or cancelling stops the request. Changing the electronic
 state discards the result. See [privacy](privacy.md).
 
@@ -28,12 +33,12 @@ state discards the result. See [privacy](privacy.md).
 - **Potential** maps electrostatic potential in volts relative to infinity.
   For a positive test charge, blue is lower energy and orange higher.
   The nuclear term is singular. Avoid quantitative readings near nuclei.
-- **Bonding** shows molecular electron density minus the sum of spherical
+- **Density change** shows molecular electron density minus the sum of spherical
   neutral atoms computed by Rhizo in the same orbital basis, in e/Å³. Green
   marks accumulation and pink depletion. Net charge, spin and polarization
   also contribute. The integral over all space is minus the molecular
-  charge. The finite display grid can miss sharp core features. For a single
-  atom this layer is called **Change**. Neither layer measures a bond energy.
+  charge. The finite display grid can miss sharp core features. Basis choice can
+  reverse the sign. A density difference alone cannot measure bond energy.
 - **Environment** models an ideal gas at the selected temperature and absolute
   pressure. The cube illustrates volume per particle, kBT/P. The energy scale
   is kBT. The Maxwell–Boltzmann distribution uses the sum of nominal isotope
@@ -45,7 +50,10 @@ The **atomic reference** uses [Lobato et al. radial profiles and EEQ
 parameters](../apps/web/public/datasets/subatomic/NOTICE.txt) in a Web
 Worker. Spherical free-atom densities are scaled using estimated populations
 where applicable. The label identifies neutral references that omit charge
-transfer. This preview is separate from Rhizo's density subtraction. Large
+transfer. If the charge fit loses connectivity or fails, the viewer pauses
+the preview and offers **Use neutral free atoms**. That choice omits net
+charge. It prevents a failed fit from silently producing a different model's
+potential. This preview is separate from Rhizo's density subtraction. Large
 frames show the closest 128 sites to the inspected atom. Periodic copies are
 omitted. Unscaled data only supports the nucleus illustration. Unidentified
 atom types do not acquire invented elements.
@@ -70,6 +78,35 @@ convergence and returned values. The browser checks the binary envelope,
 input identity, array sizes and finite values before enabling the difference
 layer. Unsupported, cancelled and failed calculations produce no such layer.
 
+## Measure a profile
+
+In **Density change** or **Potential** after a successful solve, choose
+**Measure axis**. The selected nucleus B anchors the section. The nearest
+other nucleus defaults to A. Use the dropdown to change A. **Align slice**
+places the A → B line in the section without moving the probe. The probe
+is fixed to the input geometry even if the camera rotates. Its marker is
+hidden when outside the section. An older server without direct probe
+support only supplies the grid.
+
+- **Between** covers 10–90% of A → B in 5% steps, opening at the midpoint.
+- **Beyond B** continues along that direction, 1.0–3.5 Å past B at 0.1 Å
+  intervals. It opens at 1.8 Å. These ranges are separate.
+- One request evaluates all 43 points and both quantities from the cached
+  density matrices. Dragging the slider, changing the quantity and returning
+  to an already measured axis in the same solution require no new solver
+  work. Selecting a different A requests that axis. An evicted state requires
+  another explicit solve. Closing a pending profile cancels it.
+- The plot uses a linear vertical axis fitted to the current range. Compare
+  the numbers when changing ranges. Grid colours use fixed symmetric log
+  scales clipped at ±24 V and ±0.2 e/Å³. Hatching marks missing samples.
+  Direct potentials use the Coulomb integrals of the solved density. The
+  display grid also uses an auxiliary potential fit and interpolation.
+  Differences between these readings are numerical diagnostics.
+- **Save CSV** exports both ranges at full precision with one-based source
+  rows, coordinates, method, charge, multiplicity and units. A singular
+  potential is blank. Retain the original structure alongside the CSV.
+  No server handle is exported.
+
 ## Local setup
 
 The usual Lupi build works independently. With the two feature branches in
@@ -92,6 +129,24 @@ geometry, element order, charge and spin. Restart to clear this cache.
 See `docs/molecular-fields.md` in the companion Rhizo checkout for the
 wire format, resource limits and verification against direct integrals.
 
+## Reproduce the examples
+
+After setup, run `pnpm check:subatomic` from Lupi. It finds the sibling
+Rhizo checkout and uses the active Python environment. Override with
+`--rhizo PATH --python PATH` if needed. No running viewer is required.
+The checks use the gallery files, exercise the real preview worker and
+test the numerical service, cache and failure cases.
+
+| Example | Observation to verify |
+| --- | --- |
+| Water, O 1 and H 2 | The computed midpoint Δρ is about −0.5953 e/Å³. Conventional RHF gives −0.5953 with STO-3G and +0.3151 with cc-pVDZ. Both the molecular and reference densities change. |
+| Acetonitrile C 3 → N 1 and benzonitrile C 8 → N 1 | At 1.8 Å beyond N, conventional RHF gives benzonitrile minus acetonitrile at −30.98 mV with STO-3G and +8.80 mV with cc-pVDZ. |
+| Water dimer | Moving H···O from 1.834 Å to 1.835 Å stops the EEQ preview at its connectivity cutoff. Choosing neutral atoms explicitly gives about +0.04468 V at the test point for both distances. |
+
+The independent basis checks run in the test suite. Interactive Rhizo fields
+still use DF-HF/STO-3G. Direct evaluation removes display sampling error,
+while basis dependence and the limitations of Hartree–Fock remain.
+
 ## Deployment and checks
 
 The Worker route is optional. Without a private `RHIZO_FIELDS` service
@@ -104,9 +159,7 @@ The Worker strips credentials and forwards only the bounded request body,
 so enforce access before forwarding and keep each solver in one trust domain.
 
 ```sh
-pnpm --filter @atlas/core exec vitest run src/subatomic
-pnpm --filter @atlas/ui exec vitest run src/subatomic src/mcpViewerBridge.test.tsx src/molecules/pubchemLoad.test.ts
+pnpm --filter @atlas/ui exec vitest run src/mcpViewerBridge.test.tsx src/molecules/pubchemLoad.test.ts
 pnpm --filter @atlas/mcp-worker test
 pnpm --filter @atlas/web build
-python -m pytest ../lupine-rhizo/python/tests/test_fields.py ../lupine-rhizo/python/tests/test_field_server.py
 ```

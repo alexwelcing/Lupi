@@ -1,7 +1,7 @@
 import type { Fields, Region, Vec3 } from './data';
 
 const SCHEMA = 'lupine.fields.v1';
-const ENDPOINT = '/v1/subatomic';
+export const ENDPOINT = '/v1/subatomic';
 const MAX_BYTES = 5_000_000;
 
 export function fieldRequest(region: Region, charge: number, multiplicity: number) {
@@ -33,8 +33,9 @@ export function decodeFields(bytes: ArrayBuffer, request: Request): Fields {
     || input.charge !== request.charge || input.multiplicity !== request.multiplicity
     || JSON.stringify(input.numbers) !== JSON.stringify(request.numbers)
     || JSON.stringify(input.positions) !== JSON.stringify(request.positions)) throw invalid;
-  const { method, energyHartree, shape, origin, step, pointCount, cached } = header;
+  const { method, energyHartree, shape, origin, step, pointCount, cached, calculationId } = header;
   if (typeof method !== 'string' || !method || !Number.isFinite(energyHartree)
+    || (calculationId !== undefined && (typeof calculationId !== 'string' || !/^[0-9a-f]{32}$/.test(calculationId)))
     || !triplet(shape) || !shape.every(v => Number.isInteger(v) && v >= 2)
     || !triplet(origin) || !Number.isFinite(step) || step <= 0
     || !Number.isInteger(pointCount) || pointCount < 1 || pointCount > 60_000 || typeof cached !== 'boolean') throw invalid;
@@ -48,7 +49,7 @@ export function decodeFields(bytes: ArrayBuffer, request: Request): Fields {
   if (!values.every(Number.isFinite)) throw invalid;
   const split = 3 * pointCount;
   return {
-    method, energyHartree, cached, points: values.subarray(0, split),
+    method, energyHartree, cached, calculationId, points: values.subarray(0, split),
     grid: { step, origin, shape, potential: values.subarray(split, split + count), deformation: values.subarray(split + count) },
   };
 }

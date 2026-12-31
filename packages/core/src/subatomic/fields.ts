@@ -1,11 +1,13 @@
 import { hasAngstromDistances, resolveAtomicNumber } from '../frameSemantics';
 import type { Frame } from '../types';
-import { equalize } from './equalize';
+import { equalize, type EEQFailure } from './equalize';
 import { ATOMIC_FITS } from './fieldParameters';
 
 export interface ElectronField {
   /** Neutral means a reference made from neutral atoms, even for a charged input. */
   chargeModel: 'neutral' | 'monatomic' | 'equalized';
+  /** Present only when 'auto' tried EEQ and fell back to neutral atoms. */
+  eeqFailure?: EEQFailure;
   /** Charges in units of e for this field, in atom order. */
   charges: Float64Array;
   electronCount: number;
@@ -119,7 +121,8 @@ function cloud(
  * positivity and electron count, but cannot predict bonding orbitals, ionic
  * relaxation, spin or charge redistribution within a site. Use 'neutral' for
  * cropped regions and comparisons with electronic structure calculations.
- * Unsupported or unstable charge fits return a labeled neutral reference.
+ * Failed charge fits retain the neutral reference for existing callers.
+ * Check eeqFailure before comparing fields across geometries.
  */
 export function createElectronField(
   frame: FieldFrame,
@@ -141,6 +144,7 @@ export function createElectronField(
 
   const total = frame.chemistry?.totalCharge ?? 0;
   let chargeModel: ElectronField['chargeModel'] = 'neutral';
+  let eeqFailure: EEQFailure | undefined;
   const q = new Float64Array(n);
   if (mode === 'auto' && !frame.periodic && Number.isSafeInteger(total) && total <= protons) {
     if (n === 1 && total !== 0) {
@@ -148,7 +152,9 @@ export function createElectronField(
       chargeModel = 'monatomic';
     } else if (n > 1) {
       const fit = equalize(numbers, xyz, total);
-      if (fit) {
+      if (typeof fit === 'string') {
+        eeqFailure = fit;
+      } else {
         q.set(fit);
         chargeModel = 'equalized';
       }
@@ -176,7 +182,7 @@ export function createElectronField(
     return potential ? sum * COULOMB_V_ANGSTROM : sum;
   }
   return {
-    chargeModel, charges: q.slice(), electronCount,
+    chargeModel, eeqFailure, charges: q.slice(), electronCount,
     densityAt: (x, y, z) => evaluate(x, y, z, false),
     potentialAt: (x, y, z) => evaluate(x, y, z, true),
     sampleCloud: maxPoints => cloud(xyz, atoms, populations, electronCount, maxPoints),

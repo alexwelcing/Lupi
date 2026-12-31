@@ -81,11 +81,12 @@ export function EnvironmentControls({ massU }: { massU?: number }) {
         <span>{temperatureK} K · {pressureBar} bar</span>
       </summary>
       <div className="lupi-gas__heading">
-        Ideal gas reference
+        Ideal gas only
         <button type="button" onClick={() => { setTemperatureK(DEFAULT_K); setPressureBar(DEFAULT_BAR); }}>
           Reset
         </button>
       </div>
+      <p className="lupi-gas__note">The geometry and electronic state stay fixed.</p>
       <label>
         Temperature
         <input
@@ -113,7 +114,7 @@ export function EnvironmentControls({ massU }: { massU?: number }) {
         <span>Cube edge</span>
         <output aria-label="Cube edge">{cubeEdgeNm.toFixed(2)} nm</output>
       </div>
-      <p>The cube holds one gas particle on average.{massU !== undefined && ' The speed curve treats the whole frame as one particle.'} These settings leave the molecule and its fields unchanged.</p>
+      <p>The cube holds one gas particle on average.{massU !== undefined && ' The speed curve treats the whole frame as one particle.'}</p>
     </details>
   );
 }

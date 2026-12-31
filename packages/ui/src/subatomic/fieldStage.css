@@ -1,0 +1,65 @@
+.sub-outside-grid {
+  background: repeating-linear-gradient(135deg, #0a1518 0 7px, #1e3031 7px 8px);
+}
+
+.sub-slice-key {
+  font-size: 12px;
+  margin-top: 12px;
+  color: var(--sub-muted);
+  line-height: 1.5;
+}
+.sub-slice-key canvas {
+  display: block;
+  width: 100%;
+  height: 12px;
+  border-radius: 4px;
+  outline: 1px solid var(--sub-line);
+}
+.sub-slice-key div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.sub-slice-key canvas + div {
+  margin: 3px 0;
+  color: var(--sub-ink);
+}
+.sub-slice-key i {
+  display: inline-block;
+  vertical-align: middle;
+  width: 22px;
+  height: 12px;
+  border-radius: 3px;
+  outline: 1px solid #52716b;
+  margin-right: 6px;
+}
+
+.sub-pin-guide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  stroke: white;
+  stroke-width: 2;
+  fill: none;
+  filter: drop-shadow(0 0 1px #011713) drop-shadow(0 0 2px #011713);
+}
+.sub-pin-guide line { stroke-dasharray: 3 5; stroke-width: 1.5; }
+.sub-pin-hint, .sub-caption output:not(:empty) {
+  background: #0b191aec;
+  border-radius: 6px;
+  padding: 4px 8px;
+  pointer-events: none;
+  width: fit-content;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sub-lime);
+}
+.sub-pin-hint {
+  position: absolute;
+  bottom: calc(67px + env(safe-area-inset-bottom));
+  right: 20px;
+}
+.sub-caption output:not(:empty) { margin-top: 4px; }

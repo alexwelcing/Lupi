@@ -3,10 +3,40 @@ import type { Fields, Layer, Site } from './data';
 import { cluster, probe, type Projection } from './projection';
 
 type Context = CanvasRenderingContext2D;
+const HALF = 1024;
+
+/** The image and the key use identical packed RGBA samples. Finite values
+ * are opaque, including zero. Only missing data exposes the hatch below. */
+function ramp(negative: number[], positive: number[], limit: number, units: string, scale: number, contours: number[]) {
+  const colors = new Uint32Array(2*HALF + 1);
+  const bytes = new Uint8ClampedArray(colors.buffer);
+  const zero = [9, 24, 28];
+  // A symmetric log1p scale is linear near zero and compresses nuclear peaks.
+  const full = Math.log1p(limit / scale);
+  const fraction = (magnitude: number) => Math.log1p(Math.min(limit, magnitude)/scale) / full;
+  const ticks = contours.map(fraction);
+  for (let i = -HALF; i <= HALF; i++) {
+    const t = Math.abs(i)/HALF;
+    const color = i < 0 ? negative : positive;
+    const distance = Math.min(...ticks.map(level => Math.abs(t - level)));
+    const line = 72 * Math.max(0, 1 - distance / .015);
+    const k = (i + HALF)*4;
+    for (let c = 0; c < 3; c++) bytes[k+c] = zero[c] + t*(color[c]-zero[c]) + line;
+    bytes[k+3] = 255;
+  }
+  return { colors, contours, limit, units, fraction, scale };
+}
+
 export const FIELD_STYLES = {
-  potential: { negative: [67, 171, 255], positive: [255, 136, 66], limit: 3, units: 'V' },
-  deformation: { negative: [235, 118, 206], positive: [76, 232, 172], limit: 0.2, units: 'e/Å³' },
+  potential: ramp([80, 189, 255], [255, 166, 96], 24, 'V', .05, [.5, 1, 3, 9]),
+  deformation: ramp([235, 118, 206], [76, 232, 172], .2, 'e/Å³', .025, [.025, .05, .1]),
 };
+
+export function fieldColor(style: typeof FIELD_STYLES.potential, value: number) {
+  if (!Number.isFinite(value)) return 0;
+  const bin = Math.round(style.fraction(Math.abs(value))*HALF);
+  return style.colors[value < 0 ? HALF-bin : HALF+bin];
+}
 
 function buffer(w: number, h: number) {
   const canvas = document.createElement('canvas');
@@ -106,24 +136,12 @@ export function createPainter() {
     const ratio = Math.min(1, (moving ? 220 : 620)/Math.max(w, h));
     const nx = Math.ceil(w*ratio), ny = Math.ceil(h*ratio);
     resize(nx, ny);
-    const data = image.data;
-    const { limit, negative, positive } = FIELD_STYLES[layer];
-    // A symmetric, nonlinear palette. Contours at ±1/8, 1/4, 1/2 and full scale.
+    const data = new Uint32Array(image.data.buffer);
+    const style = FIELD_STYLES[layer];
     for (let y = 0; y < ny; y++) {
       for (let x = 0; x < nx; x++) {
         const value = probe(proj, fields, layer, (x+.5)*w/nx, (y+.5)*h/ny);
-        const k = 4*(x+y*nx);
-        if (!Number.isFinite(value)) { data[k+3] = 0; continue; }
-        const color = value < 0 ? negative : positive;
-        const f = Math.abs(value)/limit;
-        const t = Math.min(1, Math.sqrt(f));
-        const contour = Math.min(Math.abs(f-.125), Math.abs(f-.25), Math.abs(f-.5), Math.abs(f-1));
-        const edge = Math.max(0, 1-contour/(.01 + .035*t));
-        const bright = 80*edge + 65*Math.min(1, Math.max(0, (f-1)*0.2));
-        data[k] = color[0] + bright;
-        data[k+1] = color[1] + bright;
-        data[k+2] = color[2] + bright;
-        data[k+3] = 225*t + 95*edge;
+        data[x+y*nx] = fieldColor(style, value);
       }
     }
     texture.putImageData(image, 0, 0);
@@ -159,21 +177,17 @@ export function createPainter() {
       if (layer === 'cloud') cloud(ctx, proj, fields.points, moving);
       else if (fields.grid) slice(ctx, proj, fields, layer, moving);
     }
-    for (const { x, y, site, depth } of proj.sites) {
-      const active = site.index === selected.index;
+    for (const { x, y, site } of layer === 'cloud' ? proj.sites : proj.section) {
       const r = Math.max(4, Math.min(44, proj.scale * (.058 + .048 * Math.cbrt(site.massNumber))));
       if (layer === 'cloud') {
         nucleus(ctx, site, view, x, y, r);
       } else {
-        // Ghosted symbols give depth context, only the slice has colour.
-        ctx.globalAlpha = active ? 1 : .22 + .78 / (1 + 5*Math.abs(depth-proj.anchor.depth));
         ctx.fillStyle = '#051412dc';
         ctx.beginPath(); ctx.arc(x,y,11,0,2*Math.PI); ctx.fill();
         ctx.font = '600 12px system-ui';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#f6ffff'; ctx.fillText(site.symbol, x, y);
-        ctx.globalAlpha = 1;
       }
     }
     const radius = layer === 'cloud'

@@ -178,9 +178,6 @@ dialog.subatomic {
 .sub-legend span::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #ff9055; }
 .sub-legend span:nth-child(2)::before { background: #adbfe7; }
 .sub-legend span:nth-child(3)::before { background: #76e7ff; box-shadow: 0 0 8px #54dcff99; }
-.sub-key { margin-top: 14px; }
-.sub-key div:first-child { height: 8px; border-radius: 4px; }
-.sub-key div:last-child { margin-top: 4px; font-size: 12px; display: flex; justify-content: space-between; }
 .sub-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; font-size: 12px; color: #c4d5ca; }
 .sub-options input, .sub-options select {
   display: block;
@@ -244,3 +241,43 @@ dialog.subatomic {
 }
 .sub-section:focus-visible { outline-offset: 5px; border-radius: 5px; }
 @media (max-width: 400px) { .sub-tabs [data-needs-solve] { gap: 2px; } }
+
+.subatomic .sub-measure {
+  width: 100%;
+  margin-top: 12px;
+  border-color: #486358;
+  background: #1b332b;
+  color: var(--sub-lime);
+  font-size: 13px;
+}
+.sub-profile {
+  margin-top: 14px;
+  padding: 9px 12px 5px;
+  border: 1px solid #39594c;
+  background: #091a16;
+  border-radius: 10px;
+  color: var(--sub-muted);
+  font-size: 12px;
+}
+.sub-profile .sub-method { color: var(--sub-ink); font-size: 13px; }
+.sub-profile button { color: var(--sub-lime); font-size: 12px; padding: 2px 6px; }
+.sub-profile button[aria-label] { font-size: 20px; min-width: 32px; }
+.sub-profile select {
+  color: var(--sub-ink);
+  background: #19322b;
+  border: 1px solid var(--sub-line);
+  border-radius: 6px;
+  padding: 6px;
+  font-size: 14px;
+}
+.sub-range { margin: 7px 0; display: flex; gap: 5px; }
+.sub-range button { flex: 1; min-height: 30px; }
+.sub-range button[aria-pressed=true] { background: #254038; color: white; }
+.sub-trace { width: 100%; display: block; color: #a6e6ce; }
+.sub-trace text { fill: var(--sub-muted); font-size: 11px; }
+.sub-profile input { margin: 0 0 4px 21%; width: 79%; accent-color: var(--sub-lime); cursor: pointer; }
+.sub-profile output { display: block; font-size: 21px; font-weight: 500; color: var(--sub-ink); }
+.sub-profile strong { display: block; color: #ffbd95; }
+@media (max-width: 740px) {
+  .sub-tabs button:nth-child(3) { flex: 1.35; }
+}

@@ -100,18 +100,21 @@ describe('electrostatic preview', () => {
     expect(proton.potentialAt(1, 0, 0)).toBeCloseTo(14.399645, 5);
   });
 
-  it('uses only the neutral reference for cropped, periodic, disconnected or unsupported systems', () => {
+  it('distinguishes intentional neutral references from failed EEQ fits for existing callers', () => {
     const frame = molecule([8, 1], [0, 0, 0, 0.97, 0, 0], -1);
     expect(createElectronField(frame, 'neutral')).toMatchObject({ chargeModel: 'neutral', electronCount: 9 });
-    for (const example of [
-      { ...frame, periodic: true },
-      molecule([1, 9], [0, 0, 0, 30, 0, 0]),
-      molecule([118, 8], [0, 0, 0, 1.7, 0, 0]),
-      molecule([1, 1], [0, 0, 0, 0, 0, 0]),
-    ]) {
+    for (const [example, failure] of [
+      [{ ...frame, periodic: true }, undefined],
+      [molecule([1, 9], [0, 0, 0, 30, 0, 0]), 'disconnected'],
+      [molecule([118, 8], [0, 0, 0, 1.7, 0, 0]), 'unsupported'],
+      [molecule([1, 1], [0, 0, 0, 0, 0, 0]), 'coincident'],
+      [molecule([8, 1], [0, 0, 0, 0.96, 0, 0], 3), 'unstable'],
+    ] as const) {
       const field = createElectronField(example)!;
       expect(field.chargeModel).toBe('neutral');
       expect(field.charges).toEqual(Float64Array.of(0, 0));
+      expect(field.eeqFailure).toBe(failure);
+      expect(createElectronField(example, 'neutral')!.eeqFailure).toBeUndefined();
     }
   });
 });

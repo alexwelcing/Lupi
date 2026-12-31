@@ -2,6 +2,8 @@ import { EEQ } from './fieldParameters';
 
 const BOHR_ANGSTROM = 0.5291772109;
 
+export type EEQFailure = 'unsupported' | 'coincident' | 'disconnected' | 'unstable';
+
 // Abramowitz & Stegun 7.1.26, absolute error below 1.5e-7.
 function erf(x: number): number {
   const t = 1 / (1 + 0.3275911 * Math.abs(x));
@@ -51,10 +53,10 @@ function solve(a: Float64Array[], b: Float64Array, total: number): Float64Array 
  * between widely separated fragments by requiring a connected graph of
  * numerically significant coordination contributions.
  */
-export function equalize(numbers: number[], xyz: Float32Array, total: number): Float64Array | null {
+export function equalize(numbers: number[], xyz: Float32Array, total: number): Float64Array | EEQFailure {
   const n = numbers.length;
   const params = numbers.map(z => EEQ[z]);
-  if (params.some(p => !p)) return null;
+  if (params.some(p => !p)) return 'unsupported';
   const a = Array.from({ length: n }, () => new Float64Array(n));
   const coord = new Float64Array(n);
   const group = numbers.map((_, i) => i);
@@ -65,7 +67,7 @@ export function equalize(numbers: number[], xyz: Float32Array, total: number): F
       const d = Math.hypot(
         xyz[3*i] - xyz[3*j], xyz[3*i+1] - xyz[3*j+1], xyz[3*i+2] - xyz[3*j+2],
       );
-      if (d === 0) return null;
+      if (d === 0) return 'coincident';
       const r = d / BOHR_ANGSTROM;
       a[i][j] = erf(r / Math.hypot(width, params[j][3])) / r;
       if (r > 25) continue;
@@ -79,13 +81,13 @@ export function equalize(numbers: number[], xyz: Float32Array, total: number): F
       }
     }
   }
-  if (group.some(g => g !== group[0])) return null;
+  if (group.some(g => g !== group[0])) return 'disconnected';
   const b = coord.map((cn, i) => {
     const [chi, , kcn] = params[i];
     const capped = Math.log1p(Math.exp(8)) - Math.log1p(Math.exp(8 - cn));
     return -chi + kcn * capped / Math.sqrt(capped + 1e-14);
   });
   const q = solve(a, b, total);
-  if (!q || q.some((value, i) => !Number.isFinite(value) || value > numbers[i])) return null;
+  if (!q || q.some((value, i) => !Number.isFinite(value) || value > numbers[i])) return 'unstable';
   return q;
 }

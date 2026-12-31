@@ -2,52 +2,58 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ELEMENT_DATA, type Frame } from '@atlas/core';
 import { MAX_FIELD_ATOMS, particleTotals } from '@atlas/core/subatomic';
 import { useStore, type LoadedFile } from '../store';
+import { AxisProfile } from './AxisProfile';
 import { EnvironmentControls } from './EnvironmentControls';
 import { FieldStage, Legend } from './FieldStage';
-import { regionFor, type Fields, type Layer, type Region } from './data';
+import { regionFor, type Fields, type Layer, type Region, type Site, type Vec3 } from './data';
 import { calculate, fieldRequest, orbitalCount, rhizoAvailable, spinFits, suggestedSpin } from './rhizo';
 import './subatomic.css';
 
 const layers = [
-  ['cloud', 'Electrons'], ['potential', 'Potential'], ['deformation', 'Bonding'], ['nucleus', 'Nucleus'],
+  ['cloud', 'Electrons'], ['potential', 'Potential'], ['deformation', 'Density change'], ['nucleus', 'Nucleus'],
 ] as const;
 
 const descriptions: Record<Layer, string> = {
   cloud: 'Brighter regions contain more projected electron density. Each dot samples the cloud. Electrons have no fixed paths.',
   nucleus: 'Protons set the element. Neutrons distinguish its isotopes. The packing is illustrative, with the nucleus greatly enlarged.',
   potential: 'For a positive test charge, blue means lower energy and orange higher energy than at infinity. Force points down the potential gradient.',
-  deformation: 'Green shows electron gain and pink shows loss relative to spherical neutral atoms in the same HF basis. Accumulation between nuclei can indicate electron sharing.',
+  deformation: 'Molecular density minus spherical neutral atoms in the same basis. Green shows gain, pink loss. Changing the basis can reverse the sign. This map cannot measure bond strength.',
 };
 
-function useReference(region: Region | null, charge: number) {
-  const [result, setResult] = useState<{ region: Region; charge: number; fields: Fields | null }>();
+function useReference(region: Region | null, charge: number, mode: 'auto' | 'neutral') {
+  const [result, setResult] = useState<{ region: Region; charge: number; mode: typeof mode; fields: Fields | null; reason?: string }>();
   useEffect(() => {
     if (!region?.angstrom) return;
     let worker: Worker;
     try {
       worker = new Worker(new URL('./reference.worker.ts', import.meta.url), { type: 'module' });
     } catch {
-      setResult({ region, charge, fields: null });
+      setResult({ region, charge, mode, fields: null });
       return;
     }
     const fail = () => {
-      setResult({ region, charge, fields: null });
+      setResult({ region, charge, mode, fields: null });
       worker.terminate();
     };
     worker.onerror = fail;
     worker.onmessage = ({ data }) => {
       if (!data) return fail();
-      if (data.points) setResult({ region, charge, fields: data });
+      if (data.abstained) {
+        setResult({ region, charge, mode, fields: null, reason: data.reason });
+        worker.terminate();
+        return;
+      }
+      if (data.points) setResult({ region, charge, mode, fields: data });
       if (data.grid) {
-        setResult(previous => previous?.fields && previous.region === region && previous.charge === charge
+        setResult(previous => previous?.fields && previous.region === region && previous.charge === charge && previous.mode === mode
           ? { ...previous, fields: { ...previous.fields, grid: data.grid } } : previous);
         worker.terminate();
       }
     };
-    worker.postMessage({ region, charge });
+    worker.postMessage({ region, charge, mode });
     return () => worker.terminate();
-  }, [region, charge]);
-  return result?.region === region && result?.charge === charge ? result?.fields : undefined;
+  }, [region, charge, mode]);
+  return result?.region === region && result?.charge === charge && result.mode === mode ? result : undefined;
 }
 
 function eligibility(region: Region) {
@@ -105,7 +111,10 @@ function Inspector({ frame }: { frame: Frame }) {
   const [compare, setCompare] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   const validCount = Number.isSafeInteger(electrons) && electrons >= 0;
-  const reference = useReference(validCount ? region : null, charge);
+  const [pin, setPin] = useState<{ from: Site; at: Vec3 }>();
+  const [neutral, setNeutral] = useState(false);
+  const preview = useReference(validCount ? region : null, charge, neutral ? 'neutral' : 'auto');
+  const reference = preview?.fields;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -130,11 +139,13 @@ function Inspector({ frame }: { frame: Frame }) {
   const blocked = eligibility(region);
   const orbitals = orbitalCount(region);
   const invalid = !Number.isInteger(charge) || Math.abs(charge) > 8 || !spinFits(electrons, multiplicity, orbitals);
-  const single = region.sites.length === 1;
+  const showProfile = !compare && solution?.calculationId && region.sites.length > 1;
+  const comparable = layer === 'potential' || layer === 'cloud';
 
   function resetResult() {
     inFlight.current?.abort();
     setSolution(null);
+    setNeutral(false);
     setCompare(false);
     setPending(false);
     setError('');
@@ -179,11 +190,11 @@ function Inspector({ frame }: { frame: Frame }) {
                 }
                 setRequested(id);
               }}>
-              {single && id === 'deformation' ? 'Change' : name}
+              {name}
             </button>
           ))}
         </div>
-        <FieldStage region={region} selected={selected} select={select} fields={fields ?? null} layer={layer} />
+        <FieldStage region={region} selected={selected} select={select} fields={fields ?? null} layer={layer} pin={showProfile ? pin : undefined} />
       </div>
       <aside className="sub-panel" aria-label="Subatomic details">
         <div className="sub-selected">
@@ -212,17 +223,25 @@ function Inspector({ frame }: { frame: Frame }) {
             {layer !== 'nucleus' && fields?.grid && <span>{fields.grid.step.toFixed(2)} Å grid</span>}
           </div>
           <Legend layer={layer} />
-          <p>{single && layer === 'deformation'
-            ? 'Green shows electron gain and pink shows loss relative to the spherical neutral atom. Charge and orbital populations can both contribute.'
-            : descriptions[layer]}</p>
+          <p>{descriptions[layer]}</p>
           {layer !== 'nucleus' && region.cropped &&
             <p>Showing the nearest {region.sites.length} sites, including the selected atom. No periodic images.</p>}
           {layer !== 'nucleus' && fields && <div className="sub-source">{fields.method}</div>}
-          {reference === null && <p role="status">The atomic reference could not be built.</p>}
+          {showProfile && (layer === 'deformation' || layer === 'potential') && (
+            <AxisProfile key={solution.calculationId + ':' + index} selected={selected} region={region}
+              fields={solution} layer={layer} charge={charge} spin={multiplicity} onPin={setPin}
+              onExpired={() => { resetResult(); setError('Solved density expired. Calculate again to measure another axis.'); }} />
+          )}
+          {preview?.reason && !solution && <>
+            <p role="status">Atomic preview paused. {preview.reason}</p>
+            <button type="button" className="sub-measure" onClick={() => setNeutral(true)}>Use neutral free atoms</button>
+          </>}
+          {neutral && !solution && <button type="button" className="sub-measure" onClick={() => setNeutral(false)}>Return to charge fit</button>}
+          {reference === null && !preview?.reason && !solution && <p role="status">The atomic reference could not be built.</p>}
         </section>
         <section className="sub-section" ref={calculation} tabIndex={-1} aria-label="Molecular fields">
           <div className="sub-method">Molecular fields
-            <span>{solution ? 'Converged' : 'Lupine Rhizo'}</span>
+            <span>{solution ? 'SCF converged' : 'Lupine Rhizo'}</span>
           </div>
           {blocked ? <p>{blocked}</p> : (
             <>
@@ -242,16 +261,17 @@ function Inspector({ frame }: { frame: Frame }) {
               {solution ? (
                 <>
                   <p>Electronic + nuclear energy {solution.energyHartree?.toFixed(6)} Eₕ{solution.cached && ' · cached'}</p>
-                  <button type="button" className="sub-run" onClick={() => {
-                    if (!compare && layer === 'deformation') setRequested('cloud');
-                    setCompare(!compare);
-                  }}>{compare ? 'Show calculated fields' : 'Compare atomic reference'}</button>
+                  {comparable && reference && <button type="button" className="sub-run" onClick={() => setCompare(!compare)}>
+                    {compare ? 'Show calculated fields' : 'Show atomic reference'}
+                  </button>}
+                  {comparable && preview?.reason && <p>Atomic preview unavailable. {preview.reason}</p>}
+                  {layer === 'deformation' && <p>Minimal basis · fixed geometry. Check spin and basis before interpreting a feature.</p>}
                 </>
               ) : (
                 <>
                   {pending ? <p role="status">Rhizo is solving this geometry. Larger structures can take several minutes. You can keep exploring the reference.</p> :
                     online === false ? <p role="status">Rhizo is offline. Connect the field service to calculate molecular density changes.</p> :
-                    <p>To see the density change, send elements, positions, charge and spin to Rhizo for a Hartree–Fock calculation.
+                    <p>Send elements, positions, charge and spin to Rhizo for a fixed-geometry Hartree–Fock calculation (STO-3G).
                       {spin === null && ' ' + assumed.note + ' Check before running.'}</p>}
                   {invalid && <p role="alert">Check charge, spin and orbital capacity.</p>}
                   {error && <p role="alert">{error}</p>}
@@ -271,8 +291,8 @@ function Inspector({ frame }: { frame: Frame }) {
         <details className="sub-notes">
           <summary>Model and limits</summary>
           <p>All {frame.natoms.toLocaleString()} sites in the source frame contribute {totals.protons.toLocaleString()} protons and {totals.neutrons.toLocaleString()} neutrons{totals.assumedIsotopes ? ' with example isotopes' : ''}. Electron counts apply to the whole frame, including hidden atoms.</p>
-          <p>The atomic reference adds spherical free-atom densities, scaled by estimated charges when available. Neutral references ignore net charge. They omit orbital sharing. Rhizo computes its own neutral atoms for the Bonding layer.</p>
-          <p>Rhizo uses a minimal STO-3G basis for an isolated molecule at fixed geometry. Up to 96 atoms, H–I, 300 orbitals and 24 Å per axis, subject to memory limits. Relativistic effects are omitted. Check spin, especially for radicals and metals. Weak binding and anions need care.</p>
+          <p>The atomic reference adds spherical free-atom densities, scaled by estimated charges when available. Neutral references ignore net charge. They omit orbital sharing. Rhizo computes its own neutral atoms for the density change. Direct readings evaluate this same solved density and its Coulomb integrals. The grid potential uses an auxiliary fit, so differences include both fitting and interpolation.</p>
+          <p>Rhizo uses a minimal STO-3G basis for an isolated molecule at fixed geometry. Convergence alone cannot identify a ground state. Up to 96 atoms, H–I, 300 orbitals and 24 Å per axis, subject to memory limits. Relativistic effects are omitted. Check spin, especially for radicals and metals. Weak binding and anions need care.</p>
           <p>Field slices use a nonlinear colour scale and interpolate a finite grid. Values near nuclei are poorly resolved. Density changes and potentials are not bond energies.</p>
           <a href="/datasets/subatomic/NOTICE.txt" target="_blank" rel="noreferrer">Atomic data and credits ↗</a>
         </details>
