@@ -1,8 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
-import { audienceScriptPlugin, fiberCataloguePlugin, reactPerformanceTrackGuardPlugin, resolveLupiBrowserBuildSha } from './vite.config';
+import { audienceScriptPlugin, fiberCataloguePlugin, homeMarkupPlugin, reactPerformanceTrackGuardPlugin, resolveLupiBrowserBuildSha } from './vite.config';
 
 const HEAD_SHA = '0123456789abcdef0123456789abcdef01234567';
 const OTHER_SHA = '89abcdef0123456789abcdef0123456789abcdef';
+
+describe('Home markup', () => {
+  it('ships a string with the live shell’s hydration boundaries and no browser imports', async () => {
+    const plugin = homeMarkupPlugin('build');
+    const id = plugin.resolveId('virtual:lupi-home')!;
+    expect(plugin.resolveId('@atlas/ui/LandingShell')).toBeUndefined();
+    expect(await homeMarkupPlugin('serve').load(id)).toBe('export default "";');
+    const code = (await plugin.load(id))!;
+    const html = JSON.parse(code.slice('export default '.length, -1));
+    expect(html).toContain('<main id="main"');
+    expect(html).toContain('id="dropzone"');
+    expect(html).toContain('<!--&-->');
+    expect(html).toContain('<!--/&-->');
+    expect(html).not.toContain('<script');
+  }, 15_000);
+});
 
 describe('Fiber catalogue', () => {
   it('narrows only the renderer support namespace and never the catalogue’s own imports', () => {

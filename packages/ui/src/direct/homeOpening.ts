@@ -1,6 +1,6 @@
 import { moleculeRaster } from '@atlas/scene/moleculeRaster';
 import { centreFrontAtom, computeFuseHops, fuseEdgeParams } from '../ink/fuseHops';
-import { glidesAnimate, subscribeComfort } from '../motion/comfort';
+import { glidesAnimate, subscribeComfort } from '../motion/comfortState';
 import { INK_TOON, InkToonPalette } from '../moleculePage/ink';
 import type { RelayBaton } from '../relay/baton';
 import type { DirectStructure } from './model';

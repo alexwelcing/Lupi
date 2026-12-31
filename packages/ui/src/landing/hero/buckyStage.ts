@@ -21,7 +21,7 @@
  */
 import { wrapAngle } from 'math';
 import { MOTION, createSpring1, isSettled, springTo } from '@atlas/core/motion';
-import { coastEnabled, getComfort, subscribeComfort } from '../../motion/comfort';
+import { coastEnabled, getComfort, subscribeComfort } from '../../motion/comfortState';
 import { C60_HERO, type C60HeroDetent } from './c60Hero.data';
 
 export type Vec3 = [number, number, number];

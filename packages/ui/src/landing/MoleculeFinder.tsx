@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CHIPS } from './finderChips';
 import { OMOL25_NEUTRAL_VALIDATION_ROWS } from '@atlas/core/omol25';
 import { useStore } from '../store';
@@ -22,8 +22,11 @@ import {
   type OmolPickMatches,
 } from './omolPicks';
 // The relay stage registers itself here, in the landing chunk (no three).
-import '../relay/stage';
+import { setRelayFovReader } from '../relay/stage';
+import { InkImage } from './InkImage';
 import './finder-explore.css';
+
+setRelayFovReader(() => useStore.getState().cameraFov);
 
 /**
  * The landing page's first fast path: one search box, results on the first
@@ -213,7 +216,9 @@ function finderRowContent(result: FinderResult) {
     result.kind === 'local' ? inkTileSrc(result.molecule.id) : result.kind === 'omol' ? result.pick.ink : null;
   return (
     <>
-      {ink ? (
+      {ink && result.kind === 'local' ? (
+        <InkImage className="ink-tile" id={result.molecule.id} size={40} />
+      ) : ink ? (
         <img className="ink-tile" src={ink} alt="" width="40" height="40" loading="lazy" decoding="async" />
       ) : result.kind === 'local' && result.molecule.image ? (
         <img src={result.molecule.image} alt="" width="40" height="40" loading="lazy" decoding="async" />
@@ -333,6 +338,16 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
     setRemote([]);
     if (panelRef.current) panelRef.current.scrollTop = 0;
   };
+
+  // A focused server-rendered field may already contain a query. Adopt its
+  // live value without replacing the node or moving the keyboard focus.
+  useLayoutEffect(() => {
+    const value = inputRef.current?.value;
+    if (value) {
+      setText(value);
+      setShowList(true);
+    }
+  }, []);
 
   const clear = () => {
     inputRef.current?.focus();

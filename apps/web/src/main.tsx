@@ -1,13 +1,12 @@
-import './styles/global.css';
 import { onFirstFrame } from '@atlas/ui/relay/firstFrame';
 import { RendererFallbackContext, type OpeningSurface } from '@atlas/ui/relay/rendererFallback';
 import { directModelUrl } from '@atlas/ui/direct/modelUrl';
 import { peekBaton } from '@atlas/ui/relay/baton';
 import type { MountViewer } from '@atlas/ui/viewer/useBrowseSession';
 import type { DirectViewRequest } from '@atlas/ui/direct/handoff';
-import { createRoot, type Root } from 'react-dom/client';
+import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { Suspense, type ReactNode } from 'react';
-import { loadApp } from '@atlas/ui/App';
+import { loadApp } from './loadApp';
 import {
   currentHashRoute,
   currentPathRoute,
@@ -83,7 +82,7 @@ declare global {
 }
 
 const rootElement = document.getElementById('root')!;
-const root = (window.__lupiReactRoot ??= createRoot(rootElement));
+let root: Root;
 
 function withSplash(node: ReactNode) {
   return <Suspense fallback={<Splash />}>{node}</Suspense>;
@@ -193,6 +192,25 @@ const openFromHome: MountViewer = async (render, state) => {
   }
 };
 
+/** Adopt the built Home DOM, including the focused search box and open disclosures. */
+export function hydrateHome(
+  LandingShell: typeof import('@atlas/ui/LandingShell').LandingShell,
+  ready: (enter: () => void) => void,
+  opening?: DirectViewRequest & { close(): void },
+) {
+  const enter: MountViewer = (render, state) => {
+    const first = opening;
+    opening = undefined;
+    if (first?.isCurrent?.()) void promote(first, render);
+    else void openFromHome(render, state);
+  };
+  root = window.__lupiReactRoot = hydrateRoot(rootElement,
+    <LandingShell onEnterViewer={enter} onPrefetchViewer={prefetchViewer} onReady={start => {
+      if (!opening?.isCurrent?.()) opening = undefined;
+      ready(start);
+    }} />);
+}
+
 async function mountLanding() {
   try {
     const mod = await import('@atlas/ui/LandingShell');
@@ -249,13 +267,15 @@ async function mountEducation(kind: NonNullable<typeof educationKind>) {
 }
 
 /** The gallery surface remains in front until the exact trajectory has painted. */
-async function promote(opening: DirectViewRequest & { close(): void }) {
+async function promote(opening: DirectViewRequest & { close(): void }, render: (node: ReactNode) => void = node => root.render(node)) {
   try {
     const [viewer, handoff] = await Promise.all([loadApp(), import('@atlas/ui/direct/handoff')]);
+    if (opening.isCurrent && !opening.isCurrent()) return;
     const file = await handoff.prepareDirectView(opening);
+    if (opening.isCurrent && !opening.isCurrent()) return;
     if (!file) {
       opening.close();
-      return mountViewer();
+      return mountViewer(render);
     }
     const finish = (key?: object) => {
       if (key && key !== file) return;
@@ -268,19 +288,21 @@ async function promote(opening: DirectViewRequest & { close(): void }) {
     const fallback: { current: OpeningSurface | null } = { current: { id: opening.id, close: finish } };
     const stop = onFirstFrame(finish);
     const timeout = window.setTimeout(finish, 12_000);
-    root.render(withSplash(
+    render(withSplash(
       <RendererFallbackContext.Provider value={fallback}>
         <viewer.default />
       </RendererFallbackContext.Provider>,
     ));
   } catch (error) {
+    if (opening.isCurrent && !opening.isCurrent()) return;
     opening.close();
     console.warn('[lupi] Retrying with the regular viewer', error);
-    await mountViewer();
+    await mountViewer(render);
   }
 }
 
 export function start(opening?: DirectViewRequest & { close(): void }) {
+  root = window.__lupiReactRoot ??= createRoot(rootElement);
   if (opening) return promote(opening);
   if (libraryRedirect) {
     window.location.replace(libraryRedirect);

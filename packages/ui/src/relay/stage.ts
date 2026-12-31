@@ -23,14 +23,14 @@
  *   and is removed outright on pagehide.
  *
  * The layer lives on document.body, so it survives `root.render` of the
- * viewer. Registered with the baton's relay registry at module load; the
- * landing chunk imports it through MoleculeFinder, so it never pulls three.
+ * viewer. Registered with the baton's relay registry at module load so a
+ * gallery click can start the drawing before the viewer or React arrives.
  */
-import { ELEMENT_DATA } from '@atlas/core';
+import { ELEMENT_DATA } from '@atlas/core/elements';
 import { MOTION, stepResponse } from '@atlas/core/motion';
-import { DEFAULT_CAMERA_FIT_PADDING } from '../cameraFit';
-import { useStore } from '../store';
-import { getComfort, glidesAnimate } from '../motion/comfort';
+import { fitSphere } from '../camera/fitSphere';
+import { cameraPreferences, readSettingsStorage } from '../settingsStorage';
+import { getComfort, glidesAnimate } from '../motion/comfortState';
 import { buckyStageSizeFor, createBuckyStage, type BuckyStage } from '../landing/hero/buckyStage';
 import { C60_HERO } from '../landing/hero/c60Hero.data';
 import { registerRelayImpl, setBaton, type RelayBaton } from './baton';
@@ -90,15 +90,24 @@ function c60ViewerFit(width: number, height: number): { distance: number; pxPerA
   return viewerFitFor(width, height, C60_HALF_DIAGONAL + (ELEMENT_DATA[6]?.displayRadius ?? 0.38));
 }
 
+function storedFov() {
+  const settings = readSettingsStorage();
+  return cameraPreferences(settings?.persist ? settings.delta : {}).cameraFov;
+}
+
+let readFov = storedFov;
+
+/** The hydrated UI supplies live camera changes, including unsaved ones. */
+export function setRelayFovReader(reader = storedFov) {
+  readFov = reader;
+}
+
 /** The same fit for any molecule, from its content radius before padding (Å). */
 function viewerFitFor(width: number, height: number, contentRadius: number): { distance: number; pxPerAngstrom: number } {
-  const fov = useStore.getState().cameraFov;
-  const vertical = ((Number.isFinite(fov) && fov > 0 ? fov : 50) * Math.PI) / 360;
-  const horizontal = Math.atan(Math.tan(vertical) * (width / height));
+  const { distance, verticalHalfFovRadians: vertical, horizontalHalfFovRadians: horizontal } =
+    fitSphere(contentRadius, readFov(), width / height);
   const limiting = Math.min(vertical, horizontal);
   const limitingPx = (horizontal < vertical ? width : height) / 2;
-  const padded = Math.max(1e-3, contentRadius) * DEFAULT_CAMERA_FIT_PADDING;
-  const distance = padded / Math.sin(limiting);
   return { distance, pxPerAngstrom: limitingPx / (distance * Math.tan(limiting)) };
 }
 

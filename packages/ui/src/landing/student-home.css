@@ -918,6 +918,8 @@ img.ink-tile[data-lit] {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.site-more > button[aria-expanded='false'] path:last-child,
+.site-more > button[aria-expanded='true'] path:first-child,
 .site-more > button.site-tool, #site-links nav { display: none; }
 @media (max-width: 800px) {
   .student-header {

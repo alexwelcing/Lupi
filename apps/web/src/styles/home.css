@@ -1,0 +1,13 @@
+/* The viewer design system loads only on activation. Match its reset here. */
+:where(:root) {
+  --font-mono: 'IBM Plex Mono', 'SF Mono', 'Fira Code', 'Consolas', monospace;
+}
+
+:where(.student-home, .student-home *) {
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root[aria-busy="true"] :where(.wall-grid a, .finder-submit, #dropzone button, .bucky-hero__stage) { cursor: progress; }

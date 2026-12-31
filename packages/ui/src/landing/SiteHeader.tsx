@@ -1,36 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { siteMenu } from './siteControls';
 import { LupiAgentDock } from '../LupiAgentDock';
 
 export type SiteSection = 'home' | 'omol25' | 'library' | 'scan';
 
 export function SiteHeader({ current }: { current: SiteSection }) {
   const home = current === 'home' ? '' : '/';
-  const [expanded, setExpanded] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!expanded) return;
-    const close = (event: Event) => {
-      if (!menu.current?.contains(event.target as Node) && !menu.current?.querySelector('[aria-expanded="true"][aria-haspopup]')) {
-        setExpanded(false);
-      }
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || menu.current?.querySelector('[aria-expanded="true"][aria-haspopup]')) return;
-      setExpanded(false);
-      trigger.current?.focus();
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('focusin', close);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('focusin', close);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [expanded]);
-
   const links = (
     <>
       <a href="/" aria-current={current === 'home' ? 'page' : undefined}>Home</a>
@@ -71,22 +45,21 @@ export function SiteHeader({ current }: { current: SiteSection }) {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19V6q0-2 2-2h5l3 3h7q2 0 2 2v1M2 19h17l3-9H5Z" /></svg>
         Open a file
       </a>
-      <div className="site-more" ref={menu}>
+      <div className="site-more" ref={siteMenu}>
         <button
-          ref={trigger}
           type="button"
           className="site-tool"
           aria-controls="site-links"
-          aria-expanded={expanded}
+          aria-expanded="false" suppressHydrationWarning
           aria-label="More options"
-          onClick={() => setExpanded(on => !on)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d={expanded ? 'M5 5l14 14M5 19 19 5' : 'M3 5h18M3 12h18M3 19h18'}/>
+            <path d="M3 5h18M3 12h18M3 19h18"/>
+            <path d="M5 5l14 14M5 19 19 5"/>
           </svg>
         </button>
-        <div id="site-links" data-expanded={expanded}>
-          <nav aria-label="More" onClick={() => setExpanded(false)}>
+        <div id="site-links" data-expanded="false" suppressHydrationWarning>
+          <nav aria-label="More">
             {links}
             <a href="https://github.com/alexwelcing/Lupi">GitHub →</a>
           </nav>

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { prepareParserWorker } from '@atlas/parsers/parserWorker';
 import { useStore } from '../store';
-import { useNearViewport } from './useNearViewport';
 
 function prepareImport() {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
@@ -13,7 +12,6 @@ function prepareImport() {
 export function DropZoneSection() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
-  const [sectionRef, visible] = useNearViewport<HTMLDivElement>('0px');
   const loading = useStore(state => state.loading);
   const loadProgress = useStore(state => state.loadProgress);
   const error = useStore(state => state.error);
@@ -180,7 +178,6 @@ export function DropZoneSection() {
   return (
     <section
       id="dropzone"
-      ref={sectionRef}
       style={{
         // The Melancholia "Part Two" heading sits directly above; this section
         // is only the drop target, so it opens with negative top padding to
@@ -195,9 +192,6 @@ export function DropZoneSection() {
           maxWidth: 720,
           margin: '0 auto',
           textAlign: 'center',
-          opacity: visible ? 1 : 0,
-          transform: visible ? 'translateY(0)' : 'translateY(30px)',
-          transition: 'all 0.8s ease-out',
         }}
       >
         <input

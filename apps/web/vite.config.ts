@@ -1,6 +1,8 @@
 import { directControls } from './directControls';
 import { MOLECULE_PAGE_IDS } from '../../packages/ui/src/moleculePage/pages';
-import { defineConfig, normalizePath, type Plugin } from 'vite';
+import { createServer, defineConfig, normalizePath, type Plugin } from 'vite';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { TRACKER_SOURCE } from '../mcp-worker/src/audience-tracker';
 import { minify } from 'terser';
 import { tsImport } from 'tsx/esm/api';
@@ -13,6 +15,49 @@ import fs from 'fs';
 import { execFileSync } from 'node:child_process';
 
 const FULL_GIT_SHA_PATTERN = /^[0-9a-f]{40}$/i;
+
+const webResolve = {
+  dedupe: ['three', '@react-three/fiber', '@react-three/drei', '@react-three/tsl', 'react', 'react-dom', 'zustand'],
+  alias: {
+    '@atlas/core': path.resolve(__dirname, '../../packages/core/src'),
+    '@atlas/parsers': path.resolve(__dirname, '../../packages/parsers/src'),
+    'atlas-parsers': path.resolve(__dirname, '../../packages/parsers/pkg'),
+    '@atlas/renderer': path.resolve(__dirname, '../../packages/renderer/src'),
+    '@atlas/scene': path.resolve(__dirname, '../../packages/scene/src'),
+    '@atlas/ui': path.resolve(__dirname, '../../packages/ui/src'),
+  },
+};
+
+/** Only Home requests this string. The same index.html also serves viewer links. */
+export function homeMarkupPlugin(command: 'build' | 'serve') {
+  const name = 'virtual:lupi-home';
+  const resolved = '\0' + name;
+  return {
+    name: 'lupi-home-markup',
+    resolveId(id: string) {
+      if (id === name) return resolved;
+    },
+    async load(id: string) {
+      if (id !== resolved) return;
+      // Vite resolves imports in dead branches in dev. Keep HMR on the live tree.
+      if (command === 'serve') return 'export default "";';
+      // Use Vite's JSX, CSS and import.meta.env handling in memory, without
+      // loading this config again, opening a port or starting a file watcher.
+      const server = await createServer({
+        configFile: false, root: __dirname, publicDir: false, appType: 'custom',
+        resolve: webResolve, optimizeDeps: { noDiscovery: true },
+        server: { middlewareMode: true, hmr: false, watch: null },
+      });
+      try {
+        const { LandingShell } = await server.ssrLoadModule('@atlas/ui/LandingShell');
+        const html = renderToString(createElement(LandingShell, { onEnterViewer() {} }));
+        return `export default ${JSON.stringify(html)};`;
+      } finally {
+        await server.close();
+      }
+    },
+  } satisfies Plugin;
+}
 
 /** Limit only Fiber's dynamic catalogue. Renderers, shaders, exporters and
  * the catalogue itself still import from the same unmodified Three module. */
@@ -350,6 +395,7 @@ function moleculePagesPlugin() {
       const poses = pages.map(p => [...p.pose, p.inkRadius, p.fit]);
       return { define: {
         __LUPI_INK_TILES__: JSON.stringify(poses),
+        __LUPI_PAGE_IDS__: JSON.stringify(MOLECULE_PAGE_IDS.join(' ')),
       } };
     },
     configureServer(server: any) {
@@ -518,6 +564,7 @@ export default defineConfig(({ command }) => ({
   // resolve from the site root after the server falls back to index.html.
   base: '/',
   plugins: [
+    homeMarkupPlugin(command),
     fiberCataloguePlugin(),
     reactPerformanceTrackGuardPlugin(),
     audienceScriptPlugin(),
@@ -540,17 +587,7 @@ export default defineConfig(({ command }) => ({
     format: 'es',
     plugins: () => [wasm(), topLevelAwait()],
   },
-  resolve: {
-    dedupe: ['three', '@react-three/fiber', '@react-three/drei', '@react-three/tsl', 'react', 'react-dom', 'zustand'],
-    alias: {
-      '@atlas/core': path.resolve(__dirname, '../../packages/core/src'),
-      '@atlas/parsers': path.resolve(__dirname, '../../packages/parsers/src'),
-      'atlas-parsers': path.resolve(__dirname, '../../packages/parsers/pkg'),
-      '@atlas/renderer': path.resolve(__dirname, '../../packages/renderer/src'),
-      '@atlas/scene': path.resolve(__dirname, '../../packages/scene/src'),
-      '@atlas/ui': path.resolve(__dirname, '../../packages/ui/src'),
-    },
-  },
+  resolve: webResolve,
   optimizeDeps: {
     exclude: ['atlas-parsers'],
     // drei 11's `/webgpu` entry uses top-level await. Dependency pre-bundling
@@ -568,6 +605,7 @@ export default defineConfig(({ command }) => ({
     // Spend the extra minification time once on the build runner. This
     // shrinks both the first interactive view and the deferred WebGPU code.
     minify: 'terser',
+    terserOptions: { compress: { passes: 2 } },
     sourcemap: false,
     // Kept tight on purpose: a chunk over this size is a signal to split, not
     // something to silence. (Was 3000, which hid the 2.6MB App chunk entirely.)
@@ -583,6 +621,13 @@ export default defineConfig(({ command }) => ({
         daily: path.resolve(__dirname, 'daily.html'),
       },
       output: {
+        // Each dynamic import embeds its dependency filenames in the caller.
+        // Keep the entry points and the molecule page's preload groups named.
+        chunkFileNames: ({ name, isDynamicEntry }) =>
+          isDynamicEntry || /^(vendor-|App$|openMolecule$|store$)/.test(name)
+            ? 'assets/[name]-[hash].js' : 'assets/[hash].js',
+        assetFileNames: asset => asset.names.some(name => name.endsWith('.css') && !/^(App|openMolecule|vendor-)/.test(name))
+          ? 'assets/[hash][extname]' : 'assets/[name]-[hash][extname]',
         manualChunks(id) {
           // Vite's dynamic-import preload helper (__vitePreload) is imported by
           // the entry AND every dynamic chunk, so Rollup hoists it to a shared
@@ -598,8 +643,15 @@ export default defineConfig(({ command }) => ({
               /\/(camera\/fitSphere|hooks\/mobile|settingsStorage|relay\/baton|direct\/bridge)\.ts$/.test(id)) {
             return 'vendor-preload';
           }
+          // The live tile relay needs preview URLs without React or routing.
+          if (/\/relay\/(preview\.ts|firstFrame\.ts|relay\.css)$/.test(id)) return 'relay-preview';
+          // These small controllers always run together on Home. Keep the
+          // shared motion math separate for viewers that never visit Home.
+          if (/\/landing\/(hero\/(preview|buckyStage|c60Hero\.data)|inkImages|siteControls)\.ts$/.test(id)) {
+            return 'home-controls';
+          }
           // Keep the React relay and routing helpers out of direct links.
-          if (/\/(viewer\/viewerRoutes|relay\/(firstFrame|rendererFallback|preview|RelayPlate))\.tsx?$/.test(id)) {
+          if (/\/(viewer\/viewerRoutes|relay\/(rendererFallback|RelayPlate))\.tsx?$/.test(id)) {
             return 'viewer-routing';
           }
           // Keep the reusable camera and raster code in one network request.

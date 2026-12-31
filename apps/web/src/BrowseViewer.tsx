@@ -1,5 +1,5 @@
 import { Suspense, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { loadApp } from '@atlas/ui/App';
+import { loadApp } from './loadApp';
 import { waitForBridge } from '@atlas/ui/direct/bridge';
 import type { DirectCommand, DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { localMolecule, galleryMolecule } from '@atlas/ui/direct/localFile';

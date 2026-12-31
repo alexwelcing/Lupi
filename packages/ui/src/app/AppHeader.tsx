@@ -7,7 +7,8 @@ import './headerPanels.css';
 import { useStore } from '../store';
 import { SavedViewButton } from '../SavedViewButton';
 import { LupiAgentDock } from '../LupiAgentDock';
-import { moleculePageIdFor, moleculePagePath } from '../moleculePage/pages';
+import { moleculePagePath } from '../moleculePage/pages';
+import { moleculePageIdFor } from '../moleculePage/pageLookup';
 import type { HeaderCommand } from '../direct/handoff';
 
 export const AppHeader = memo(function AppHeader({
