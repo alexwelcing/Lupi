@@ -38,7 +38,8 @@ function makeSurface(width: number, height: number) {
     canvas, ctx, buffer, image, label, point: new Vector3(),
     hide() { canvas.remove(); label.remove(); },
     lastView: new Matrix4(), lastProjection: new Matrix4(),
-    initialized: false, until: 0, busy: false, locked: 0, level: 0, fastFrames: 0, drawing: false,
+    initialized: false, until: 0, busy: false, stationary: 0,
+    locked: 0, level: 0, fastFrames: 0, drawing: false,
   };
 }
 
@@ -121,9 +122,17 @@ export function NavigationLayer({
     // current image for that short interval. A stationary finger must not
     // hide selections, field changes or a finished refinement indefinitely.
     const busy = active();
-    if (busy && (changed || !surface.busy)) surface.until = Math.max(surface.until, now + 165);
+    if (busy && (changed || !surface.busy)) {
+      surface.until = Math.max(surface.until, now + 210);
+      surface.stationary = 0;
+    } else {
+      surface.stationary++;
+    }
     surface.busy = busy;
-    if (!prepared.levels || surface.locked || now >= surface.until) return;
+    // A stalled browser can resume animation frames before delivering its
+    // queued pointer events. A single long frame is not evidence of rest.
+    const settled = now >= surface.until && (!busy || surface.stationary >= 5);
+    if (!prepared.levels || surface.locked || settled) return;
     // Keep the old presentation on a press. No visual jump before a drag.
     if (!surface.canvas.isConnected) surface.level = surface.fastFrames >= 12 ? 1 : 0;
     const cells = prepared.levels[surface.level];

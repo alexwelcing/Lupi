@@ -192,7 +192,8 @@ async function perform(cdp, gesture, { x, y, width }, origin) {
   } finally {
     clearTimeout(timer);
   }
-  return { start: inputs[0], end: inputs.at(-1), sent: inputs.length };
+  const maxDispatchGapMs = Math.max(...inputs.slice(1).map((time, i) => time - inputs[i]));
+  return { start: inputs[0], end: inputs.at(-1), sent: inputs.length, maxDispatchGapMs };
 }
 
 const delta = (a, b) => a.map((v, i) => v - b[i]);
@@ -206,7 +207,7 @@ function percentile(values, p) {
   return round([...values].sort((a, b) => a - b)[Math.ceil(p * values.length) - 1]);
 }
 
-function summarize(gesture, { frames, input, start, end, sent, paints }) {
+function summarize(gesture, { frames, input, start, end, sent, paints, maxDispatchGapMs }) {
   const a = frames[0],
     b = frames.at(-1);
   const rotation = gesture === 'rotate' || gesture === 'drag';
@@ -243,6 +244,7 @@ function summarize(gesture, { frames, input, start, end, sent, paints }) {
   const drift = rotation ? norm(delta(a.target, b.target)) / radius(a) : norm(delta(direction(a), direction(b)));
   return {
     gesture,
+    maxDispatchGapMs,
     motionPaints: paints.length,
     drawP95Ms: percentile(paints.map((p) => p.drawMs).filter(Number.isFinite), 0.95),
     firstPaintMs: firstPaint ? round(firstPaint.t - start) : null,
