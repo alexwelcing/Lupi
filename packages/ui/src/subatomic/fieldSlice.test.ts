@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { createNeutralGrid } from '@atlas/core/subatomic';
 import { detailQueue, fieldSlice, OVERLAY_STYLES, RAMPS, RAMP_SIZE, rasterSlice, textureAxes } from './fieldSlice';
 import { createFieldSurface } from './fieldSurface';
-import type { Vec3 } from './data';
+import { interpolate, type Vec3 } from './data';
 import type { Section } from './volume';
 
 const grid = createNeutralGrid(new Float32Array([-1, 3, 0, 3, 6, -7]), Uint8Array.of(6, 8))!;
@@ -57,6 +57,43 @@ describe('live field geometry', () => {
     rasterSlice(pixels, 3, 3, sample, 'potential', slice);
     expect(pixels[6]).toBe(RAMPS.potential[Math.round(OVERLAY_STYLES.potential.fraction(3)*(RAMP_SIZE-1))]);
     expect(pixels[2]).toBe(0);
+  });
+
+  it.each(['density', 'potential'] as const)('matches an unclipped %s raster at every motion pixel', layer => {
+    // Keep the padded boundary visible too, so dropping a face fails the comparison.
+    const sample = { ...grid, density: grid.density.map(v => v+.01), potential: grid.potential.map(v => v+.1) };
+    const w = 73, h = 49;
+    const actual = new Uint32Array(w*h).fill(0xffffffff);
+    function compare(camera: THREE.Camera, focus: Vec3) {
+      camera.updateMatrixWorld();
+      const slice = fieldSlice(camera, focus, 192)!;
+      const { center, right, up } = slice.plane;
+      const expected = new Uint32Array(w*h);
+      for (let y = 0; y < h; y++) {
+        const v = (.5 - (y+.5)/h)*slice.spanY;
+        for (let x = 0; x < w; x++) {
+          const u = ((x+.5)/w - .5)*slice.spanX;
+          const value = interpolate(sample, sample[layer], center[0]+u*right[0]+v*up[0],
+            center[1]+u*right[1]+v*up[1], center[2]+u*right[2]+v*up[2]);
+          if (value > 0) expected[y*w+x] = RAMPS[layer][Math.round(OVERLAY_STYLES[layer].fraction(value)*(RAMP_SIZE-1))];
+        }
+      }
+      rasterSlice(actual, w, h, sample, layer, slice);
+      expect(actual).toEqual(expected);
+    }
+    const orbit = new THREE.PerspectiveCamera(53, w/h, .1, 500);
+    orbit.position.set(14, -8, -28);
+    orbit.lookAt(...at);
+    orbit.setViewOffset(900, 600, -45, 107, 730, 490);
+    compare(orbit, at);
+    const flat = new THREE.OrthographicCamera(-w/2, w/2, h/2, -h/2, .1, 500);
+    flat.position.set(grid.origin[0], grid.origin[1], 20);
+    compare(flat, grid.origin);
+    flat.zoom = 12;
+    flat.updateProjectionMatrix();
+    compare(flat, at);
+    flat.position.y += 100;
+    compare(flat, at);
   });
 });
 

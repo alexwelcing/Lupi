@@ -62,7 +62,7 @@ export function createFieldSurface(grid: NeutralGrid) {
   mesh.raycast = () => {};
 
   let buffer: CanvasRenderingContext2D | null = null;
-  let image: ImageData | undefined;
+  let motion: { image: ImageData; words: Uint32Array } | undefined;
   return {
     mesh, pixels,
     setPlane(slice: Slice) {
@@ -95,13 +95,14 @@ export function createFieldSurface(grid: NeutralGrid) {
       const w = Math.max(1, Math.round(width*scale)), h = Math.max(1, Math.round(height*scale));
       buffer ??= document.createElement('canvas').getContext('2d');
       if (!buffer) return;
-      if (image?.width !== w || image.height !== h) {
+      if (motion?.image.width !== w || motion.image.height !== h) {
         buffer.canvas.width = w;
         buffer.canvas.height = h;
-        image = buffer.createImageData(w, h);
+        const image = buffer.createImageData(w, h);
+        motion = { image, words: new Uint32Array(image.data.buffer) };
       }
-      rasterSlice(new Uint32Array(image.data.buffer), w, h, grid, layer, slice);
-      buffer.putImageData(image, 0, 0);
+      rasterSlice(motion.words, w, h, grid, layer, slice);
+      buffer.putImageData(motion.image, 0, 0);
       ctx.save();
       ctx.resetTransform();
       ctx.globalAlpha = 1;

@@ -100,14 +100,36 @@ export const RAMPS = { density: overlayRamp('density'), potential: overlayRamp('
  * in the same camera plane as the GPU, then apply the same lookup table. */
 export function rasterSlice(out: Uint32Array, width: number, height: number, grid: NeutralGrid, layer: FieldLayer, slice: Slice) {
   const { center, right, up } = slice.plane;
-  const ramp = RAMPS[layer], style = OVERLAY_STYLES[layer];
+  const { origin, shape, step } = grid;
+  const values = grid[layer], ramp = RAMPS[layer], style = OVERLAY_STYLES[layer];
+  // Clip each row against the sample grid, including tails beyond the nuclei.
+  // Expand for cancellation near a face. interpolate still checks each sample.
+  const guard = 16 * Number.EPSILON * Math.max(Math.abs(slice.spanX), Math.abs(slice.spanY), step,
+    Math.abs(center[0]), Math.abs(center[1]), Math.abs(center[2]),
+    Math.abs(origin[0]), Math.abs(origin[1]), Math.abs(origin[2]));
+  out.fill(0, 0, width*height);
   for (let y = 0; y < height; y++) {
     const v = (.5 - (y+.5)/height)*slice.spanY;
-    for (let x = 0; x < width; x++) {
+    let first = 0, end = width;
+    for (let i = 0; i < 3; i++) {
+      const span = slice.spanX*right[i];
+      const low = origin[i] - center[i] - v*up[i];
+      const high = low + (shape[i]-1)*step;
+      if (span === 0) {
+        if (low > guard || high < -guard) { end = 0; break; }
+        continue;
+      }
+      const a = (.5 + (low-guard)/span)*width, b = (.5 + (high+guard)/span)*width;
+      first = Math.max(first, Math.floor(Math.min(a, b)));
+      end = Math.min(end, Math.ceil(Math.max(a, b)));
+      if (first >= end) break;
+    }
+    const dx = v*up[0], dy = v*up[1], dz = v*up[2];
+    for (let x = first; x < end; x++) {
       const u = ((x+.5)/width - .5)*slice.spanX;
-      const value = interpolate(grid, grid[layer], center[0]+u*right[0]+v*up[0],
-        center[1]+u*right[1]+v*up[1], center[2]+u*right[2]+v*up[2]);
-      out[y*width+x] = value > 0 ? ramp[Math.round(style.fraction(value)*(RAMP_SIZE - 1))] : 0;
+      const value = interpolate(grid, values, center[0]+u*right[0]+dx,
+        center[1]+u*right[1]+dy, center[2]+u*right[2]+dz);
+      if (value > 0) out[y*width+x] = ramp[Math.round(style.fraction(value)*(RAMP_SIZE - 1))];
     }
   }
 }

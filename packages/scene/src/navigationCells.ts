@@ -105,22 +105,32 @@ function compact({ dim, bins, sums, nonempty }: Grid, represented: number, x0: n
 export function navigationBuffer(width: number, height: number, rgba = new Uint8ClampedArray(width*height*4)) {
   const size = width*height;
   const tiles = ((width+1)>>1)*((height+1)>>1);
+  if (rgba.length < size*4) throw new RangeError('Incomplete navigation image');
+  // A pixel needs an owner only until it receives its final color. ImageData
+  // is aligned, but callers can also supply an unaligned subarray.
+  const owner = rgba.byteOffset % 4 ? new Uint32Array(size) : new Uint32Array(rgba.buffer, rgba.byteOffset, size);
   return {
-    width, height, rgba, filled: new Uint8Array(tiles), back: new Float32Array(tiles),
-    depth: new Float32Array(size), owner: new Int32Array(size), shade: new Float32Array(size),
+    width, height, rgba, back: new Float32Array(tiles),
+    depth: new Float32Array(size), owner,
   };
 }
 
-/** Each 2×2 tile remembers the farthest first hit. Subsequent writes
- * only get nearer. A single hole or a nearer candidate requires the
- * ordinary pixel test. Partial tiles at the edges never reject. */
+/** A tile's farthest depth can only get nearer as we draw. Reuse the
+ * cached bound when it proves occlusion. Otherwise read the four current
+ * depths. A hole (Infinity) or partial tile cannot hide anything. */
 function occluded(buffer: ReturnType<typeof navigationBuffer>, pitch: number, front: number,
   left: number, right: number, top: number, bottom: number) {
-  const { filled, back } = buffer;
+  const { back, depth, width } = buffer;
+  if ((right|1) >= width || (bottom|1) >= buffer.height) return false;
   for (let y = top>>1; y <= bottom>>1; y++) {
-    const end = y*pitch + (right>>1);
-    for (let t = y*pitch + (left>>1); t <= end; t++) {
-      if (filled[t] !== 4 || back[t] > front) return false;
+    const base = y*pitch, end = base + (right>>1);
+    for (let t = base + (left>>1); t <= end; t++) {
+      if (back[t] > front) {
+        const i = (y*width + (t-base))*2;
+        const limit = Math.max(depth[i], depth[i+1], depth[i+width], depth[i+width+1]);
+        back[t] = limit;
+        if (limit > front) return false;
+      }
     }
   }
   return true;
@@ -133,28 +143,26 @@ export function drawNavigation(
   buffer: ReturnType<typeof navigationBuffer>, cells: NavigationCells,
   view: Matrix4, projection: Matrix4, near: number, far: number,
 ) {
-  const { width, height, depth, rgba, owner, shade } = buffer;
+  const { width, height, depth, rgba, owner } = buffer;
   const { sites, normals } = cells;
   const m = view.elements, p = projection.elements;
   const perspective = p[15] === 0;
   const sx = p[0]*width*.5, sy = p[5]*height*.5;
   const ox = width*.5*(1 + (perspective ? -p[8] : p[12])) - .5;
   const oy = height*.5*(1 - (perspective ? -p[9] : p[13])) - .5;
-  const { filled, back } = buffer;
+  const { back } = buffer;
   const pitch = (width+1)>>1;
-  filled.fill(0);
-  back.fill(0);
+  back.fill(Infinity);
   depth.fill(Infinity);
   rgba.fill(0);
   let closest = Infinity, deepest = -Infinity;
+  let first = height, last = -1;
   const lx = -.42*m[0]+.55*m[1]+.71*m[2], ly = -.42*m[4]+.55*m[5]+.71*m[6], lz = -.42*m[8]+.55*m[9]+.71*m[10];
   // Walk the compacted grid from the camera side. A depth test still
   // decides every pixel, but a front-to-back traversal avoids most stores.
   const reverse = m[2] + m[6] + m[10] > 0;
   const stride = reverse ? -STRIDE : STRIDE;
-  const step = reverse ? -3 : 3;
-  let n = reverse ? normals.length-3 : 0;
-  for (let j = reverse ? sites.length-STRIDE : 0; j >= 0 && j < sites.length; j += stride, n += step) {
+  for (let j = reverse ? sites.length-STRIDE : 0; j >= 0 && j < sites.length; j += stride) {
     const x = sites[j], y = sites[j+1], z = sites[j+2], r = sites[j+3];
     const d = -(x*m[2] + y*m[6] + z*m[10] + m[14]);
     if (d+r < near || d-r > far || d <= 0) continue;
@@ -169,7 +177,8 @@ export function drawNavigation(
     const top = Math.max(0, Math.ceil(v-radius)), bottom = Math.min(height-1, Math.floor(v+radius));
     const left = Math.max(0, Math.ceil(u-radius)), right = Math.min(width-1, Math.floor(u+radius));
     if (occluded(buffer, pitch, front, left, right, top, bottom)) continue;
-    const light = .77 + .19*Math.max(0, normals[n]*lx + normals[n+1]*ly + normals[n+2]*lz);
+    first = Math.min(first, top);
+    last = Math.max(last, bottom);
     // Scanline span of the projected footprint. Reject occluded fragments
     // before the depth interpolation; use a parabolic cap in motion only.
     const rr = radius*radius, curvature = r/rr;
@@ -181,23 +190,25 @@ export function drawNavigation(
         if (depth[k] <= rowDepth) continue;
         const dx = col-u, surface = rowDepth + dx*dx*curvature;
         if (surface >= depth[k] || surface > far) continue;
-        if (depth[k] === Infinity) {
-          const t = (row>>1)*pitch+(col>>1);
-          filled[t]++;
-          back[t] = Math.max(back[t], surface);
-        }
         depth[k] = surface;
         owner[k] = j;
-        shade[k] = light;
       }
     }
   }
+  // Reuse the float32 light value along a run of pixels from one cell.
+  // Read each owner before replacing it with its final RGBA.
+  let previous = -1, light = 0;
   const fade = .72/Math.max(deepest-closest, 1e-6);
-  for (let k = 0; k < depth.length; k++) {
+  for (let k = first*width, end = (last+1)*width; k < end; k++) {
     const d = depth[k];
     if (d === Infinity) continue;
     const j = owner[k];
-    const lit = shade[k] * (1-fade*(d-closest));
+    if (previous !== j) {
+      previous = j;
+      const n = (j/STRIDE)*3;
+      light = Math.fround(.77 + .19*Math.max(0, normals[n]*lx + normals[n+1]*ly + normals[n+2]*lz));
+    }
+    const lit = light * (1-fade*(d-closest));
     rgba[4*k] = sites[j+4]*lit;
     rgba[4*k+1] = sites[j+5]*lit;
     rgba[4*k+2] = sites[j+6]*lit;

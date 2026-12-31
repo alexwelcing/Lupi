@@ -46,6 +46,32 @@ describe('interactive atom aggregation', () => {
     expect(buffer.rgba.every(v => !v)).toBe(true);
   });
 
+  it('rejects an undersized output view even when its backing buffer has room', () => {
+    const data = new Uint8ClampedArray(64);
+    expect(() => navigationBuffer(4, 4, data.subarray(0, 60))).toThrow(RangeError);
+  });
+
+  it.each([4, 1])('respects the output view at byte offset %i across level changes', offset => {
+    const data = new Uint8ClampedArray(offset + 47*35*4 + 4).fill(17);
+    const rgba = data.subarray(offset, -4);
+    const buffer = navigationBuffer(47, 35, rgba);
+    if (offset === 4) expect(buffer.owner.buffer).toBe(data.buffer);
+    const levels = navigationLevels({
+      positions: Float32Array.of(-1,0,-4, -1,.06,-4, 1,0,-4),
+      slots: Uint8Array.of(0,1,1), styles,
+    });
+    const view = new Matrix4(), projection = new OrthographicCamera(-2,2,1.5,-1.5,.01,100).projectionMatrix;
+    for (const cells of [levels[0], levels[1], levels[0]]) {
+      const fresh = navigationBuffer(47, 35);
+      drawNavigation(fresh, cells, view, projection, .01, 100);
+      drawNavigation(buffer, cells, view, projection, .01, 100);
+      expect(rgba).toEqual(fresh.rgba);
+      expect(rgba.some(v => v === 255)).toBe(true);
+      expect(data.subarray(0, offset).every(v => v === 17)).toBe(true);
+      expect(data.subarray(-4).every(v => v === 17)).toBe(true);
+    }
+  });
+
   it('culls only fully hidden tiles, including holes, later near hits and odd-sized edges', () => {
     const camera = new OrthographicCamera(-3, 3, 2, -2, .01, 100);
     const positions = new Float32Array([0,0,-4, 1.5,0,-7, -.1,0,-6, -1,.2,-3, 2.8,1.8,-8]);
