@@ -94,10 +94,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
       },
       onInteraction: () => interaction.current?.(),
       wake: () => requestLupiFrames(),
-      liveClientPoint: (x: number, y: number) => {
-        const element = canvas();
-        return element ? liveClientPoint(x, y, element.getBoundingClientRect()) : { x, y };
-      },
+      liveClientPoint,
     };
     // Start from the store's target when the camera already shows the store
     // pose, else from the structure's centre (what OrbitControls used).

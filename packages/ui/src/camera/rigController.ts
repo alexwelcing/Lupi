@@ -90,7 +90,7 @@ export interface RigHost {
    * client point to raycast through the live projection now to reach what
    * will be under (x, y) once it settles. A zoom anchors on that point.
    */
-  liveClientPoint?(x: number, y: number): { x: number; y: number };
+  liveClientPoint?(x: number, y: number, viewport: RigViewport): { x: number; y: number };
 }
 
 const DEG = Math.PI / 180;
@@ -149,7 +149,6 @@ export const RIG = {
   boingDelayS: 0.12,
   /** The store is written this long after the last wheel tick. */
   wheelQuietS: 0.15,
-  wheelToken: { smoothTime: 0.06, dampingRatio: 1 } as MotionToken,
   /** Middle-button dolly: log distance per viewport height. */
   dollyPerViewport: 2,
 } as const;
@@ -274,7 +273,6 @@ export class RigController implements LupiCameraRigApi {
   private pendingPanX = 0;
   private pendingPanY = 0;
   private pendingZoomLog = 0;
-  private pinchAnchor: { x: number; y: number } | null = null;
   private pinchRawLog: number | null = null;
   private lastPitchClamp = Number.NEGATIVE_INFINITY;
   private dragRighting = false;
@@ -282,9 +280,10 @@ export class RigController implements LupiCameraRigApi {
   // Zoom channel: a spring on the log-distance still to apply.
   private readonly zoom = { value: 0, velocity: 0 };
   private zoomGoal = 0;
-  private zoomToken: MotionToken = RIG.wheelToken;
+  private zoomToken: MotionToken = MOTION.glide;
   private zoomAnchor: { x: number; y: number } | null = null;
   private lastZoomInput = Number.NEGATIVE_INFINITY;
+  private wheelSinceDraw = false;
   private boing = false;
   /** Only a user zoom springs back into the limits (an MCP or saved pose outside them stays exact). */
   private zoomedByUser = false;
@@ -420,6 +419,12 @@ export class RigController implements LupiCameraRigApi {
   frame(dt: number): void {
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, RIG.maxFrameDt) : 0;
     this.clock += step;
+    // The first draw may include a long idle interval that predates the
+    // input. Count the wheel quiet period only from its first visible frame.
+    if (this.wheelSinceDraw) {
+      this.lastZoomInput = this.clock;
+      this.wheelSinceDraw = false;
+    }
     if (this.suspended) return;
     const adopted = this.adoptExternal();
     if (adopted && this.mode !== 'drag') return;
@@ -462,6 +467,9 @@ export class RigController implements LupiCameraRigApi {
   /** A press became a drag (orbit, pan, dolly or two fingers). */
   startDrag(): void {
     if (!this.canManipulate()) return;
+    // A press takes over the pose on screen, including a half-finished
+    // double-tap zoom or limit rebound.
+    this.stopZoom();
     this.dragActive = true;
     this.pinchRawLog = null;
     this.enterDrag();
@@ -485,7 +493,7 @@ export class RigController implements LupiCameraRigApi {
   zoomBy(logFactor: number, clientX: number | null = null, clientY: number | null = null): void {
     if (!this.dragActive || !Number.isFinite(logFactor)) return;
     this.pendingZoomLog += logFactor;
-    this.pinchAnchor = clientX === null || clientY === null ? null : { x: clientX, y: clientY };
+    this.zoomAnchor = clientX === null || clientY === null ? null : { x: clientX, y: clientY };
   }
 
   /** Middle-button dolly by a vertical drag (down = farther). */
@@ -498,13 +506,13 @@ export class RigController implements LupiCameraRigApi {
     this.host.wake?.();
     const wasDrag = this.mode === 'drag';
     this.dragActive = false;
-    this.pinchRawLog = null;
     if (!wasDrag) return;
     // Apply the last moves before deciding anything.
     if (this.hasPending()) {
       this.applyDrag(0);
       this.writePose();
     }
+    this.pinchRawLog = null;
     this.mode = 'idle';
     this.dragRighting = false;
     if (velocity && this.canManipulate()) {
@@ -518,15 +526,22 @@ export class RigController implements LupiCameraRigApi {
     this.settleOrientation();
   }
 
-  /** Wheel zoom by `factor` (distance multiplier) toward the client point, eased. */
+  /**
+   * Compose each wheel/trackpad tick around its own cursor before the next
+   * draw. Re-targeting a spring would shift earlier ticks to the latest
+   * cursor and make a reversal keep travelling in the old direction.
+   */
   wheelZoom(factor: number, clientX: number, clientY: number): void {
+    if (!this.canManipulate() || !(factor > 0) || !Number.isFinite(factor) || factor === 1) return;
     this.host.wake?.();
-    if (!this.canManipulate() || !(factor > 0) || !Number.isFinite(factor)) return;
-    if (!this.zoomActive()) {
+    this.adoptExternal();
+    if (!this.dirty || this.clock - this.lastZoomInput >= RIG.wheelQuietS) {
       this.controls.dispatchEvent({ type: 'start' });
       this.host.onInteraction?.();
     }
-    this.queueZoom(factor, clientX, clientY, RIG.wheelToken, true);
+    this.stopZoom();
+    this.wheelSinceDraw = true;
+    this.queueZoom(factor, clientX, clientY);
   }
 
   // ─── LupiCameraRigApi ─────────────────────────────────────────────
@@ -624,7 +639,7 @@ export class RigController implements LupiCameraRigApi {
     this.host.wake?.();
     if (!this.canManipulate() || !(factor > 0) || !Number.isFinite(factor)) return;
     const token = scaleToken(MOTION.glide, glideDuration(Math.abs(Math.log(factor))));
-    this.queueZoom(factor, clientX, clientY, token, false);
+    this.queueZoom(factor, clientX, clientY, token);
   }
 
   /** Stop, re-level, and write the camera and store synchronously (before any capture). */
@@ -653,7 +668,9 @@ export class RigController implements LupiCameraRigApi {
       }
     }
     if (this.outsideLimits()) {
-      this.distance = clamp(this.distance, this.minDistance, this.maxDistance);
+      const inside = clamp(this.distance, this.minDistance, this.maxDistance);
+      this.syncCameraObject();
+      this.applySimilarity(this.anchorPoint(this.zoomAnchor, this.anchor), inside / this.distance);
       this.dirty = true;
     }
     this.boing = false;
@@ -925,8 +942,8 @@ export class RigController implements LupiCameraRigApi {
 
   private applyDrag(dt: number): boolean {
     let moved = false;
-    const h = this.viewportHeight();
     if (this.pendingYaw !== 0 || this.pendingPitch !== 0) {
+      const h = this.viewportHeight();
       const yaw = (Math.PI * this.pendingYaw) / h;
       const pitch = (Math.PI * this.pendingPitch) / h;
       // Content follows the pointer: the molecule turns +yaw about world Y,
@@ -943,12 +960,17 @@ export class RigController implements LupiCameraRigApi {
       moved = true;
     }
     if (this.pendingPanX !== 0 || this.pendingPanY !== 0) {
-      const units = (2 * this.distance * Math.tan((this.fovDegrees() * DEG) / 2)) / h;
-      const right = this.vTmp.set(1, 0, 0).applyQuaternion(this.orientation);
-      const up = this.vTmp2.set(0, 1, 0).applyQuaternion(this.orientation);
-      const delta = right.multiplyScalar(-this.pendingPanX * units).addScaledVector(up, this.pendingPanY * units);
-      this.target.add(delta);
-      moved = true;
+      // Pan on the same target plane as a pinch. Its scale includes the
+      // camera zoom and any projection inset for an open phone sheet.
+      const rect = this.host.viewport();
+      if (rect) {
+        this.syncCameraObject();
+        const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        const from = this.anchorPoint({ x, y }, this.anchor, rect);
+        const to = this.anchorPoint({ x: x + this.pendingPanX, y: y + this.pendingPanY }, this.vTmp4, rect);
+        this.target.add(from.sub(to));
+        moved = true;
+      }
     }
     if (this.pendingZoomLog !== 0) {
       if (this.pinchRawLog === null) this.pinchRawLog = Math.log(Math.max(RIG.epsilon, this.distance));
@@ -958,7 +980,7 @@ export class RigController implements LupiCameraRigApi {
       if (Number.isFinite(factor) && factor > 0 && factor !== 1) {
         this.zoomedByUser = true;
         this.syncCameraObject();
-        this.applySimilarity(this.anchorPoint(this.pinchAnchor, this.anchor), factor);
+        this.applySimilarity(this.anchorPoint(this.zoomAnchor, this.anchor), factor);
         this.lastZoomInput = this.clock;
         moved = true;
       }
@@ -988,11 +1010,6 @@ export class RigController implements LupiCameraRigApi {
     const speed = out.length();
     if (speed > this.tokens.maxOmega) out.multiplyScalar(this.tokens.maxOmega / speed);
     return out;
-  }
-
-  private fovDegrees(): number {
-    const fov = (this.camera as PerspectiveCamera).fov;
-    return typeof fov === 'number' && fov > 0 ? fov : 50;
   }
 
   // ─── Internals: coast ─────────────────────────────────────────────
@@ -1262,26 +1279,26 @@ export class RigController implements LupiCameraRigApi {
     );
   }
 
-  private queueZoom(factor: number, clientX: number, clientY: number, token: MotionToken, soft: boolean): void {
+  private queueZoom(factor: number, clientX: number, clientY: number, token?: MotionToken): void {
     const pending = this.zoomGoal - this.zoom.value;
     const goalDistance = this.distance * Math.exp(pending);
-    const lo = this.minDistance * (soft ? 1 - RIG.softZoom : 1);
-    const hi = this.maxDistance * (soft ? 1 + RIG.softZoom : 1);
+    const lo = this.minDistance;
+    const hi = this.maxDistance;
     // Never further out of range, but always free to come back into it.
     let next = goalDistance * factor;
     if (factor < 1) next = Math.max(next, Math.min(goalDistance, lo));
     else next = Math.min(next, Math.max(goalDistance, hi));
-    if (!(next > 0) || !(goalDistance > 0)) return;
+    if (!(next > 0) || !Number.isFinite(next) || !(goalDistance > 0)) return;
     this.zoomedByUser = true;
     this.zoomGoal += Math.log(next / goalDistance);
-    this.zoomToken = token;
+    if (token) this.zoomToken = token;
     this.zoomAnchor = { x: clientX, y: clientY };
     this.lastZoomInput = this.clock;
     this.boing = false;
     this.userMoved = true;
     this.dirty = true;
-    if (!this.host.glidesAnimate()) {
-      // Still: no easing, the zoom lands at once.
+    if (!token || !this.host.glidesAnimate()) {
+      // Direct input and Still land immediately. Double taps can glide.
       const remaining = this.zoomGoal - this.zoom.value;
       this.stopZoom();
       this.syncCameraObject();
@@ -1298,7 +1315,7 @@ export class RigController implements LupiCameraRigApi {
         this.zoom.value = 0;
         this.zoom.velocity = 0;
         this.zoomToken = MOTION.boing;
-        this.zoomAnchor = null;
+        // Rebound around the last pinch midpoint so the subject stays put.
         this.boing = true;
       }
     }
@@ -1355,12 +1372,15 @@ export class RigController implements LupiCameraRigApi {
    * is settling (a sheet or card came or went), it is the point that will be
    * under the pointer once the framing has settled.
    */
-  private anchorPoint(client: { x: number; y: number } | null, out: Vector3): Vector3 {
+  private anchorPoint(
+    client: { x: number; y: number } | null,
+    out: Vector3,
+    rect = client ? this.host.viewport() : null,
+  ): Vector3 {
     out.copy(this.target);
-    const rect = client ? this.host.viewport() : null;
     if (!client || !rect || !(rect.width > 0) || !(rect.height > 0)) return out;
     const cam = this.camera;
-    const live = this.host.liveClientPoint?.(client.x, client.y) ?? client;
+    const live = this.host.liveClientPoint?.(client.x, client.y, rect) ?? client;
     const ndcX = ((live.x - rect.left) / rect.width) * 2 - 1;
     const ndcY = -(((live.y - rect.top) / rect.height) * 2 - 1);
     if (!Number.isFinite(ndcX) || !Number.isFinite(ndcY)) return out;
