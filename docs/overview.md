@@ -22,6 +22,29 @@ viewer. It does not own the Lupine editorial/public-science front door at
 experiment execution. Those stay in the science control-plane and Library
 repos.
 
+## Direct molecule links
+
+A plain `/?sim=<gallery-id>` can open an interactive perspective view before
+loading React or Three. The build selects single-frame, nonperiodic structures
+with default display settings. `scripts/direct-models.mts` uses the viewer's
+parser and bond recipe, checks every coordinate and element, and packages the
+original XYZ and inferred links at a content-versioned URL. The ink drawing
+used for sharing stays separate. Trajectories, saved views, specialized scenes,
+explicit renderer options, and ink handoffs keep their regular opening path.
+
+Rotation, zoom, pan, picking, and the target-plane scale use the local model.
+The opening canvas uses simplified lighting. Selecting an atom or opening a
+tool loads the main viewer, reuses the original bytes, and hands over the
+current camera before executing the action. Field calculations and exports
+always use the full viewer.
+
+For programmatic use, poll `window.__lupiViewerMcp?.ready` as described in
+[AGENTS.md](../AGENTS.md). Reading the bridge, Play or renderer handles
+requests the full viewer. An integration that waits only for the
+`lupi:mcp:ready` event should use the explicit `/#/mcp` route.
+Measure opening and interaction without reading those handles if you want
+to profile the lightweight path.
+
 ## Boundary
 
 Owns:

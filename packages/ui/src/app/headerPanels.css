@@ -1,0 +1,57 @@
+.viewer-share-link {
+  width: 100%;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid #556b59;
+  background: #0d1b15;
+  padding: 12px;
+  font-size: 16px;
+  color: #eff3e9;
+  box-sizing: border-box;
+}
+.viewer-fields {
+  position: absolute;
+  top: calc(72px + env(safe-area-inset-top));
+  left: 16px;
+  z-index: 5;
+  background: #0d1b15;
+  color: #eff3e9;
+  padding: 10px;
+  width: min(288px, calc(100% - 32px));
+  max-height: calc(100% - 100px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #455a4d;
+  border-radius: 12px;
+  font: 12px/1.4 var(--font-sans, system-ui, sans-serif);
+}
+.viewer-fields-actions { display: flex; gap: 4px; margin-bottom: 8px; }
+.viewer-fields-actions button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 40px;
+  color: var(--lupi-accent);
+  cursor: pointer;
+  border-radius: 7px;
+  font-size: 13px;
+  background: #23352b;
+  border: 0;
+}
+.viewer-fields-actions button:last-child { flex: 0 0 40px; }
+[data-mobile='true'] .viewer-fields {
+  top: calc(64px + env(safe-area-inset-top));
+  left: calc(8px + env(safe-area-inset-left));
+  max-height: calc(100% - 192px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+@media (max-height: 500px) and (max-width: 900px) {
+  .viewer-fields {
+    width: clamp(226px, 40vw, 288px);
+    padding: 6px;
+  }
+  .viewer-fields-actions { margin-bottom: 4px; }
+}
+/* On the shortest phones the scale and field key need separate corners. */
+@media (orientation: landscape) and (max-height: 360px) and (max-width: 900px) {
+  [data-mobile='true'] .viewer-fields { left: auto; right: calc(8px + env(safe-area-inset-right)); }
+}

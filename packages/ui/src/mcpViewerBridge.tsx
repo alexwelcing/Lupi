@@ -1,3 +1,4 @@
+import { attachBridge, isAllowedMessageOrigin } from './direct/bridge';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { ColorMode, ColormapName, Frame, Trajectory } from '@atlas/core/types';
 import {
@@ -519,7 +520,7 @@ export function McpViewerBridge() {
       });
     };
 
-    window.addEventListener('message', onMessage);
+    attachBridge(onMessage);
     window.addEventListener('hashchange', runUrlRequests);
     window.addEventListener('popstate', runUrlRequests);
     return () => {
@@ -644,7 +645,7 @@ function executeCommandViaPostMessage(command: string): Promise<LupiMcpResponseP
       resolve(payload as LupiMcpResponsePayload);
     };
 
-    window.addEventListener('message', onMessage);
+    attachBridge(onMessage);
     window.postMessage({ type: 'lupi:mcp:execute', requestId, command }, window.location.origin);
   });
 }
@@ -2797,11 +2798,6 @@ function clampInteger(value: number, min: number, max: number): number {
 
 function positiveModulo(value: number, divisor: number): number {
   return ((value % divisor) + divisor) % divisor;
-}
-
-function isAllowedMessageOrigin(origin: string): boolean {
-  if (!origin || origin === window.location.origin) return true;
-  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 }
 
 function catalogEntryToGenerateArgs(entry: NistCatalogEntry): Record<string, unknown> {

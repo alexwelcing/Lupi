@@ -1,3 +1,7 @@
+import './styles/global.css';
+import './styles/commands.css';
+import { onFirstFrame } from '@atlas/ui/relay/firstFrame';
+import type { DirectViewRequest } from '@atlas/ui/direct/handoff';
 import { createRoot, type Root } from 'react-dom/client';
 import { Suspense, type ReactNode } from 'react';
 import { loadApp } from '@atlas/ui/App';
@@ -203,56 +207,84 @@ async function mountEducation(kind: NonNullable<typeof educationKind>) {
   }
 }
 
-if (libraryRedirect) {
-  window.location.replace(libraryRedirect);
-} else if (retiredResearchRoute) {
-  document.title = 'Retired workspace | Lupi';
-  document.querySelector('meta[name="robots"]')?.setAttribute('content', 'noindex,follow');
-  root.render(
-    <div
-      style={{
-        minHeight: '100vh',
-        padding: '64px 24px',
-        background: '#101817',
-        color: '#eff3e9',
-        font: '16px/1.6 system-ui',
-      }}
-    >
-      <main style={{ maxWidth: 600, margin: 'auto' }}>
-        <p>Lupi</p>
-        <h1>This research workspace has retired from Lupi.</h1>
-        <p>
-          Lupi now focuses on exploring and learning from molecular structures. Research execution is separate
-          from the learning app; large datasets, OMol25 among them, are browsed in the Library.
-        </p>
-        <p>
-          <a style={{ color: '#d5ef9c' }} href="/">
-            Explore the learning collection
-          </a>
-        </p>
-        <p>
-          <a style={{ color: '#d5ef9c' }} href="/library/omol25">
-            Browse OMol25 in the Library
-          </a>
-        </p>
-        <p>
-          <a style={{ color: '#d5ef9c' }} href="https://lupine.science">
-            Visit Lupine Science ↗
-          </a>
-        </p>
-      </main>
-    </div>,
-  );
-} else if (scaleRoute) {
-  void mountScale();
-} else if (wantsViewerImmediately()) {
-  void mountViewer();
-} else if (scanRoute) {
-  void mountScan();
-} else if (libraryCollection) {
-  void mountLibrary(libraryCollection);
-} else if (educationKind) {
-  void mountEducation(educationKind);
-} else {
-  void mountLanding();
+/** The gallery surface remains in front until the exact trajectory has painted. */
+async function promote(opening: DirectViewRequest & { close(): void }) {
+  try {
+    const [viewer, handoff] = await Promise.all([loadApp(), import('@atlas/ui/direct/handoff')]);
+    const file = await handoff.prepareDirectView(opening);
+    if (!file) {
+      opening.close();
+      return mountViewer();
+    }
+    const finish = (key?: object) => {
+      if (key && key !== file) return;
+      stop();
+      window.clearTimeout(timeout);
+      opening.close();
+    };
+    const stop = onFirstFrame(finish);
+    const timeout = window.setTimeout(finish, 12_000);
+    root.render(withSplash(<viewer.default />));
+  } catch (error) {
+    opening.close();
+    console.warn('[lupi] Retrying with the regular viewer', error);
+    await mountViewer();
+  }
+}
+
+export function start(opening?: DirectViewRequest & { close(): void }) {
+  if (opening) return promote(opening);
+  if (libraryRedirect) {
+    window.location.replace(libraryRedirect);
+  } else if (retiredResearchRoute) {
+    document.title = 'Retired workspace | Lupi';
+    document.querySelector('meta[name="robots"]')?.setAttribute('content', 'noindex,follow');
+    root.render(
+      <div
+        style={{
+          minHeight: '100vh',
+          padding: '64px 24px',
+          background: '#101817',
+          color: '#eff3e9',
+          font: '16px/1.6 system-ui',
+        }}
+      >
+        <main style={{ maxWidth: 600, margin: 'auto' }}>
+          <p>Lupi</p>
+          <h1>This research workspace has retired from Lupi.</h1>
+          <p>
+            Lupi now focuses on exploring and learning from molecular structures. Research execution is separate
+            from the learning app; large datasets, OMol25 among them, are browsed in the Library.
+          </p>
+          <p>
+            <a style={{ color: '#d5ef9c' }} href="/">
+              Explore the learning collection
+            </a>
+          </p>
+          <p>
+            <a style={{ color: '#d5ef9c' }} href="/library/omol25">
+              Browse OMol25 in the Library
+            </a>
+          </p>
+          <p>
+            <a style={{ color: '#d5ef9c' }} href="https://lupine.science">
+              Visit Lupine Science ↗
+            </a>
+          </p>
+        </main>
+      </div>,
+    );
+  } else if (scaleRoute) {
+    void mountScale();
+  } else if (wantsViewerImmediately()) {
+    void mountViewer();
+  } else if (scanRoute) {
+    void mountScan();
+  } else if (libraryCollection) {
+    void mountLibrary(libraryCollection);
+  } else if (educationKind) {
+    void mountEducation(educationKind);
+  } else {
+    void mountLanding();
+  }
 }

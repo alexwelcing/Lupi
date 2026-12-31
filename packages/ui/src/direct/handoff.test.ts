@@ -1,0 +1,90 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useStore } from '../store';
+import { markFirstFrame } from '../relay/firstFrame';
+import {
+  clearDirectView, isDirectPose, isDirectSelection, onDirectCommand, prepareDirectView,
+  type DirectPose,
+} from './handoff';
+
+const xyz = readFileSync(new URL('../../../../apps/web/public/gallery/curated/popular/water.xyz', import.meta.url), 'utf8');
+const source = new Blob([xyz]);
+const pose = (): DirectPose => ({
+  cameraPosition: [3.25, -5, 2], cameraTarget: [0.25, 0.5, 1],
+  cameraFov: 50, cameraViewportAspect: 1.6,
+});
+
+beforeEach(() => {
+  useStore.getState().reset();
+  vi.stubGlobal('fetch', vi.fn());
+});
+
+afterEach(() => {
+  clearDirectView();
+  vi.unstubAllGlobals();
+});
+
+it('adopts the latest panned pose and pick from the original XYZ bytes without refetching', async () => {
+  const current = pose();
+  const opening = prepareDirectView({ id: 'water', source, pose: () => current, command: { atom: 0 } });
+  current.cameraTarget = [1, -2, 0.5];
+  const trajectory = await opening;
+  expect(fetch).not.toHaveBeenCalled();
+  expect(trajectory?.frames[0]?.natoms).toBe(3);
+  const state = useStore.getState();
+  expect(state.file?.sourceUrl).toMatch(/\/water\.xyz$/);
+  expect(state.file?.size).toBe(source.size);
+  expect(state).toMatchObject({ ...current, cameraPreset: 'free', selectedAtoms: [0], activeCardId: 'water' });
+  expect(isDirectPose(state.cameraPosition)).toBe(true);
+  expect(isDirectSelection(state.selectedAtoms)).toBe(true);
+  expect(isDirectPose([...state.cameraPosition])).toBe(false);
+  expect(isDirectSelection([0])).toBe(false);
+
+  const run = vi.fn();
+  const stop = onDirectCommand(trajectory!, run);
+  markFirstFrame({});
+  expect(run).not.toHaveBeenCalled();
+  markFirstFrame(trajectory!);
+  stop?.();
+  onDirectCommand(trajectory!, run);
+  expect(run).toHaveBeenCalledExactlyOnceWith({ atom: 0 });
+});
+
+it('delivers a command once if the first frame beats the React effect', async () => {
+  const trajectory = await prepareDirectView({ id: 'water', source, pose, command: 'fields' });
+  markFirstFrame(trajectory!);
+  const run = vi.fn();
+  onDirectCommand(trajectory!, run);
+  onDirectCommand(trajectory!, run);
+  expect(run).toHaveBeenCalledExactlyOnceWith('fields');
+});
+
+it('allows a same-id retry to win without clearing the new file or replaying the old pick', async () => {
+  const first = prepareDirectView({ id: 'water', source, pose, command: { atom: 0 } });
+  const next = prepareDirectView({ id: 'water', source, pose, command: { atom: 3 } });
+  expect(await first).toBeNull();
+  const trajectory = await next;
+  expect(trajectory).toBeTruthy();
+  expect(useStore.getState().file?.trajectory).toBe(trajectory);
+  expect(useStore.getState().selectedAtoms).toEqual([]);
+  const run = vi.fn();
+  markFirstFrame(trajectory!);
+  onDirectCommand(trajectory!, run);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('does not install a stale file or replay a canceled command', async () => {
+  const opening = prepareDirectView({ id: 'water', source, pose, command: 'save' });
+  clearDirectView();
+  expect(await opening).toBeNull();
+  expect(useStore.getState()).toMatchObject({ file: null, loading: false, activeCardId: null });
+
+  const trajectory = await prepareDirectView({ id: 'water', source, pose, command: 'share' });
+  const run = vi.fn();
+  const stop = onDirectCommand(trajectory!, run);
+  clearDirectView();
+  markFirstFrame(trajectory!);
+  stop?.();
+  expect(run).not.toHaveBeenCalled();
+});

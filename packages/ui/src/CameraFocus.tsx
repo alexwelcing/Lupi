@@ -25,6 +25,7 @@ import type { Frame } from '@atlas/core/types';
 import { useStore } from './store';
 import { getCameraRig, type Vec3 } from './camera/rigApi';
 import { consumeCanvasSelection } from './camera/selectionSource';
+import { isDirectSelection } from './direct/handoff';
 
 const MAX_FOCUS_DISTANCE = 12;
 /** A selection this soon after a canvas tap is the tap's own. */
@@ -138,7 +139,7 @@ export function CameraFocus({ frame, enabled = true }: CameraFocusProps) {
     const atomIndex = selectedAtoms[0];
     if (atomIndex === previousAtomRef.current) return;
     previousAtomRef.current = atomIndex;
-    if (fromCanvas) return;
+    if (fromCanvas || isDirectSelection(selectedAtoms)) return;
     focus(atomIndex, false);
   }, [selectedAtoms, focus]);
 

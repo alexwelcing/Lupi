@@ -1,0 +1,47 @@
+.direct-view {
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', monospace;
+  --lupi-accent: #d5ef9c;
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  overflow: hidden;
+  background: #101817;
+  color: #eff3e9;
+  font: 13px var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.direct-view * { box-sizing: border-box; }
+.direct-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.direct-view canvas:active { cursor: grabbing; }
+.direct-view canvas:focus { outline: none; }
+.direct-view canvas:focus-visible { outline: 1px solid var(--lupi-accent); outline-offset: -2px; }
+.direct-view header { position: relative; }
+.direct-view a { text-decoration: none; }
+.direct-view [data-command='account'] { background: #23342c; border: 1px solid #40564a; }
+.direct-view [data-command='account'] svg { display: none; }
+.direct-view[data-ui-stowed='true'] :is(nav, header, .lupi-play-pill__play, .lupi-play-pill__status) { display: none; }
+.direct-view[data-ui-stowed='true'] .lupi-play-pill__stow { border: 0; }
+.direct-view[data-ui-stowed='true'] .lupi-play-pill__stow svg { transform: rotate(180deg); }
+.direct-view[aria-busy='true'] button { cursor: progress; }
+.direct-view[aria-busy='true'] .lupi-play-pill__dot { animation: direct-pulse 900ms ease-in-out alternate infinite; }
+@keyframes direct-pulse { to { opacity: .2; } }
+.direct-scale {
+  position: absolute;
+  bottom: calc(24px + var(--lupi-scalebar-lift));
+  left: 24px;
+  color: white;
+  font: bold 12px system-ui, sans-serif;
+  text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.direct-scale::before { content: ''; display: block; border-radius: 2px; background: white; height: 4px; margin-bottom: 4px; }
+@media (max-width: 760px) {
+  .direct-view [data-command='account'] svg { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .direct-view * { animation: none !important; transition: none !important; }
+}

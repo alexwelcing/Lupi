@@ -1,4 +1,6 @@
 import { resolveTypeDisplayRadius, type Frame } from '@atlas/core';
+import { fitSphere } from './camera/fitSphere';
+export { DEFAULT_CAMERA_FIT_PADDING } from './camera/fitSphere';
 
 export type CameraVector3 = [number, number, number];
 
@@ -27,9 +29,6 @@ export interface PerspectiveCameraFitResult {
   verticalHalfFovRadians: number;
 }
 
-export const DEFAULT_CAMERA_FIT_PADDING = 1.12;
-
-const MIN_CONTENT_RADIUS = 1e-3;
 const MIN_DIRECTION_LENGTH = 1e-8;
 
 /**
@@ -71,30 +70,11 @@ export function fitPerspectiveCameraToBounds(
   const atomRadius = Number.isFinite(input.atomRadius)
     ? Math.max(0, input.atomRadius)
     : 0;
-  const padding =
-    Number.isFinite(input.padding) && input.padding! > 0
-      ? input.padding!
-      : DEFAULT_CAMERA_FIT_PADDING;
-  const contentRadius =
-    Math.max(MIN_CONTENT_RADIUS, halfDiagonal + atomRadius,
-      Number.isFinite(input.enclosingRadius) ? input.enclosingRadius! : 0) * padding;
-
-  const safeFov = Number.isFinite(input.verticalFovDegrees)
-    ? Math.min(179, Math.max(1, input.verticalFovDegrees))
-    : 50;
-  const viewportAspect =
-    Number.isFinite(input.viewportAspect) && input.viewportAspect > 0
-      ? input.viewportAspect
-      : 1;
-  const verticalHalfFovRadians = (safeFov * Math.PI) / 360;
-  const horizontalHalfFovRadians = Math.atan(
-    Math.tan(verticalHalfFovRadians) * viewportAspect,
+  const frustum = fitSphere(
+    Math.max(halfDiagonal + atomRadius, Number.isFinite(input.enclosingRadius) ? input.enclosingRadius! : 0),
+    input.verticalFovDegrees, input.viewportAspect, input.padding,
   );
-  const limitingHalfFov = Math.min(
-    verticalHalfFovRadians,
-    horizontalHalfFovRadians,
-  );
-
+  const { distance } = frustum;
   const fallbackDirection = input.fallbackDirection ?? [0, 0, 1];
   const rawDirection: CameraVector3 = [
     input.cameraPosition[0] - input.cameraTarget[0],
@@ -123,9 +103,6 @@ export function fitPerspectiveCameraToBounds(
     direction[2] / directionLength,
   ];
 
-  // For a sphere centered on the view axis, asin(radius / distance) is the
-  // exact tangent angle. Using tan here would clip the sphere's near edge.
-  const distance = contentRadius / Math.sin(limitingHalfFov);
   const position: CameraVector3 = [
     target[0] + unitDirection[0] * distance,
     target[1] + unitDirection[1] * distance,
@@ -135,10 +112,7 @@ export function fitPerspectiveCameraToBounds(
   return {
     position,
     target,
-    distance,
-    contentRadius,
-    horizontalHalfFovRadians,
-    verticalHalfFovRadians,
+    ...frustum,
   };
 }
 

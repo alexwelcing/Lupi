@@ -71,7 +71,9 @@ import { FieldControls, useLiveFields } from './app/LiveFields';
 import { AppHeader } from './app/AppHeader';
 import { resolveBackground, type BackgroundAssetAdjustments } from './app/AppBackground';
 import { CameraManager } from './app/CameraManager';
-import { ViewerCommandDeck } from './app/ViewerCommandDeck';
+import { activateViewerCommand, ViewerCommandDeck } from './app/ViewerCommandDeck';
+import { onDirectCommand, type HeaderCommand } from './direct/handoff';
+import { createShortcutHandler } from './app/useGlobalShortcuts';
 import { PlaybackStatus } from './app/PlaybackStatus';
 import { PlaybackScrubber } from './app/PlaybackScrubber';
 import { PlaybackSpeedControl } from './app/PlaybackSpeedControl';
@@ -219,6 +221,35 @@ export function ViewerApp() {
   const inspecting = !!file && inspection === file && !isEmbeddedMobileViewer;
   const { playing, playbackSpeed, setFrame, nextFrame, togglePlay } = useViewerPlaybackState();
   const fields = useLiveFields(file, playing);
+  const changeField = fields.change;
+  const [headerRequest, setHeaderRequest] = useState<HeaderCommand>();
+  useEffect(() => {
+    if (headerRequest) setHeaderRequest(undefined);
+  }, [headerRequest]);
+  useEffect(() => onDirectCommand(file?.trajectory, command => {
+    if (typeof command === 'object' && 'atom' in command) {
+      const atomIndex = command.atom;
+      if (command.annotate) {
+        const text = window.prompt('Annotation text', `atom #${atomIndex}`)?.trim();
+        if (text) useStore.getState().addAnnotation(atomIndex, text);
+      } else {
+        emitIntent({ type: 'atom.tap', atomIndex });
+        if (command.focus) emitIntent({ type: 'camera.focusAtom', atomIndex });
+      }
+    } else if (typeof command === 'object') {
+      createShortcutHandler(false, setCommandPaletteOpen)(new KeyboardEvent('keydown', command));
+    } else if (command === 'share' || command === 'save' || command === 'account') {
+      setHeaderRequest(command);
+    } else if (command === 'fields') {
+      changeField('density');
+    } else if (command === 'subatomic') {
+      inspect();
+    } else if (command === 'play') {
+      playStore.getState().setTrayOpen(true);
+    } else {
+      activateViewerCommand(command);
+    }
+  }), [file?.trajectory, changeField, inspect]);
   const loopMode = useStore(s => s.loopMode);
   const { activePanel, setActivePanel } = useViewerPanelState();
   const {
@@ -707,6 +738,7 @@ export function ViewerApp() {
       {!isEmbeddedMobileViewer && !deepLinkOpening && (
         <div className="lupine-viewer-chrome lupine-viewer-chrome--header">
           <AppHeader
+            request={headerRequest}
             isMobile={isMobile}
             clearLoadedFile={clearLoadedFile}
             inspect={inspect}
