@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { LoadedFile } from './store';
 import { createMockFrame } from '@atlas/core/test-utils';
-import { buildMoleculeStudyFacts, findGalleryExample, renderStudySheetHtml } from './studyFacts';
+import { captureMeasurement } from './measurements';
+import { buildMoleculeStudyFacts, buildStudyPanelFacts, findGalleryExample, renderStudySheetHtml } from './studyFacts';
 
 function makeFile(
   sourceUrl = 'https://lupi.live/gallery/curated/popular/aspirin.xyz',
@@ -39,6 +40,26 @@ function makeFile(
 }
 
 describe('study facts', () => {
+  it('keeps measurements and sources in the live panel and reserves coursework for exports', () => {
+    const file = makeFile();
+    const measurement = captureMeasurement(file.trajectory.frames[0], 0, 'distance', [0, 1]);
+    const input = { file, frameIndex: 0, measurement };
+    const panel = buildStudyPanelFacts(input)!;
+    expect(panel.formula).toBe('C2H2O');
+    expect(panel.sourceUrl).toBe(file.sourceUrl);
+    expect(panel.measurement?.value).toBeCloseTo(1.4);
+    expect(panel.measurement?.unitLabel).toBe('Å');
+    expect(panel.dataProvenance.properties).toContain('partial_charge');
+    expect(panel.dataProvenance).not.toHaveProperty('curriculum');
+    expect(panel).not.toHaveProperty('ochemCompanion');
+    expect(panel).not.toHaveProperty('materialsCompanion');
+
+    const sheet = buildMoleculeStudyFacts(input)!;
+    expect(sheet.measurement).toEqual(panel.measurement);
+    expect(sheet.selectedAtoms.map(atom => atom.index)).toEqual([0, 1]);
+    expect(sheet.dataProvenance).toMatchObject(panel.dataProvenance);
+  });
+
   it('matches a loaded gallery file back to its curated example', () => {
     const example = findGalleryExample(makeFile());
 

@@ -297,7 +297,7 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
       setOpening(result.key);
       onOpen?.(result);
       // A pick is intent: fetch the viewer while the molecule loads.
-      intent.prefetchViewer();
+      intent.prefetchViewer(result.kind === 'local' ? result.molecule.id : undefined);
       try {
         if (result.kind === 'local') {
           await openLocalMolecule(result.molecule.id, {

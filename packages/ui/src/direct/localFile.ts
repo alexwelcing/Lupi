@@ -1,11 +1,10 @@
+import { ALL_EXAMPLES, publicAssetUrl } from '../landing/shared';
 import type { AppState } from '../store';
 
-/** Only local, single-frame XYZ files with a scene the direct canvas can
- * reproduce. In particular it has no cell, axes, custom layers or sidecars. */
-export function localMolecule(state: AppState) {
+/** Only a single-frame XYZ scene the direct canvas can reproduce. */
+function compatibleMolecule(state: AppState) {
   const { file } = state;
-  if (!file || file.sourceUrl || file.thermo || file.profiles?.length || file.science ||
-      !/\.(?:ext)?xyz$/i.test(file.name) || state.activeCardId || state.showCell || state.showAxes ||
+  if (!file || file.thermo || file.profiles?.length || file.science || state.showCell || state.showAxes ||
       state.selectedAtoms.length || state.measurement || state.measurementTool || state.annotations.length ||
       state.knowledgeLabels.length || state.ghostFile || !state.showScaleBar || state.filterShellShape !== 'off' || state.bondColorMode !== 'type' ||
       !state.showBonds || state.bondProfile !== 'auto' || state.bondCutoff !== 3.2 ||
@@ -19,4 +18,21 @@ export function localMolecule(state: AppState) {
       frame.identity?.kind !== 'synthetic-row' || frame.typeSemantics?.provenance !== 'xyz-element-token' ||
       frame.distanceSemantics?.kind !== 'angstrom') return null;
   return file;
+}
+
+export function localMolecule(state: AppState) {
+  const { file } = state;
+  if (!file || file.sourceUrl || state.activeCardId || !/\.(?:ext)?xyz$/i.test(file.name)) return null;
+  return compatibleMolecule(state);
+}
+
+/** The caller checks the build's direct-model index. Match the actual
+ * loaded asset too, as gallery files carry a display title, not a filename. */
+export function galleryMolecule(state: AppState, id: string | null | undefined) {
+  const { file } = state;
+  if (!id || state.activeCardId !== id || !file?.sourceUrl || state.activeSavedView) return null;
+  const entry = ALL_EXAMPLES.find(item => item.id === id);
+  if (!entry || !entry.file.endsWith('.xyz') || entry.file.includes('://') ||
+      file.sourceUrl !== publicAssetUrl(entry.file)) return null;
+  return compatibleMolecule(state);
 }

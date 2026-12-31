@@ -4,15 +4,14 @@ import { useStore } from './store';
 import { getPerceivedBonds, resolveFrameRecipe } from './bonds/perceivedBonds';
 import { BondMethodSection } from './bonds/BondMethodSection';
 import { Omol25SourceCard } from './omol25/Omol25SourceCard';
-import { buildMoleculeStudyFacts } from './studyFacts';
-import { studentPromptForFile } from './gallery/studentCollection';
+import { buildStudyPanelFacts } from './studyFacts';
 import { usePhoneSheet } from './panels/usePhoneSheet';
 
 const PANEL_FILL = '#15211ff5';
 const PANEL_EDGE = '1px solid #526253';
 
 /**
- * A short, structure-first reading surface. Extended course material belongs in the guide.
+ * Composition, measurements and source details for the displayed frame.
  *
  * On a phone it is a sheet like the command panels (panels/usePhoneSheet): a
  * bottom sheet with Peek, Half and Full detents held upright, a column on the
@@ -30,7 +29,6 @@ export function StudyLensPanel({
 }) {
   const file = useStore(state => state.file);
   const frame = useStore(state => state.frame);
-  const selectedAtoms = useStore(state => state.selectedAtoms);
   const lastBondCount = useStore(state => state.lastBondCount);
   const lastBondDetail = useStore(state => state.lastBondDetail);
   const showBonds = useStore(state => state.showBonds);
@@ -39,18 +37,17 @@ export function StudyLensPanel({
   const measurement = useStore(state => state.measurement);
   const facts = useMemo(
     () =>
-      buildMoleculeStudyFacts({
+      buildStudyPanelFacts({
         file,
         frameIndex: frame,
-        selectedAtoms,
         lastBondCount,
         lastBondDetail,
         showBonds,
         measurement,
       }),
-    [file, frame, selectedAtoms, lastBondCount, lastBondDetail, showBonds, measurement],
+    [file, frame, lastBondCount, lastBondDetail, showBonds, measurement],
   );
-  const sourceFrame = file ? file.trajectory.frames[frame] ?? file.trajectory.frames[0] : undefined;
+  const sourceFrame = facts?.frame;
   // The same cached graph the view draws, before any display filter.
   const perceived = useMemo(() => {
     if (!sourceFrame || !showBonds) return null;
@@ -65,7 +62,6 @@ export function StudyLensPanel({
     onDismiss: onClose,
   });
   if (!facts || !file) return null;
-  const prompt = studentPromptForFile(file.name, file.sourceUrl);
   // A phone sheet: global.css places it; the header grips, the body scrolls.
   const phone = compact && sheet.mode !== null;
   const dragHandle = phone && sheet.mode === 'sheet';
@@ -158,9 +154,6 @@ export function StudyLensPanel({
             : undefined
         }
       >
-        <p style={{ margin: '0 0 20px', fontSize: 16 }}>
-          {prompt || 'Rotate the structure. What patterns can you find in its shape and composition?'}
-        </p>
         <dl
           style={{
             display: 'grid',
@@ -178,12 +171,6 @@ export function StudyLensPanel({
             <dd style={{ margin: 0 }}>{facts.atomCount.toLocaleString()}</dd>
           </div>
         </dl>
-        <h3 style={heading}>Try it</h3>
-        <ol style={{ paddingLeft: 20 }}>
-          <li>Rotate the model and compare two viewing angles.</li>
-          <li>Open Style to show or hide bond guides.</li>
-          <li>Select atoms to inspect their coordinates in Data.</li>
-        </ol>
         {facts.measurement && (
           <section>
             <h3 style={heading}>Your measurement</h3>
@@ -216,15 +203,6 @@ export function StudyLensPanel({
           <BondMethodSection perceived={perceived} frame={sourceFrame} muted={muted} heading={heading} />
         )}
         {sourceFrame && <Omol25SourceCard frame={sourceFrame} muted={muted} heading={heading} />}
-        <a
-          href="/study/organic-functional-groups"
-          style={{ display: 'block', marginTop: 20, color: '#d5ef9c' }}
-        >
-          Functional groups guide ↗
-        </a>
-        <p style={{ ...muted, marginBottom: 0, fontSize: 11 }}>
-          Learning prompts curated by Lupi from the supplied coordinate models.
-        </p>
       </div>
     </aside>
   );

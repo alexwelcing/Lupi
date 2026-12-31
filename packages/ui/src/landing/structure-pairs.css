@@ -1,3 +1,12 @@
+.student-home .pair-toggle {
+  display: block;
+  width: fit-content;
+  margin: 12px auto 0;
+  padding: 10px 0;
+  color: var(--home-accent);
+  font-size: .9rem;
+}
+.pair-study .pair-toggle { margin: 0; }
 .pair-study {
   --pair-a: #f7c0bc;
   --pair-b: #d5c7f3;
@@ -8,7 +17,7 @@
   align-items: start;
   gap: 16px clamp(18px, 3vw, 42px);
   padding: 18px 18px 18px clamp(18px, 2.6vw, 32px);
-  margin-bottom: 18px;
+  margin-top: 18px;
   border: 1px solid #ffffff21;
   border-radius: 20px;
   background: #172521;
@@ -43,20 +52,9 @@
   text-wrap: balance;
   margin: 8px 0 12px;
 }
-.pair-prompt p, .pair-notes details p { color: #d8e2db; font-size: .95rem; line-height: 1.5; }
+.pair-prompt p { color: #d8e2db; font-size: .95rem; line-height: 1.5; }
 .pair-notes { grid-area: notes; display: grid; gap: 16px; align-self: stretch; }
 .pair-notes > p { align-self: end; font-size: .8rem; line-height: 1.5; color: var(--home-muted); }
-.pair-notes summary {
-  cursor: pointer;
-  color: var(--home-accent);
-  width: fit-content;
-  padding: 10px 0;
-  font-weight: 600;
-  font-size: .95rem;
-}
-.pair-notes summary:focus-visible { outline: 3px solid var(--home-accent); outline-offset: 3px; }
-.pair-notes details[open] summary span:first-child,
-.pair-notes details:not([open]) summary span:last-child { display: none; }
 .pair-plates {
   grid-area: plates;
   display: grid;

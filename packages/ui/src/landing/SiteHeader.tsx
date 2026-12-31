@@ -33,8 +33,9 @@ export function SiteHeader({ current }: { current: SiteSection }) {
 
   const links = (
     <>
-      <a href="/" aria-current={current === 'home' ? 'page' : undefined}>Explore</a>
-      <a href="/daily/">Daily</a>
+      <a href="/" aria-current={current === 'home' ? 'page' : undefined}>Home</a>
+      <a href={home + '#features'}>Features</a>
+      <a href={home + '#gallery'}>Search</a>
       <a href="/library" aria-current={current === 'library' || current === 'omol25' ? 'page' : undefined}>Library</a>
     </>
   );
@@ -87,8 +88,7 @@ export function SiteHeader({ current }: { current: SiteSection }) {
         <div id="site-links" data-expanded={expanded}>
           <nav aria-label="More" onClick={() => setExpanded(false)}>
             {links}
-            <a href={home + '#gallery'}>More guides</a>
-            <a href={home + '#learn'}>How to use</a>
+            <a href="https://github.com/alexwelcing/Lupi">GitHub →</a>
           </nav>
           <LupiAgentDock />
         </div>

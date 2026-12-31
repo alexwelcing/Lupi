@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { ELEMENT_DATA, hexToRgb } from '@atlas/core/elements';
 import { parseXyzText, summarizeFrames } from '@atlas/parsers';
 import { beforeEach, expect, it } from 'vitest';
+import { EXAMPLES } from '../gallery/catalog';
 import { useStore, type AppState, type LoadedFile } from '../store';
-import { localMolecule } from './localFile';
+import { openMolecule } from '../viewer/openMolecule';
+import { galleryMolecule, localMolecule } from './localFile';
 import { localStructure } from './localStructure';
 
 function fixture(id: string) {
@@ -21,6 +23,16 @@ function upload(xyz: string, name = 'private.xyz'): LoadedFile {
   return file;
 }
 
+async function galleryPick(id: string) {
+  const entry = EXAMPLES.find(item => item.id === id)!;
+  const xyz = readFileSync(new URL(`../../../../apps/web/public/${entry.file}`, import.meta.url), 'utf8');
+  const result = await openMolecule({ kind: 'gallery', id, source: new Blob([xyz]), history: 'none' });
+  expect(result.ok).toBe(true);
+  const state = useStore.getState();
+  expect(state.file?.name).toBe(entry.title);
+  return state;
+}
+
 function pairs(bonds: Int32Array) {
   const edges: string[] = [];
   for (let i = 0; i < bonds.length; i += 2) {
@@ -31,6 +43,47 @@ function pairs(bonds: Int32Array) {
 }
 
 beforeEach(() => useStore.getState().reset());
+
+it.each(['c60_buckyball', 'water', 'caffeine', 'alanine_dipeptide'] as const)(
+  'recognizes %s at gallery file commit',
+  async id => {
+    let atCommit: LoadedFile | null = null;
+    const stop = useStore.subscribe(s => s.file, () => {
+      atCommit = galleryMolecule(useStore.getState(), id);
+    });
+    try {
+      const state = await galleryPick(id);
+      expect(atCommit).toBe(state.file);
+      expect(galleryMolecule(state, id)).toBe(state.file);
+      expect(localMolecule(state)).toBeNull();
+    } finally {
+      stop();
+    }
+  },
+);
+
+it('keeps the periodic carbon nanotube in the full viewer', async () => {
+  const state = await galleryPick('cnt_6_6');
+  expect(state.file?.trajectory.frames[0]?.periodic).toBe(true);
+  expect(galleryMolecule(state, 'cnt_6_6')).toBeNull();
+});
+
+it('requires the matching gallery source and a compatible scene', async () => {
+  const state = await galleryPick('water');
+  const file = state.file!;
+  expect(galleryMolecule(state, 'water')).toBe(file);
+  expect(galleryMolecule(state, 'caffeine')).toBeNull();
+  for (const sourceUrl of [undefined, '/gallery/water.xyz', 'https://example.org' + file.sourceUrl, file.sourceUrl + '?v=2']) {
+    expect(galleryMolecule({ ...state, file: { ...file, sourceUrl } }, 'water')).toBeNull();
+  }
+  for (const patch of [
+    { activeCardId: null }, { activeCardId: 'caffeine' }, { showCell: true }, { selectedAtoms: [0] },
+    { inkStyle: 'flat' }, { elementColorOverrides: { 8: '#ff0000' } },
+    { file: { ...file, thermo: { numRuns: 0, runs: [] } } },
+  ] satisfies Partial<AppState>[]) {
+    expect(galleryMolecule({ ...state, ...patch }, 'water')).toBeNull();
+  }
+});
 
 it.each([
   ['water', '0-1 0-2'],

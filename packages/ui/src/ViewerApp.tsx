@@ -45,7 +45,6 @@ import {
 import { getBackdropRadiusLimit, useViewerSceneModel } from './viewer/useViewerSceneModel';
 import { ViewerCanvas, budgetAtomCount } from './viewer/ViewerCanvas';
 import { watchMeasurementLinks } from './viewer/measurementLinks';
-import { HomeQuestion, GuideHighlights, useHomeGuide } from './viewer/HomeQuestion';
 import { selectViewerFrames } from './viewer/artifactFrameSelection';
 import { PresetLegacyBridge } from './viewer/PresetLegacyBridge';
 
@@ -672,7 +671,6 @@ export function ViewerApp() {
   const isBatchExport = new URLSearchParams(window.location.search).get('batchExport') === 'true';
   const mobileTimelineActive = isMobile && !!file && totalFrames > 1;
   const [uiStowed, setUiStowed] = useState(false);
-  const homeGuide = useHomeGuide(file, uiStowed || !!activePanel || studyLensOpen || isEmbeddedMobileViewer);
 
   const clearLoadedFile = useCallback(() => {
     // A streamed trajectory owns abort controllers, subscriptions, loader
@@ -792,7 +790,6 @@ export function ViewerApp() {
                 activeVectorField={activeVectorField}
                 setVectorStats={setVectorStats}
               />
-              {homeGuide?.revealed && <GuideHighlights guide={homeGuide} />}
               <CameraManager
                 fileId={file?.name}
                 center={center}
@@ -806,7 +803,6 @@ export function ViewerApp() {
             {fields.layer && !uiStowed && !inspecting && !isEmbeddedMobileViewer && (
               <FieldControls layer={fields.layer} status={fields.status} change={fields.change} close={fields.toggle} />
             )}
-            {homeGuide && <HomeQuestion guide={homeGuide} mobile={isMobile} />}
 
             {!isEmbeddedMobileViewer && import.meta.env.DEV && showDebugHud && <StateInspector />}
             {!isEmbeddedMobileViewer && <RendererWarningToast />}

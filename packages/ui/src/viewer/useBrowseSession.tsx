@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore, type AppState } from '../store';
 import { clearStreamingFrameCoordinator } from '../streamingFrameCoordinator';
-import { endRelay } from '../relay/baton';
+import { endRelay, takeBaton } from '../relay/baton';
 import { opensMolecule } from '../relay/preview';
 import { cancelViewerLoad } from './loadGuard';
 import { BrowseReturn, moleculeDepth } from './browseHistory';
@@ -25,6 +25,7 @@ export function useBrowseSession(mountViewer: MountViewer, library = false) {
     cancelViewerLoad();
     clearStreamingFrameCoordinator();
     useStore.getState().clearFile();
+    takeBaton();
     endRelay();
     restore.current = origin.current;
     origin.current = null;

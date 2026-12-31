@@ -7,17 +7,17 @@
   },
   "routes": {
     "home": {
-      "title": "Lupi — explore molecules and learn in 3D",
-      "description": "Explore curated molecules, browse 34.3 million OMol25 DFT structures, open your own file, and learn in an interactive 3D view. Free, with no account required.",
+      "title": "Lupi — Free, open-source 3D molecular viewer",
+      "description": "View molecular structures, measure distances and angles, and export images and videos. Use Lupi online, run it locally, or connect via MCP or ChatGPT.",
       "canonicalPath": "/",
       "image": "https://lupi.live/og-lupi.png",
-      "imageAlt": "Lupi molecular learning app",
+      "imageAlt": "Lupi 3D molecular viewer",
       "jsonLd": {
         "@context": "https://schema.org",
         "@type": "WebSite",
-        "name": "Lupi — explore molecules and learn in 3D",
+        "name": "Lupi — Free, open-source 3D molecular viewer",
         "url": "https://lupi.live/",
-        "description": "Explore curated molecules, browse 34.3 million OMol25 DFT structures, open your own file, and learn in an interactive 3D view. Free, with no account required."
+        "description": "View molecular structures, measure distances and angles, and export images and videos. Use Lupi online, run it locally, or connect via MCP or ChatGPT."
       }
     },
     "massiveLattice": {
@@ -25,7 +25,7 @@
       "description": "This workspace has retired from the Lupi learning app.",
       "canonicalPath": "/scenes/1m-copper-lattice",
       "image": "https://lupi.live/gallery/snapshots/massive_1m.jpg",
-      "imageAlt": "Lupi molecular learning app",
+      "imageAlt": "Lupi 3D molecular viewer",
       "jsonLd": {
         "@context": "https://schema.org",
         "@type": "WebPage",
@@ -40,7 +40,7 @@
       "description": "Learn to recognise three functional groups with a concise guide and coordinate models you can explore.",
       "canonicalPath": "/study/organic-functional-groups",
       "image": "https://lupi.live/gallery/snapshots/aspirin.jpg",
-      "imageAlt": "Lupi molecular learning app",
+      "imageAlt": "Lupi 3D molecular viewer",
       "jsonLd": {
         "@context": "https://schema.org",
         "@type": "WebPage",
@@ -54,7 +54,7 @@
       "description": "Learn to recognise three functional groups with a concise guide and coordinate models you can explore.",
       "canonicalPath": "/study/functional-group-examples",
       "image": "https://lupi.live/gallery/snapshots/aspirin.jpg",
-      "imageAlt": "Lupi molecular learning app",
+      "imageAlt": "Lupi 3D molecular viewer",
       "jsonLd": {
         "@context": "https://schema.org",
         "@type": "WebPage",
@@ -68,7 +68,7 @@
       "description": "Learn to recognise three functional groups with a concise guide and coordinate models you can explore.",
       "canonicalPath": "/study/organic-chemistry-3d-molecule-viewer",
       "image": "https://lupi.live/gallery/snapshots/alanine_dipeptide.jpg",
-      "imageAlt": "Lupi molecular learning app",
+      "imageAlt": "Lupi 3D molecular viewer",
       "jsonLd": {
         "@context": "https://schema.org",
         "@type": "WebPage",
@@ -82,7 +82,7 @@
       "description": "OMol25 browsing now lives in the Lupi Library at /library/omol25.",
       "canonicalPath": "/materials/omol25",
       "image": "https://lupi.live/gallery/snapshots/diamond_crystal.jpg",
-      "imageAlt": "Lupi molecular learning app",
+      "imageAlt": "Lupi 3D molecular viewer",
       "jsonLd": {
         "@context": "https://schema.org",
         "@type": "WebPage",
@@ -97,7 +97,7 @@
       "description": "OMol25 browsing now lives in the Lupi Library at /library/omol25.",
       "canonicalPath": "/materials/omol25-molecule-geometry",
       "image": "https://lupi.live/gallery/snapshots/water_cluster_64.jpg",
-      "imageAlt": "Lupi molecular learning app",
+      "imageAlt": "Lupi 3D molecular viewer",
       "jsonLd": {
         "@context": "https://schema.org",
         "@type": "WebPage",
@@ -112,7 +112,7 @@
       "description": "This workspace has retired from the Lupi learning app.",
       "canonicalPath": "/materials/million-atom-viewer",
       "image": "https://lupi.live/gallery/snapshots/massive_1m.jpg",
-      "imageAlt": "Lupi molecular learning app",
+      "imageAlt": "Lupi 3D molecular viewer",
       "jsonLd": {
         "@context": "https://schema.org",
         "@type": "WebPage",

@@ -559,7 +559,7 @@ export class InkToonPalette {
   private readonly plate: Linear;
   private readonly cache = new Map<number, string>();
 
-  constructor(model: InkModel, plate = INK_PLATE) {
+  constructor(model: Pick<InkModel, 'kinds'>, plate = INK_PLATE) {
     this.fills = model.kinds.map((kind) => inkToonFills(kind.c));
     this.ink = linearOf(INK_TOON.ink);
     this.plate = linearOf(plate);

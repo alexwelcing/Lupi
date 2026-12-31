@@ -634,9 +634,9 @@ function captureBuffer(live: THREE.RenderTarget): THREE.RenderTarget {
 }
 
 /**
- * Drei filled its live texture before capture guards ran, possibly even
- * before a guide was dismissed. Render the background once under guard,
- * with the capture camera. The live texture is never written or copied.
+ * Drei filled its live texture before capture guards ran. Render the
+ * background once under guard with the capture camera. The live texture
+ * is never written or copied.
  */
 function drawCaptureScene(options: RenderSceneToPixelsOptions, atoms: TransmissionAtoms | null): void {
   const { renderer, scene, camera } = options;

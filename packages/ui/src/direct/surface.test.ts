@@ -2,6 +2,8 @@ import { PerspectiveCamera } from 'three';
 import { expect, it, vi } from 'vitest';
 import { moleculeRaster } from '@atlas/scene/moleculeRaster';
 import { createSurface } from './surface';
+import { homeOpening } from './homeOpening';
+import * as comfort from '../motion/comfort';
 import type { DirectStructure } from './model';
 
 it('matches an uncropped view after interrupting a refinement and moving the molecule', () => {
@@ -205,4 +207,107 @@ it('preserves the bond midpoint colour when an asymmetric pair changes the crop'
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }
+});
+
+function fromHome(test: (subject: {
+  canvas: HTMLCanvasElement; surface: ReturnType<typeof createSurface>; shots: Uint8ClampedArray[];
+  first: ReturnType<typeof vi.fn>; tap: ReturnType<typeof vi.fn>; abort: AbortController;
+}) => void, still = false) {
+  const stage = document.body.appendChild(document.createElement('div'));
+  stage.innerHTML = '<div class="direct-shadow"></div><canvas></canvas>';
+  stage.getBoundingClientRect = () => new DOMRect(0, 0, 201, 121);
+  const canvas = stage.querySelector('canvas')!;
+  const ctx = canvas.getContext('2d')!;
+  const shots: Uint8ClampedArray[] = [];
+  vi.spyOn(canvas, 'getContext').mockReturnValue(ctx);
+  ctx.putImageData = image => { shots.push(image.data.slice()); };
+  vi.stubGlobal('ImageData', function(data: number | Uint8ClampedArray, width: number, height: number) {
+    return typeof data === 'number' ? ctx.createImageData(data, width) : { data, width, height };
+  });
+  const animate = vi.spyOn(comfort, 'glidesAnimate').mockReturnValue(!still);
+  const model: DirectStructure = {
+    positions: Float32Array.of(5, 2, 1, 5, 2, 2, 5, 2, 3), slots: Uint8Array.of(0, 0, 0),
+    styles: [{ z: 6, symbol: 'C', radius: .36, color: [.64, .66, .68] }],
+    bonds: Int32Array.of(0, 1, 1, 2), bondRadius: .12, center: [5, 2, 2], diagonal: 2, radius: 1.36,
+  };
+  const first = vi.fn(() => shots.length);
+  const tap = vi.fn();
+  const abort = new AbortController();
+  vi.useFakeTimers();
+  const surface = createSurface(canvas, model, tap, vi.fn(), homeOpening(model, { cameraFov: 40 }, {
+    galleryId: 'sample', source: 'finder', viewDir: [1, 0, 0], bodyOmegaY: 0, ink: true, t: 0,
+  }, abort.signal, first));
+  try {
+    test({ canvas, surface, shots, first, tap, abort });
+  } finally {
+    surface.dispose();
+    stage.remove();
+    animate.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+}
+
+it('frames an inset and hands off the actual drawing at its tile orientation', () => {
+  let lit: Uint8ClampedArray;
+  fromHome(({ surface, shots, first }) => {
+    expect(first).not.toHaveBeenCalled();
+    surface.frame({ x: 0, y: -12, scale: .8 });
+    vi.advanceTimersToNextFrame();
+    expect(first).toHaveReturnedWith(1);
+    const { cameraPosition, cameraTarget, cameraFov } = surface.pose();
+    expect(cameraFov).toBe(40);
+    expect(cameraTarget).toEqual([5, 2, 2]);
+    expect(cameraPosition[0]).toBeGreaterThan(5);
+    expect(cameraPosition[1]).toBeCloseTo(2, 12);
+    expect(cameraPosition[2]).toBeCloseTo(2, 12);
+    vi.advanceTimersByTime(190);
+    expect(shots).toHaveLength(1);
+    vi.advanceTimersByTime(550);
+    const middle = shots.at(-1)!;
+    vi.advanceTimersByTime(610);
+    lit = shots.at(-1)!;
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(middle.some((c, i) => c !== shots[0][i])).toBe(true);
+    expect(middle.some((c, i) => c !== lit[i])).toBe(true);
+    expect(shots[0].every((c, i) => i%4 !== 3 || c === lit[i])).toBe(true);
+  });
+  fromHome(({ surface, shots }) => {
+    surface.frame({ x: 0, y: -12, scale: .8 });
+    vi.advanceTimersToNextFrame();
+    expect(shots[0].length).toBe(lit.length);
+    expect(shots[0].every((c, i) => c === lit[i])).toBe(true);
+  }, true);
+});
+
+it.each(['tap', 'drag', 'wheel'])('honours the first %s during the ink hold', input => {
+  fromHome(({ canvas, surface, shots, tap }) => {
+    vi.advanceTimersToNextFrame();
+    const before = surface.pose().cameraPosition;
+    const pointer = (type: string, clientX: number) => canvas.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 7, pointerType: 'touch', clientX, clientY: 60,
+    }));
+    if (input === 'wheel') {
+      canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -90, clientX: 100, clientY: 60 }));
+    } else {
+      pointer('pointerdown', 100);
+      if (input === 'drag') pointer('pointermove', 116);
+      pointer('pointerup', input === 'drag' ? 116 : 100);
+    }
+    expect(shots).toHaveLength(2);
+    expect(shots[1].some((v,i) => v !== shots[0][i])).toBe(true);
+    if (input === 'tap') expect(tap).toHaveBeenCalledWith(1, false);
+    else expect(surface.pose().cameraPosition).not.toEqual(before);
+  });
+});
+
+it('cancels the opening animation on Back without repainting a stale file', () => {
+  fromHome(({ shots, abort }) => {
+    vi.advanceTimersByTime(380);
+    const count = shots.length;
+    expect(count).toBeGreaterThan(1);
+    abort.abort();
+    vi.advanceTimersByTime(2400);
+    expect(shots).toHaveLength(count);
+  });
 });

@@ -7,6 +7,6 @@
  */
 import { createContext } from 'react';
 
-export const LandingIntentContext = createContext<{ prefetchViewer(): void }>({
+export const LandingIntentContext = createContext<{ prefetchViewer(galleryId?: string): void }>({
   prefetchViewer() {},
 });
