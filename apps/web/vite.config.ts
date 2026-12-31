@@ -76,14 +76,15 @@ export function audienceScriptPlugin() {
       this.emitFile({ type: 'asset', fileName: 'audience.js', source: code });
     },
     transformIndexHtml: {
-      // Keep this a deferred classic script so document.currentScript names the endpoint.
+      // Keep document.currentScript for the collector URL. A delayed request
+      // must not hold up module execution or DOMContentLoaded.
       order: 'post' as const,
       handler() {
         return [{
           tag: 'script',
           injectTo: 'head-prepend' as const,
           attrs: {
-            defer: true,
+            async: true,
             src: '/audience.js',
             'data-site': 'lupi',
             'data-endpoint': '/api/audience/events',

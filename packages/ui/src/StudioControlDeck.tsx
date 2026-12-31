@@ -1,3 +1,4 @@
+import './studio/sceneControls.css';
 import { useState, useSyncExternalStore } from 'react';
 import { useStore } from './store';
 import { SCENE_LOOKS, currentSceneLook, sceneLookPatch } from './sceneLooks';

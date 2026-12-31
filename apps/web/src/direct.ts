@@ -53,7 +53,6 @@ export function openDirect(
 
   function display() {
     host.dataset.mobile = String(media.matches);
-    host.querySelector('nav')!.dataset.compact = String(media.matches);
     if (!starting) status.textContent = 'Drag to spin · ' + (media.matches ? 'Tap' : 'Click') + ' an atom';
   }
   display();
@@ -73,9 +72,9 @@ export function openDirect(
     fields?.select(atom);
     if (atom !== null && !card) {
       try {
-        const { inspectAtom } = await import('./inspectAtom');
+        const inspector = await import('./inspectAtom');
         if (starting || frozen || selectedAtom === null) return;
-        card ??= inspectAtom(host, structure, media, surface, () => select(null));
+        card ??= inspector.inspectAtom(host, structure, media, surface, () => select(null));
       } catch {
         if (!frozen && !closeInspector && selectedAtom !== null) run({ atom: selectedAtom });
         return;
@@ -95,9 +94,9 @@ export function openDirect(
     fieldsOpen = true;
     fieldButton.ariaPressed = 'true';
     try {
-      const { openFields } = await import('./directFields');
+      const panel = await import('./directFields');
       if (starting || frozen || fields || !fieldsOpen) return;
-      fields = openFields(host, structure, surface, selectedAtom, closeFields);
+      fields = panel.openFields(host, structure, surface, selectedAtom, closeFields);
     } catch {
       if (!frozen && fieldsOpen) run();
     }
@@ -118,8 +117,8 @@ export function openDirect(
     host.setAttribute('aria-busy', 'true');
     status.textContent = 'Opening Subatomic…';
     try {
-      const { openInspector } = await import('./directInspector');
-      if (closeInspector === close) dispose = openInspector(model.title, structure, pose(), close);
+      const inspector = await import('./directInspector');
+      if (closeInspector === close) dispose = inspector.openInspector(model.title, structure, pose(), close);
     } catch {
       if (closeInspector !== close) return;
       close();

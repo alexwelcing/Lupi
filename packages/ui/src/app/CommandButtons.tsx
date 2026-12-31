@@ -25,14 +25,13 @@ const COMMANDS: Array<{
   { id: 'elements', label: 'Switch', shortcut: '7', icon: <IconElements /> },
 ];
 
-export function CommandButtons({ compact = false, hasScience = false, isActive, activate }: {
-  compact?: boolean;
+export function CommandButtons({ hasScience = false, isActive, activate }: {
   hasScience?: boolean;
   isActive?: (id: ViewerCommand) => boolean;
   activate?: (id: ViewerCommand) => void;
 }) {
   return (
-    <nav className="lupine-command-deck" data-compact={compact} role="toolbar" aria-label="Viewer commands">
+    <nav className="lupine-command-deck" role="toolbar" aria-label="Viewer commands">
       {COMMANDS.filter(command => !command.requiresScience || hasScience).map(command => {
         const active = isActive?.(command.id) ?? false;
         return (

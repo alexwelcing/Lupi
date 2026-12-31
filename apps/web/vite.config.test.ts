@@ -56,7 +56,7 @@ describe('development React performance-track guard', () => {
 });
 
 describe('first-party audience script', () => {
-  it('adds only a deferred own-host tracker after Vite processes production HTML', () => {
+  it('keeps the first-party tracker off the startup path', () => {
     const plugin = audienceScriptPlugin();
     expect(plugin.apply).toBe('build');
     expect(plugin.transformIndexHtml.order).toBe('post');
@@ -65,7 +65,7 @@ describe('first-party audience script', () => {
       tag: 'script',
       injectTo: 'head-prepend',
       attrs: {
-        defer: true,
+        async: true,
         src: '/audience.js',
         'data-site': 'lupi',
         'data-endpoint': '/api/audience/events',

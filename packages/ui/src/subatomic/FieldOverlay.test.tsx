@@ -1,9 +1,9 @@
 import { cleanup, render } from '@testing-library/react';
 import ReactThreeTestRenderer from '@react-three/test-renderer/webgpu';
-import { useThree } from '@react-three/fiber/webgpu';
+import { setRenderOverride, useStore, useThree } from '@react-three/fiber/webgpu';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createNeutralGrid, particleTotals } from '@atlas/core/subatomic';
-import { beginCaptureRender } from '@atlas/scene';
+import { beginCaptureRender, driveLupiFrameDemand, lupiFrameStats, stopLupiFrameDemand } from '@atlas/scene';
 import { parseXyzText } from '@atlas/parsers';
 import { FieldControls } from './FieldControls';
 import { FieldOverlay, type FieldOverlayStatus } from './FieldOverlay';
@@ -12,6 +12,8 @@ import type { VolumeRequest } from './volume';
 const water = parseXyzText('3\nWater\nO 0 0 0\nH 0 .96 0\nH .93 -.24 0').frames[0];
 afterEach(() => {
   cleanup();
+  stopLupiFrameDemand();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -47,12 +49,22 @@ it('annotates the property, model, resolution, plane and omissions', () => {
 });
 
 it('uses one worker across layer and selection changes, suspends on displacement and draws on CPU navigation', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const terminate = vi.fn(), build = vi.fn();
+  let reply!: () => void;
   vi.stubGlobal('Worker', class {
     terminate = terminate;
     onmessage!: (reply: MessageEvent) => void;
     postMessage(message: VolumeRequest) {
+      if (message.kind === 'section') {
+        const { id, plane } = message;
+        reply = () => {
+          const size = plane.width * plane.height;
+          const section = { ...plane, density: new Float32Array(size), potential: new Float32Array(size) };
+          this.onmessage(new MessageEvent('message', { data: { kind: 'section', id, section } }));
+        };
+      }
       if (message.kind !== 'build') return;
       build();
       const grid = createNeutralGrid(message.frame.positions, Uint8Array.from(message.frame.types));
@@ -61,7 +73,9 @@ it('uses one worker across layer and selection changes, suspends on displacement
     }
   });
   let canvas!: HTMLCanvasElement;
+  let store!: ReturnType<typeof useStore>;
   function Probe() {
+    store = useStore();
     canvas = useThree(s => s.renderer.domElement) as HTMLCanvasElement;
     return null;
   }
@@ -73,7 +87,10 @@ it('uses one worker across layer and selection changes, suspends on displacement
       onStatus={onStatus} suspended={() => paused} />
   </>;
   const root = await ReactThreeTestRenderer.create(view(), { width: 600, height: 400 });
-  const tick = () => ReactThreeTestRenderer.act(async () => { await root.advanceFrames(1, 1/60); });
+  const tick = async () => {
+    await ReactThreeTestRenderer.act(async () => { await root.advanceFrames(1, 1/60); });
+    driveLupiFrameDemand();
+  };
   try {
     await tick();
     expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'grid', site: 'O 1' }));
@@ -89,13 +106,38 @@ it('uses one worker across layer and selection changes, suspends on displacement
     const navigate = () => canvas.dispatchEvent(new CustomEvent('lupi:motion-overlay', { detail: { ctx } }));
     navigate();
     expect(draw).toHaveBeenCalledOnce();
+    // Let the initial grid settle before completing the deferred section.
+    vi.advanceTimersByTime(160);
+    await tick();
+    expect(lupiFrameStats().awake).toBe(false);
+    const firstReply = reply;
+    firstReply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lupiFrameStats().awake).toBe(true);
+    // The reply landed before the navigation preview was released.
+    setRenderOverride(store, Object.assign(() => {}, { lupiNavigation: true }));
+    await tick();
+    expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'grid', site: 'O 1' }));
+    expect(lupiFrameStats().awake).toBe(false);
+    // The regular TSL pipeline is itself a render override.
+    setRenderOverride(store, () => {});
+    await tick();
+    expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'direct', site: 'O 1' }));
+    expect(lupiFrameStats().awake).toBe(false);
+    setRenderOverride(store, null);
     await root.update(view(2));
     await tick();
     expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ site: 'H 3' }));
     expect(build).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(160);
+    expect(reply).not.toBe(firstReply);
     paused = true;
     await tick();
     expect(onStatus).toHaveBeenLastCalledWith({ kind: 'paused' });
+    // A reply to the now-suspended request must not wake the scene.
+    reply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lupiFrameStats().awake).toBe(false);
     expect(mesh.visible).toBe(false);
     navigate();
     expect(draw).toHaveBeenCalledOnce();
