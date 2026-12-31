@@ -35,6 +35,7 @@ import { cue } from '../play/feedback';
 import { registerCameraRig, type Vec3 } from './rigApi';
 import { RigController, type RigHost } from './rigController';
 import { attachGestureArbiter, createGestureMachine, type GestureMachine, type GestureSink } from './gestureArbiter';
+import { createViewerGestures } from './viewerGestures';
 import { createTouchMarks } from './touchMarks';
 import { GESTURE } from './gestureTokens';
 import { liveClientPoint } from './viewInset';
@@ -201,6 +202,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
       element,
       canvas,
       machine,
+      viewer: createViewerGestures(element, machine),
       marks,
       onZoom: (factor, x, y) => rig.wheelZoom(factor, x, y),
     });

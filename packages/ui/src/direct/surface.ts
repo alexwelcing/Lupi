@@ -125,7 +125,10 @@ export function createSurface(
       // Account for the front of an off-axis sphere, not just its centre
       // plane. Each stick lies inside the convex hull of its endpoint balls.
       const offset = Math.max(Math.abs(cx - width/2), Math.abs(cy - height/2));
-      if (depth > radius) pad = Math.max(pad, radius * (r + offset) / (depth - radius));
+      // With q = radius/depth and t = offset/f, the outer tangent is
+      // f*(t + q*sqrt(1 + t² - q²))/(1 - q²). Bounding the root by
+      // 1 + (t² - q²)/2 gives the excess over offset + r below.
+      pad = r < f ? Math.max(pad, r * (r + offset)**2 / (2*(f*f - r*r))) : Infinity;
       if (i === selected) anchor?.(
         left + width/2 + inset.x + inset.scale * (cx - width/2),
         top + height/2 + inset.y + inset.scale * (cy - height/2), inset.scale * r,
@@ -147,6 +150,21 @@ export function createSurface(
 
   let lastScale = 0;
   let motion: { image: ImageData; draw: ReturnType<typeof moleculeRaster>; x: number; y: number } | undefined;
+
+  // putImageData copies its input. The next motion patch or supersampled
+  // result can share the same allocation, even if a strip was interrupted.
+  // The live colour and depth ranges never overlap. Release after a pause.
+  let scratch: ArrayBuffer | undefined;
+  let expiry = 0;
+  function buffers(w: number, h: number, depth = w*h) {
+    const bytes = 4*w*h;
+    clearTimeout(expiry);
+    if (!scratch || scratch.byteLength < bytes + depth*4) scratch = new ArrayBuffer(bytes + depth*4);
+    return {
+      image: new ImageData(new Uint8ClampedArray(scratch, 0, bytes), w, h),
+      depth: new Float32Array(scratch, bytes, depth),
+    };
+  }
 
   // Round outwards on the full viewport's pixel grid. A moving patch stays
   // put while it contains the model and grows geometrically during a pinch.
@@ -183,12 +201,15 @@ export function createSurface(
 
   type Region = ReturnType<typeof region>;
   function render(draw: ReturnType<typeof moleculeRaster>, { w, h, x, y, cols, rows }: Region) {
+    // Subtract on the integer pixel grid before scaling. A rounding error
+    // at a bond's exact midpoint can assign its colour to the wrong half.
     const offset = projection(width*cols/w, height*rows/h,
-      width*((x+cols/2)/w - .5), height*((y+rows/2)/h - .5));
+      width*(x+(cols-w)/2)/w, height*(y+(rows-h)/2)/h);
     draw(positions, slots, styles, bonds, view, offset, near, far);
   }
 
   let overlay: ((view: DirectView) => void) | undefined;
+  let holdOverlay: ((value: boolean) => void) | undefined;
   function projectOverlay() {
     overlay?.({ m, width, height, inset, tangent, near, far });
   }
@@ -212,8 +233,8 @@ export function createSurface(
       context!.clearRect(motion.x, motion.y, motion.image.width, motion.image.height);
     }
     if (!motion || motion.image.width !== cols || motion.image.height !== rows) {
-      const image = new ImageData(cols, rows);
-      motion = { image, draw: moleculeRaster(image, slots.length), x, y };
+      const { image, depth } = buffers(cols, rows);
+      motion = { image, draw: moleculeRaster(image, slots.length, undefined, depth), x, y };
     }
     motion.x = x;
     motion.y = y;
@@ -231,31 +252,27 @@ export function createSurface(
   function refine() {
     const box = region(2_000_000, 2);
     const { w, h, x, y, cols, rows } = box;
-    const result = new ImageData(cols, rows);
     const stripRows = Math.min(rows, Math.max(1, Math.floor(96_000 / cols)));
-    const count = cols * stripRows;
-    // Recycle the motion pixels as scratch depth after putImageData copied them.
-    const depth = motion && motion.image.data.length >= 4*count
-      ? new Float32Array(motion.image.data.buffer, 0, count)
-      : new Float32Array(count);
+    const { image: result, depth } = buffers(cols, rows, cols * stripRows);
     // Until the final blit, the canvas still contains the motion patch.
     // Retain its footprint so a gesture interrupting a strip can clear it.
     let row = 0;
     function strip() {
       box.y = y + row;
       box.rows = Math.min(stripRows, rows - row);
+      // Let the browser's nested timer delay elapse during this strip.
+      if (row + box.rows < rows) settle = window.setTimeout(strip, 0);
       const data = result.data.subarray(4*cols*row, 4*cols*(row + box.rows));
       const part = new ImageData(data, cols, box.rows);
       render(moleculeRaster(part, slots.length, undefined, depth), box);
       row += box.rows;
-      if (row < rows) {
-        settle = window.setTimeout(strip, 0);
-      } else {
+      if (row === rows) {
         settle = 0;
         motion = undefined;
         canvas.width = w;
         canvas.height = h;
         context!.putImageData(result, x, y);
+        expiry = window.setTimeout(() => { scratch = undefined; }, 2000);
       }
     }
     strip();
@@ -333,9 +350,11 @@ export function createSurface(
     beginGesture() {
       held = true;
       clearTimeout(settle);
+      holdOverlay?.(true);
     },
     endGesture() {
       held = false;
+      holdOverlay?.(paused);
       if (!raf && !paused && !disposed && (motion || settle)) settle = window.setTimeout(refine, 100);
     },
     startDrag: () => { canvas.style.cursor = 'grabbing'; },
@@ -383,15 +402,17 @@ export function createSurface(
   });
 
   canvas.style.cursor = 'grab';
-  const arbiter = attachGestureArbiter({ element: stage, canvas, machine, onZoom: zoom, hover: false });
+  const arbiter = attachGestureArbiter({ element: stage, canvas, machine, onZoom: zoom });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   resize();
   return {
     allowMotion: allowCoast,
     reframe() { reframe?.(); },
-    overlay(listener?: typeof overlay) {
+    overlay(listener?: typeof overlay, hold?: typeof holdOverlay) {
       overlay = listener;
+      holdOverlay = hold;
+      hold?.(held || paused);
       if (listener) {
         updateView();
         projectOverlay();
@@ -411,6 +432,7 @@ export function createSurface(
     },
     pause(value: boolean) {
       paused = value;
+      holdOverlay?.(held || paused);
       if (paused) {
         stop();
         dirty ||= !!(raf || settle || motion);
@@ -439,6 +461,9 @@ export function createSurface(
     dispose() {
       disposed = true;
       overlay = undefined;
+      holdOverlay = undefined;
+      clearTimeout(expiry);
+      scratch = undefined;
       arbiter.dispose();
       observer.disconnect();
       cancelAnimationFrame(raf);

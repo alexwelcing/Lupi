@@ -106,32 +106,45 @@ function overlayRamp(layer: FieldLayer) {
 }
 export const RAMPS = { density: overlayRamp('density'), potential: overlayRamp('potential') };
 
-/** The worker's square section is top-first. Crop around its centre at
+/** The worker sends rows top-first. Crop around its centre at
  * physical pixel spacing and clamp the outer half-texel like the shader.
- * Interpolate the scalar before applying the nonlinear contour palette. */
+ * Interpolate the scalar before applying the nonlinear contour palette.
+ * Strips can share scratch storage for two rows of the output width. */
 export function rasterSection(out: Uint32Array, width: number, height: number, section: Section, layer: FieldLayer, slice: Slice,
-  start = 0, end = height) {
+  start = 0, end = height, scratch?: Float64Array) {
   const { width: cols, height: rows, step } = section;
   const values = section[layer], ramp = RAMPS[layer], style = OVERLAY_STYLES[layer];
   const sx = slice.spanX / (width*step), sy = slice.spanY / (height*step);
   // Match the display texture's finite range, including a point nucleus.
   const sample = (i: number) => Number.isFinite(values[i]) ? Math.min(65504, values[i]) : style.limit;
+  // Adjacent scanlines reuse the same source rows. Preserve double precision
+  // through the vertical mix so a cached sample cannot change a contour bin.
+  const cache = scratch && scratch.length >= 2*width ? scratch : new Float64Array(2*width);
+  function horizontal(row: number, offset: number) {
+    for (let x = 0; x < width; x++) {
+      const dx = (x+.5-width/2)*sx;
+      if (Math.abs(dx) > cols/2) { cache[offset+x] = 0; continue; }
+      const u = Math.max(0, Math.min(cols-1, dx + (cols-1)/2));
+      const col = Math.floor(u), a = u-col;
+      const left = row*cols+col, right = left + (col < cols-1 ? 1 : 0);
+      cache[offset+x] = sample(left)*(1-a) + sample(right)*a;
+    }
+  }
   out.fill(0, start*width, end*width);
+  let previous = -2;
   for (let y = start; y < end; y++) {
     const dy = (y+.5-height/2)*sy;
     if (Math.abs(dy) > rows/2) continue;
     const v = Math.max(0, Math.min(rows-1, dy + (rows-1)/2));
     const row = Math.floor(v), b = v-row;
-    const stride = row < rows-1 ? cols : 0;
+    const upper = (row & 1)*width, lower = row < rows-1 ? width-upper : upper;
+    if (row !== previous) {
+      if (row !== previous+1) horizontal(row, upper);
+      if (lower !== upper) horizontal(row+1, lower);
+      previous = row;
+    }
     for (let x = 0; x < width; x++) {
-      const dx = (x+.5-width/2)*sx;
-      if (Math.abs(dx) > cols/2) continue;
-      const u = Math.max(0, Math.min(cols-1, dx + (cols-1)/2));
-      const col = Math.floor(u), a = u-col;
-      const left = row*cols+col, right = left + (col < cols-1 ? 1 : 0);
-      const upper = sample(left)*(1-a) + sample(right)*a;
-      const lower = sample(left+stride)*(1-a) + sample(right+stride)*a;
-      const value = upper*(1-b) + lower*b;
+      const value = cache[upper+x]*(1-b) + cache[lower+x]*b;
       if (value > 0) out[y*width+x] = ramp[Math.round(style.fraction(value)*(RAMP_SIZE - 1))];
     }
   }

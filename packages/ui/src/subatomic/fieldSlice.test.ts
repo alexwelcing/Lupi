@@ -136,6 +136,30 @@ describe('refined field raster', () => {
     expect(out[23]).toBe(0);
     expect(section.potential[0]).toBe(Infinity);
   });
+
+  it('keeps both sides of a contour and positive tails exact when reusing rows', () => {
+    const section = { ...plane, width: 2, height: 2, step: .125,
+      density: Float32Array.of(0, .092, 1e-35, 0), potential: Float32Array.of(0, 1.967, 1e-35, 0) };
+    const view = { plane: section, spanX: .25, spanY: .25 };
+    const out = new Uint32Array(101*5), scratch = new Float64Array(202).fill(NaN);
+    for (const layer of ['density', 'potential'] as const) {
+      rasterSection(out, 101, 5, section, layer, view, 0, 2, scratch);
+      rasterSection(out, 101, 5, section, layer, view, 2, 5, scratch);
+      // At x=57 a Float32 intermediate would round into the adjacent bin.
+      const value = section[layer][1] * (.5 + 7*2/101);
+      expect(out[57]).toBe(color(layer, value));
+      expect(out[2*101+50]).toBe(color(layer, (section[layer][1]+section[layer][2])/4));
+      expect(out[4*101]).toBe(RAMPS[layer][0]);
+    }
+  });
+
+  it('refreshes both cached rows when downsampling skips source rows', () => {
+    const section = { ...plane, step: .125, density: Float32Array.from({ length: 16 }, (_, i) => i/8),
+      potential: new Float32Array(16) };
+    const out = new Uint32Array(2);
+    rasterSection(out, 1, 2, section, 'density', { plane: section, spanX: .25, spanY: .5 });
+    expect([...out]).toEqual([color('density', 3.5/8), color('density', 11.5/8)]);
+  });
 });
 
 afterEach(() => vi.useRealTimers());

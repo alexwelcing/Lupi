@@ -3,8 +3,8 @@
  *
  * `createGestureMachine` is pure (normalized pointer records in, rig calls
  * and intents out), so its rules are testable without a DOM.
- * `attachGestureArbiter` adapts real DOM events on R3F's connected element
- * to it.
+ * `attachGestureArbiter` adapts canvas events to it. The full viewer also
+ * supplies hover picking and portal handling from viewerGestures.ts.
  *
  * The grammar:
  * - A press that stays within the slop is a tap. It emits `canvas.tap`
@@ -39,6 +39,7 @@ import type { PlayVerb } from '../play/playStore';
 import { GESTURE, type GestureTokens } from './gestureTokens';
 import { releaseVelocity, type PointerSample, type ReleaseVelocity } from './releaseVelocity';
 import type { TouchMarks } from './touchMarks';
+import type { createViewerGestures } from './viewerGestures';
 
 /** What the machine drives: the rig, plus the intent bus. */
 export interface GestureSink {
@@ -418,14 +419,13 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
 // ─── DOM adapter ─────────────────────────────────────────────────────
 
 export interface GestureArbiterOptions {
-  /** R3F's connected element (the Canvas wrapper). */
+  /** The canvas wrapper, or R3F's connected element. */
   element: HTMLElement;
   canvas: HTMLCanvasElement | null;
   machine: GestureMachine;
   /** Wheel, trackpad pinch (ctrl+wheel) and Safari gesture zoom: a distance factor toward the client point. */
   onZoom(factor: number, clientX: number, clientY: number): void;
-  /** Disable hover scheduling on surfaces that only pick on a press. */
-  hover?: boolean;
+  viewer?: ReturnType<typeof createViewerGestures>;
   marks?: TouchMarks | null;
 }
 
@@ -441,9 +441,6 @@ export interface GestureArbiter {
  */
 const CLICK_SWALLOW_MS = 3_000;
 const ELEMENT_STYLES = ['touch-action', 'user-select', '-webkit-user-select', '-webkit-touch-callout'] as const;
-/** Controls inside an overlay keep their presses. */
-const OVERLAY_CONTROLS =
-  'button, a[href], input, select, textarea, label, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="slider"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="switch"]';
 
 function pointerKind(type: string): PointerKind {
   return type === 'touch' || type === 'pen' ? type : 'mouse';
@@ -470,16 +467,12 @@ export function wheelZoomFactor(deltaY: number, deltaMode: number, ctrlKey: bool
   return Math.exp(clamped * 0.0015);
 }
 
-export function attachGestureArbiter({ element, canvas, machine, onZoom, hover = true, marks = null }: GestureArbiterOptions): GestureArbiter {
+export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer, marks = null }: GestureArbiterOptions): GestureArbiter {
   const mac = isMacLike();
   const saved = ELEMENT_STYLES.map((name) => [name, element.style.getPropertyValue(name)] as const);
   for (const name of ELEMENT_STYLES) element.style.setProperty(name, 'none');
 
   let swallowClickUntil = 0;
-  let hovering = false;
-  let hoverFrame = 0;
-  let hoverX = 0;
-  let hoverY = 0;
   let gestureScale = 1;
   // Touch and pen pointers the machine took. iOS and iPadOS fire GestureEvents
   // for a touch pinch too; while a finger is down the pinch is the pointer
@@ -495,26 +488,6 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
 
   const isCanvasTarget = (target: EventTarget | null): boolean =>
     target === element || (canvas !== null && (target === canvas || target === canvas.parentElement));
-
-  // drei <Html> overlays (knowledge labels, annotation cards, the atom card)
-  // portal into this same element. A wheel over one zooms unless something
-  // in it scrolls. A press on one (not on a control) stays the overlay's,
-  // so its click lands, until it moves past the slop; then it is a canvas
-  // drag from the press point.
-  const overlayPresses = new Map<number, GesturePointer>();
-  const isOverlayTarget = (target: EventTarget | null): target is Element => {
-    if (!(target instanceof Element) || isCanvasTarget(target) || !element.contains(target)) return false;
-    const control = target.closest(OVERLAY_CONTROLS);
-    return !control || !element.contains(control);
-  };
-  const scrollsWithin = (target: Element): boolean => {
-    for (let node: Element | null = target; node && node !== element; node = node.parentElement) {
-      if (node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1) continue;
-      const style = getComputedStyle(node);
-      if (/auto|scroll/.test(`${style.overflowX} ${style.overflowY}`)) return true;
-    }
-    return false;
-  };
 
   const normalize = (e: PointerEvent, samples?: readonly PointerSample[]): GesturePointer => {
     const button = pressButton(e, mac);
@@ -536,14 +509,6 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
     return list.map((c) => ({ x: c.clientX, y: c.clientY, t: c.timeStamp }));
   };
 
-  const endHover = () => {
-    if (!hovering) return;
-    hovering = false;
-    if (hoverFrame) cancelAnimationFrame(hoverFrame);
-    hoverFrame = 0;
-    machine.hoverEnd();
-  };
-
   // Any new press, anywhere, starts a new click sequence.
   const onAnyPointerDown = () => {
     swallowClickUntil = 0;
@@ -563,48 +528,24 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
       marks?.down(down.id, down.x, down.y);
     }
     if (caught) marks?.catchAt(down.x, down.y);
-    if (down.pointerType === 'mouse') endHover();
+    if (down.pointerType === 'mouse') viewer?.endHover();
     return true;
   };
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button > 2) return;
-    if (isCanvasTarget(e.target)) {
-      take(normalize(e));
-      return;
-    }
-    const down = normalize(e);
-    if (isOverlayTarget(e.target) && (down.pointerType !== 'mouse' || down.button === 0)) overlayPresses.set(e.pointerId, down);
+    if (isCanvasTarget(e.target)) take(normalize(e));
+    else viewer?.press(e.target, normalize(e));
   };
 
   const onPointerMove = (e: PointerEvent) => {
-    const overlayPress = overlayPresses.get(e.pointerId);
-    if (overlayPress && e.buttons === 0) {
-      overlayPresses.delete(e.pointerId); // released where we could not see it
-    } else if (overlayPress) {
-      if (Math.hypot(e.clientX - overlayPress.x, e.clientY - overlayPress.y) <= GESTURE.slopPx[overlayPress.pointerType]) return;
-      overlayPresses.delete(e.pointerId);
-      if (!take(overlayPress)) return;
-    }
+    if (viewer && !viewer.continuePress(e, take)) return;
     if (machine.isTracking(e.pointerId)) {
       machine.move(normalize(e, coalesced(e)));
       if (e.pointerType !== 'mouse') marks?.move(e.pointerId, e.clientX, e.clientY);
       return;
     }
-    if (!hover || e.pointerType !== 'mouse' || e.buttons !== 0) return;
-    if (!isCanvasTarget(e.target)) {
-      endHover();
-      return;
-    }
-    hovering = true;
-    hoverX = e.clientX;
-    hoverY = e.clientY;
-    if (!hoverFrame) {
-      hoverFrame = requestAnimationFrame(() => {
-        hoverFrame = 0;
-        if (hovering) machine.hover(hoverX, hoverY);
-      });
-    }
+    viewer?.hover(e, isCanvasTarget(e.target));
   };
 
   const finish = (e: PointerEvent, cancelled: boolean) => {
@@ -620,11 +561,11 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
   };
 
   const onPointerUp = (e: PointerEvent) => {
-    overlayPresses.delete(e.pointerId);
+    viewer?.presses.delete(e.pointerId);
     finish(e, false);
   };
   const onPointerCancel = (e: PointerEvent) => {
-    overlayPresses.delete(e.pointerId);
+    viewer?.presses.delete(e.pointerId);
     finish(e, true);
   };
   const onLostCapture = (e: PointerEvent) => {
@@ -646,7 +587,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
   const viewportHeight = () => element.getBoundingClientRect().height || window.innerHeight || 800;
 
   const onWheel = (e: WheelEvent) => {
-    if (!isCanvasTarget(e.target) && !(e.target instanceof Element && element.contains(e.target) && !scrollsWithin(e.target))) {
+    if (!isCanvasTarget(e.target) && !viewer?.allowsZoom(e.target)) {
       // Never page-zoom the viewer (a trackpad pinch over a card is ctrl+wheel).
       if (e.ctrlKey) e.preventDefault();
       return;
@@ -681,7 +622,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
   };
 
   const onBlur = () => {
-    overlayPresses.clear();
+    viewer?.presses.clear();
     touchIds.clear();
     machine.cancelAll();
     marks?.clear();
@@ -697,7 +638,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
   element.addEventListener('pointerup', onPointerUp, options);
   element.addEventListener('pointercancel', onPointerCancel, options);
   element.addEventListener('lostpointercapture', onLostCapture, options);
-  if (hover) element.addEventListener('pointerleave', endHover, options);
+  if (viewer) element.addEventListener('pointerleave', viewer.endHover, options);
   element.addEventListener('wheel', onWheel, { ...options, passive: false });
   element.addEventListener('contextmenu', onContextMenu, options);
   element.addEventListener('gesturestart', onGestureStart, options);
@@ -711,7 +652,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, hover =
     dispose() {
       controller.abort();
       onBlur();
-      if (hoverFrame) cancelAnimationFrame(hoverFrame);
+      viewer?.dispose();
       for (const [name, value] of saved) {
         if (value) element.style.setProperty(name, value);
         else element.style.removeProperty(name);
