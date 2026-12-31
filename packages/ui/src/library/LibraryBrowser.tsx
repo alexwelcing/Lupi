@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useFirebaseAuth } from '../auth/useFirebaseAuth';
 import { searchMolecules } from '../molecules/search';
 import type { MoleculeHit, MoleculeProvider, MoleculeSourceId } from '../molecules/types';
 import { LibraryCard, SOURCE_LABEL } from './LibraryCard';
@@ -38,9 +39,12 @@ export function LibraryBrowser({ providers, lockedSource = null, picks }: {
   const [query, update] = useLibraryQuery();
   const handoff = useLibraryHandoff();
   const source = lockedSource ?? (isSourceId(query.source) ? query.source : null);
+  const { user } = useFirebaseAuth(lockedSource ? 'off' : source === 'saved' ? 'account' : 'observe');
+  const owner = !source || source === 'saved' ? user?.uid : undefined;
   const [text, setText] = useState(query.q);
   const [debounced, setDebounced] = useState(query.q);
-  const [hits, setHits] = useState<MoleculeHit[]>([]);
+  const [results, setResults] = useState<{ owner?: string; hits: MoleculeHit[] }>({ hits: [] });
+  const hits = results.owner === owner ? results.hits : [];
   const [loading, setLoading] = useState(true);
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -62,13 +66,7 @@ export function LibraryBrowser({ providers, lockedSource = null, picks }: {
   }, [text]);
 
   const elementsKey = query.elements.join(',');
-  const availableSources = useMemo(
-    () =>
-      providers.filter((provider) => provider.isAvailable() && (!source || provider.id === source)).map(
-        (provider) => provider.id,
-      ),
-    [providers, source],
-  );
+  const availableSources = providers.filter(provider => (!source || provider.id === source) && provider.isAvailable());
 
   useEffect(() => {
     const id = ++requestId.current;
@@ -82,25 +80,25 @@ export function LibraryBrowser({ providers, lockedSource = null, picks }: {
       },
       providers,
     )
-      .then((results) => {
+      .then((hits) => {
         if (id !== requestId.current) return;
-        setHits(results);
+        setResults({ owner, hits });
         trackLibrarySearch({
           collection: lockedSource ?? 'all',
           source,
           hasQuery: debounced.length > 0,
           elementCount: query.elements.length,
-          resultCount: results.length,
+          resultCount: hits.length,
         });
       })
       .catch(() => {
-        if (id === requestId.current) setHits([]);
+        if (id === requestId.current) setResults({ owner, hits: [] });
       })
       .finally(() => {
         if (id === requestId.current) setLoading(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debounced, source, elementsKey, providers]);
+  }, [debounced, source, elementsKey, providers, owner]);
 
   const toggleElement = (symbol: string) => {
     const next = query.elements.includes(symbol)

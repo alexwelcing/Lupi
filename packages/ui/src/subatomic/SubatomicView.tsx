@@ -70,7 +70,6 @@ function PendingCalculation() {
 }
 
 function Inspector({ frame }: { frame: Frame }) {
-  const auth = useFirebaseAuth();
   const [index, select] = useState(() => {
     const chosen = useStore.getState().selectedAtoms[0];
     return chosen >= 0 && chosen < frame.natoms ? chosen : 0;
@@ -88,6 +87,7 @@ function Inspector({ frame }: { frame: Frame }) {
   const [requested, setRequested] = useState<Exclude<Layer, 'density'>>('cloud');
   const [online, setOnline] = useState<Service | false>();
   const hosted = online === 'hosted';
+  const auth = useFirebaseAuth(hosted ? 'observe' : 'off');
   const [attempt, retry] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');

@@ -8,10 +8,9 @@
  *   VITE_FIREBASE_ANALYTICS_ENABLED=true
  *   VITE_FIREBASE_ANALYTICS_CONSENT=granted
  */
-import { firebaseApp } from '../auth/firebase';
+import { firebaseConfigured } from '../auth/firebase';
 import type { AnalyticsEvent, AnalyticsProps } from './events';
 
-type FirebaseAnalyticsModule = typeof import('firebase/analytics');
 type FirebaseAnalytics = import('firebase/analytics').Analytics;
 
 let analyticsPromise: Promise<FirebaseAnalytics | null> | null = null;
@@ -31,7 +30,7 @@ function envFlag(name: string): boolean {
 }
 
 function firebaseAnalyticsAllowed(): boolean {
-  if (!firebaseApp) return false;
+  if (!firebaseConfigured) return false;
   if (!envString('VITE_FIREBASE_MEASUREMENT_ID')) return false;
   if (!envFlag('VITE_FIREBASE_ANALYTICS_ENABLED')) return false;
   return envString('VITE_FIREBASE_ANALYTICS_CONSENT').toLowerCase() === 'granted';
@@ -39,12 +38,10 @@ function firebaseAnalyticsAllowed(): boolean {
 
 async function getFirebaseAnalytics(): Promise<FirebaseAnalytics | null> {
   if (!firebaseAnalyticsAllowed()) return null;
-  const app = firebaseApp;
-  if (!app) return null;
   if (!analyticsPromise) {
-    analyticsPromise = import('firebase/analytics')
-      .then(async (mod: FirebaseAnalyticsModule) => {
-        if (!(await mod.isSupported())) return null;
+    analyticsPromise = Promise.all([import('firebase/analytics'), import('../auth/firebaseApp')])
+      .then(async ([mod, { firebaseApp: app }]) => {
+        if (!app || !(await mod.isSupported())) return null;
         const analytics = mod.initializeAnalytics(app, {
           config: { send_page_view: false },
         });

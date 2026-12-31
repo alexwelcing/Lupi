@@ -1,8 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MoleculeHit, MoleculeProvider } from '../molecules/types';
 import { LibraryBrowser } from './LibraryBrowser';
 import { ResearchCollection } from './ResearchCollection';
+
+const session = vi.hoisted(() => ({ user: null as { uid: string } | null }));
+vi.mock('../auth/useFirebaseAuth', () => ({ useFirebaseAuth: () => session }));
 
 const providers = testProviders();
 
@@ -36,6 +39,7 @@ function testProviders() {
 
 describe('LibraryBrowser', () => {
   beforeEach(() => {
+    session.user = null;
     window.history.replaceState({}, '', '/library');
   });
   afterEach(cleanup);
@@ -67,6 +71,28 @@ describe('LibraryBrowser', () => {
     expect(window.location.search).toBe('?elements=O');
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/^1 result from 2 sources$/));
     expect(screen.getByText('Water')).toBeTruthy();
+  });
+
+  it.each(['/library', '/library?source=saved'])('resumes saved views on %s and clears them on account switch', async path => {
+    window.history.replaceState({}, '', path);
+    const saved: MoleculeProvider = {
+      id: 'saved',
+      label: 'Saved',
+      isAvailable: () => Boolean(session.user),
+      async search() {
+        return [{ source: 'saved', id: 'view', title: `Saved by ${session.user?.uid}`, load: { kind: 'savedView', slug: 'view' } }];
+      },
+    };
+    const sources = [saved];
+    const { rerender } = render(<LibraryBrowser providers={sources} />);
+    await screen.findByText('No matching structures');
+    session.user = { uid: 'Alice' };
+    rerender(<LibraryBrowser providers={sources} />);
+    await screen.findByText('Saved by Alice');
+    session.user = { uid: 'Bob' };
+    rerender(<LibraryBrowser providers={sources} />);
+    expect(screen.queryByText('Saved by Alice')).toBeNull();
+    await screen.findByText('Saved by Bob');
   });
 
   it('prefills from ?q= and recovers from no matches', async () => {

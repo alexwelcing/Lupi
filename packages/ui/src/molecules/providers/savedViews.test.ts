@@ -4,9 +4,10 @@ import { savedViewsProvider } from './savedViews';
 
 vi.mock('../../auth/firebase', () => ({
   firebaseAuth: { currentUser: { uid: 'viewer' } },
-  firebaseApp: {},
   firebaseConfigured: true,
 }));
+
+vi.mock('../../auth/firebaseClient', () => ({ firebaseApp: {} }));
 
 vi.mock('firebase/firestore', () => {
   const docs = Array.from({ length: 60 }, (_, i) => ({
