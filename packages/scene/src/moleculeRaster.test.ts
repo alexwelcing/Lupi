@@ -95,6 +95,33 @@ describe('individual atoms in motion', () => {
     expect(pixel(42,100)[3]).toBe(0);
   });
 
+  it('keeps exposed stick pixels and owners when shortening the bounds under endpoint atoms', () => {
+    const camera = new PerspectiveCamera(54, 1, .1, 100);
+    const xyz = Float32Array.of(-.9,-.6,-3, 1.35,.68,-4.5);
+    const slots = Uint8Array.of(0,1);
+    const n = 77;
+    const render = (styles: typeof red[], bonds: PickBonds | null, near: number) => {
+      const data = new Uint8ClampedArray(4*n*n);
+      const hits = new Uint32Array(n*n);
+      const depth = new Float32Array(n*n);
+      const draw = moleculeRaster({ width: n, height: n, data, colorSpace: 'srgb' }, 2, hits, depth);
+      draw(xyz,slots,styles,bonds,new Matrix4(),camera.projectionMatrix,near,100);
+      return { rgba: new Uint32Array(data.buffer), hits, depth };
+    };
+    // The higher near plane removes the red atom, exposing the stick under it.
+    for (const near of [.1, 2.7]) {
+      const styles = [red, { ...blue, radius: .66 }];
+      const atoms = render(styles, null, near);
+      const bond = render(styles.map(s => ({ ...s, radius: 0 })), stick, near);
+      const both = render(styles, stick, near);
+      const expected = (k: number) => bond.depth[k] < atoms.depth[k] ? bond : atoms;
+      expect(bond.hits.some((id,k) => id && expected(k) === bond)).toBe(true);
+      for (const field of ['rgba', 'hits', 'depth'] as const) {
+        expect(both[field]).toEqual(atoms[field].map((_,k) => expected(k)[field][k]));
+      }
+    }
+  });
+
   it('preserves coordination gaps and the end-on cylinder cap', () => {
     const { draw, pixel } = target(2);
     const camera = new OrthographicCamera(-1.005,1.005,1.005,-1.005,.1,100);

@@ -106,6 +106,33 @@ function overlayRamp(layer: FieldLayer) {
 }
 export const RAMPS = { density: overlayRamp('density'), potential: overlayRamp('potential') };
 
+// The log palette is monotone. When both ends of an interval have the
+// same bin, every interpolated scalar inside it has that exact colour.
+// Use finer intervals near zero and binary scales for exact boundaries.
+const INTERVALS = 4096;
+const FINE_SCALE = 32;
+function palette(layer: FieldLayer) {
+  const style = OVERLAY_STYLES[layer];
+  const scale = INTERVALS / 2 ** Math.ceil(Math.log2(style.limit));
+  function table(factor: number) {
+    const bins = new Uint16Array(INTERVALS+1);
+    for (let i = 0; i <= INTERVALS; i++) bins[i] = Math.round(style.fraction(i/factor)*(RAMP_SIZE-1));
+    return bins;
+  }
+  return { style, scale, fine: table(scale*FINE_SCALE), coarse: table(scale), ramp: RAMPS[layer] };
+}
+
+type Palette = ReturnType<typeof palette>;
+const palettes: Partial<Record<FieldLayer, Palette>> = {};
+function color(p: Palette, value: number) {
+  if (value >= p.style.limit) return p.ramp[RAMP_SIZE-1];
+  const scaled = value*p.scale;
+  const fine = scaled < INTERVALS/FINE_SCALE;
+  const bins = fine ? p.fine : p.coarse;
+  const i = Math.floor(fine ? scaled*FINE_SCALE : scaled);
+  return p.ramp[bins[i] === bins[i+1] ? bins[i] : Math.round(p.style.fraction(value)*(RAMP_SIZE-1))];
+}
+
 /** The worker sends rows top-first. Crop around its centre at
  * physical pixel spacing and clamp the outer half-texel like the shader.
  * Interpolate the scalar before applying the nonlinear contour palette.
@@ -113,10 +140,10 @@ export const RAMPS = { density: overlayRamp('density'), potential: overlayRamp('
 export function rasterSection(out: Uint32Array, width: number, height: number, section: Section, layer: FieldLayer, slice: Slice,
   start = 0, end = height, scratch?: Float64Array) {
   const { width: cols, height: rows, step } = section;
-  const values = section[layer], ramp = RAMPS[layer], style = OVERLAY_STYLES[layer];
+  const values = section[layer], p = palettes[layer] ??= palette(layer);
   const sx = slice.spanX / (width*step), sy = slice.spanY / (height*step);
   // Match the display texture's finite range, including a point nucleus.
-  const sample = (i: number) => Number.isFinite(values[i]) ? Math.min(65504, values[i]) : style.limit;
+  const sample = (i: number) => Number.isFinite(values[i]) ? Math.min(65504, values[i]) : p.style.limit;
   // Adjacent scanlines reuse the same source rows. Preserve double precision
   // through the vertical mix so a cached sample cannot change a contour bin.
   const cache = scratch && scratch.length >= 2*width ? scratch : new Float64Array(2*width);
@@ -145,7 +172,7 @@ export function rasterSection(out: Uint32Array, width: number, height: number, s
     }
     for (let x = 0; x < width; x++) {
       const value = cache[upper+x]*(1-b) + cache[lower+x]*b;
-      if (value > 0) out[y*width+x] = ramp[Math.round(style.fraction(value)*(RAMP_SIZE - 1))];
+      if (value > 0) out[y*width+x] = color(p, value);
     }
   }
 }
@@ -156,7 +183,7 @@ export function rasterSlice(out: Uint32Array, width: number, height: number, gri
   start = 0, stop = height) {
   const { center, right, up } = slice.plane;
   const { origin, shape, step } = grid;
-  const values = grid[layer], ramp = RAMPS[layer], style = OVERLAY_STYLES[layer];
+  const values = grid[layer], p = palettes[layer] ??= palette(layer);
   // Clip each row against the sample grid, including tails beyond the nuclei.
   // Expand for cancellation near a face. interpolate still checks each sample.
   const guard = 16 * Number.EPSILON * Math.max(Math.abs(slice.spanX), Math.abs(slice.spanY), step,
@@ -184,7 +211,7 @@ export function rasterSlice(out: Uint32Array, width: number, height: number, gri
       const u = ((x+.5)/width - .5)*slice.spanX;
       const value = interpolate(grid, values, center[0]+u*right[0]+dx,
         center[1]+u*right[1]+dy, center[2]+u*right[2]+dz);
-      if (value > 0) out[y*width+x] = ramp[Math.round(style.fraction(value)*(RAMP_SIZE - 1))];
+      if (value > 0) out[y*width+x] = color(p, value);
     }
   }
 }
