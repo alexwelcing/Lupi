@@ -74,12 +74,6 @@ function useHistoryDepth(): number {
   return useSyncExternalStore(subscribeRemixHistory, remixHistoryDepth, () => 0);
 }
 
-export function RemixSheet() {
-  const open = useRemixStore((state) => state.sheetOpen);
-  if (!open) return null;
-  return <RemixSheetBody />;
-}
-
 const SHAKE_LABEL: Record<string, string> = {
   off: 'Off',
   arming: 'Tap anywhere to allow',
@@ -88,7 +82,7 @@ const SHAKE_LABEL: Record<string, string> = {
   unsupported: 'This device doesn’t report motion',
 };
 
-function RemixSheetBody() {
+export function RemixSheet() {
   const titleId = useId();
   const inputId = useId();
   const cardRef = useRef<HTMLDivElement | null>(null);
