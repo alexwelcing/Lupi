@@ -12,11 +12,9 @@
  *   React prop changes on three objects and for its root store;
  * - keeps the loop awake during trajectory playback (its rAF loop lives
  *   outside the canvas) and the flythrough preview;
- * - requests frames on any pointerdown (window capture phase, before any
- *   handler; the gesture arbiter also wakes on canvas wheel), when the tab
- *   becomes visible again, and on a resize or a device-pixel-ratio change, so
- *   the first touch renders at once. Keys and panel scrolling wake the loop
- *   only through what they change (a store write, a rig glide);
+ * - redraws on visibility, resize and device-pixel-ratio changes. The rig
+ *   wakes the canvas for gestures. Presses and scrolling in the surrounding
+ *   UI wake it only through what they change (a store write, an inset…);
  * - asks for frames on mount (entering demand grants none);
  * - installs `window.__lupiPlay` with the `frames` dev hook
  *   (`__lupiPlay.state().frames` and `.frameDemand`).
@@ -52,13 +50,25 @@ export function viewerFrameloop(
   return asked === 'always' ? 'always' : 'demand';
 }
 
-/** A cache counter alone is a DOM update. A mixed write must still draw. */
-export function isBufferProgressOnly(state: AppState, previous: AppState): boolean {
-  if (state.prefetchRevision === previous.prefetchRevision
-    && state.streamingTelemetry === previous.streamingTelemetry) return false;
-  return (Object.keys(state) as (keyof AppState)[]).every(key =>
-    key === 'prefetchRevision' || key === 'streamingTelemetry' || Object.is(state[key], previous[key]),
-  );
+// These report work already done. The bond layer requests its own frames
+// when it writes geometry; a count or warning doesn't change that geometry.
+const HUD_ONLY = new Set<keyof AppState>([
+  'prefetchRevision', 'streamingTelemetry', 'loadProgress', 'rendererWarning',
+  'bondSource', 'lastBondCount', 'lastBondDetail', 'gpuBondsStatus',
+]);
+
+/** CameraManager applies a pose synchronously and the rig keeps its glides
+ * awake. Only scene changes need the full post-commit settling window. */
+export function storeFrameDemand(state: AppState, previous: AppState): 'none' | 'pose' | 'scene' {
+  if (state.frame !== previous.frame || state.file !== previous.file) return 'scene';
+  let pose = false;
+  for (const name in state) {
+    const key = name as keyof AppState;
+    if (Object.is(state[key], previous[key]) || HUD_ONLY.has(key)) continue;
+    if (key !== 'cameraPosition' && key !== 'cameraTarget' && key !== 'cameraPreset') return 'scene';
+    pose = true;
+  }
+  return pose ? 'pose' : 'none';
 }
 
 export function FrameDemandDriver(): null {
@@ -94,8 +104,6 @@ export function FrameDemandDriver(): null {
       dprQuery?.addEventListener('change', onDprChange);
     };
     watchDpr();
-    const capture = { capture: true, passive: true } as const;
-    window.addEventListener('pointerdown', wake, capture);
     window.addEventListener('resize', wake);
     document.addEventListener('visibilitychange', onVisibility);
 
@@ -103,7 +111,9 @@ export function FrameDemandDriver(): null {
       // `__lupiPlay` (ref-counted with PlayLayer), so `frames` reads before a molecule opens.
       installPlayDevHooks(),
       useStore.subscribe((state, previous) => {
-        if (!isBufferProgressOnly(state, previous)) wake();
+        const demand = storeFrameDemand(state, previous);
+        if (demand === 'pose') get().invalidate();
+        else if (demand === 'scene') wake();
       }),
       keepLupiAwake('playback', () => useStore.getState().playing),
       keepLupiAwake('flythrough', () => useStore.getState().flythroughPreview),
@@ -113,7 +123,6 @@ export function FrameDemandDriver(): null {
     requestLupiFrames(3);
     return () => {
       for (const off of offs) off();
-      window.removeEventListener('pointerdown', wake, capture);
       window.removeEventListener('resize', wake);
       document.removeEventListener('visibilitychange', onVisibility);
       dprQuery?.removeEventListener('change', onDprChange);

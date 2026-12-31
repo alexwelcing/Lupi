@@ -21,14 +21,14 @@
  *   records the canvas.
  * - It only writes the projection: the pose, the store, saved views and the
  *   axes gizmo never see it, and capture copies of the camera clear it.
- * - Quiet Idle: an overlay change requests frames, and the driver keeps the
- *   demand loop awake ('viewInset') while it holds or moves.
+ * - Quiet Idle: an overlay change requests a frame. The driver sleeps
+ *   during a hold and keeps drawing only while the inset moves.
  */
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber/webgpu';
 import { OrthographicCamera, PerspectiveCamera, Vector3, type Camera } from 'three';
 import { MOTION, createSpring1, isSettled, springTo, type Spring1 } from '@atlas/core/motion';
-import { LUPI_JOB, keepLupiAwake, registerRecordingGuard, requestLupiFrames } from '@atlas/scene';
+import { LUPI_JOB, keepLupiAwake, registerRecordingGuard } from '@atlas/scene';
 import { glidesAnimate } from '../motion/comfort';
 import { useStore } from '../store';
 import { registerPlayDevHook } from '../play/devHooks';
@@ -266,7 +266,7 @@ export function ViewInsetDriver({ bounds }: { bounds?: SubjectBounds | null }) {
     springs: { x: createSpring1(0), y: createSpring1(0), scale: createSpring1(1) } as FramingSprings,
     target: { ...IDENTITY_FRAMING } as ViewFraming,
     stale: true,
-    holdUntil: 0,
+    holding: false,
     recording: false,
     applied: null as ViewFraming | null,
     width: 0,
@@ -274,21 +274,33 @@ export function ViewInsetDriver({ bounds }: { bounds?: SubjectBounds | null }) {
   });
 
   // An overlay appeared, moved, changed size or went: recompute the target.
-  useEffect(
-    () =>
-      subscribeViewOccluders((change) => {
-        const st = state.current;
-        // A tap opened or closed it: hold for a possible second tap.
-        if (change.tapBorn && (change.appeared || change.gone)) st.holdUntil = performance.now() + HOLD_MS;
-        // A quick menu opened: make room only if it stays open.
-        if (change.appeared && change.lingerMs > 0) {
-          st.holdUntil = Math.max(st.holdUntil, performance.now() + change.lingerMs);
-        }
-        st.stale = true;
-        requestLupiFrames();
-      }),
-    [],
-  );
+  useEffect(() => {
+    const st = state.current;
+    let holdUntil = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = subscribeViewOccluders(change => {
+      const now = performance.now();
+      // Keep a possible second tap over the same point. A quick menu
+      // that closes before its deadline should never move the view.
+      if (change.tapBorn && (change.appeared || change.gone)) holdUntil = now + HOLD_MS;
+      if (change.appeared && change.lingerMs > 0) holdUntil = Math.max(holdUntil, now + change.lingerMs);
+      if (holdUntil > now) {
+        st.holding = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          st.holding = false;
+          if (!st.recording && !springsRest(st.springs, st.target)) invalidate();
+        }, holdUntil - now);
+      }
+      st.stale = true;
+      invalidate();
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+      st.holding = false;
+    };
+  }, [invalidate]);
 
   // A new structure (or a resized canvas) while an overlay is up: frame again.
   useEffect(() => {
@@ -296,14 +308,12 @@ export function ViewInsetDriver({ bounds }: { bounds?: SubjectBounds | null }) {
     invalidate();
   }, [bounds, size.width, size.height, invalidate]);
 
-  // Keep the demand loop drawing while the framing holds for a second tap or
-  // moves; at rest it costs nothing.
+  // Only the moving spring needs another frame. A hold has its own timer.
   useEffect(
     () =>
       keepLupiAwake('viewInset', () => {
         const st = state.current;
-        if (st.stale) return true;
-        return !springsRest(st.springs, st.recording ? IDENTITY_FRAMING : st.target);
+        return st.stale || (!st.holding && !springsRest(st.springs, st.recording ? IDENTITY_FRAMING : st.target));
       }),
     [],
   );
@@ -343,7 +353,8 @@ export function ViewInsetDriver({ bounds }: { bounds?: SubjectBounds | null }) {
   useFrame(
     (_, delta) => {
       const st = state.current;
-      if (st.stale) {
+      const changed = st.stale;
+      if (changed) {
         st.stale = false;
         const overlays = viewOccluders();
         const canvas = renderer?.domElement as HTMLCanvasElement | undefined;
@@ -373,17 +384,15 @@ export function ViewInsetDriver({ bounds }: { bounds?: SubjectBounds | null }) {
       st.width = size.width;
       st.height = size.height;
       if (springsRest(springs, goal)) {
-        const now = springsAt(springs);
-        if (resized || !st.applied || !sameFraming(st.applied, now)) {
-          applyFraming(camera, now, size.width, size.height);
-          st.applied = now;
+        if (resized || !st.applied || !sameFraming(st.applied, goal)) {
+          applyFraming(camera, goal, size.width, size.height);
+          st.applied = goal;
         }
-        reportViewFraming(now, goal);
+        if (changed || resized) reportViewFraming(goal, goal);
         return;
       }
-      reportViewFraming(springsAt(springs), goal);
-      if (!st.recording && performance.now() < st.holdUntil) {
-        invalidate();
+      if (!st.recording && st.holding) {
+        if (changed || resized) reportViewFraming(springsAt(springs), goal);
         return;
       }
       const cut = st.recording || !glidesAnimate();
@@ -403,7 +412,6 @@ export function ViewInsetDriver({ bounds }: { bounds?: SubjectBounds | null }) {
       applyFraming(camera, now, size.width, size.height);
       st.applied = now;
       reportViewFraming(now, goal);
-      if (!springsRest(springs, goal)) invalidate();
     },
     { phase: 'update', id: LUPI_JOB.viewInset },
   );

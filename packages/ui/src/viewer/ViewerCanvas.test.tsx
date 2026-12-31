@@ -4,7 +4,7 @@ import { isSoftwareRenderer } from '@atlas/scene/SoftwareAtoms';
 import * as THREE from 'three/webgpu';
 import { budgetAtomCount, viewerDprRange } from './ViewerCanvas';
 import { configureViewerRenderer } from './createLupiRenderer';
-import { isBufferProgressOnly } from './FrameDemandDriver';
+import { storeFrameDemand } from './FrameDemandDriver';
 import { useStore } from '../store';
 import { createMockTrajectory } from '@atlas/core/test-utils';
 
@@ -14,14 +14,27 @@ describe('ViewerCanvas renderer policy', () => {
     try {
       initial.setStreamingTelemetry({ cacheHits: 1, cacheMisses: 0, cacheSize: 1, bytesTransferred: 256 });
       const withTelemetry = useStore.getState();
-      expect(isBufferProgressOnly(withTelemetry, initial)).toBe(true);
-      expect(isBufferProgressOnly({ ...initial, prefetchRevision: initial.prefetchRevision + 1 }, initial)).toBe(true);
+      expect(storeFrameDemand(withTelemetry, initial)).toBe('none');
+      expect(storeFrameDemand({ ...initial, prefetchRevision: initial.prefetchRevision + 1 }, initial)).toBe('none');
       withTelemetry.setFile({ name: 'next', trajectory: createMockTrajectory(), size: 1, thermo: null });
       expect(useStore.getState().streamingTelemetry).toBeNull();
-      expect(isBufferProgressOnly(useStore.getState(), withTelemetry)).toBe(false);
+      expect(storeFrameDemand(useStore.getState(), withTelemetry)).toBe('scene');
     } finally {
       useStore.setState(initial, true);
     }
+  });
+
+  it('ignores no-op and bond HUD writes without hiding pose, scene or capture changes', () => {
+    const initial = useStore.getState();
+    const hud: typeof initial = { ...initial, gpuBondsStatus: 'ready', lastBondCount: 42, bondSource: 'gpu' };
+    const pose: typeof initial = { ...hud, cameraPosition: [1, 2, 3], cameraPreset: 'free' };
+    expect(storeFrameDemand({ ...initial }, initial)).toBe('none');
+    expect(storeFrameDemand(hud, initial)).toBe('none');
+    expect(storeFrameDemand(pose, initial)).toBe('pose');
+    expect(storeFrameDemand({ ...pose, cameraFov: initial.cameraFov + 1 }, initial)).toBe('scene');
+    expect(storeFrameDemand({ ...hud, selectedAtoms: [1] }, initial)).toBe('scene');
+    expect(storeFrameDemand({ ...pose, exportRequest: { type: 'image' } }, initial)).toBe('scene');
+    expect(storeFrameDemand({ ...hud, frame: initial.frame + 1 }, initial)).toBe('scene');
   });
 
   it('bounds DPR by the detected device tier and the structure size', () => {

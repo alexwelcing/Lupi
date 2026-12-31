@@ -327,8 +327,8 @@ export class RigController implements LupiCameraRigApi {
   }
 
   setEnabled(value: boolean): void {
-    this.host.wake?.();
     if (this.enabled === value) return;
+    this.host.wake?.();
     this.enabled = value;
     if (!value) {
       this.clearPending();
@@ -344,9 +344,9 @@ export class RigController implements LupiCameraRigApi {
   }
 
   setCoastModel(model: CoastModel | null): void {
-    this.host.wake?.();
     const next = model ?? this.defaultCoast;
     if (next === this.coast) return;
+    this.host.wake?.();
     if (this.mode === 'coast' && !this.tail && this.coast === this.defaultCoast && next !== this.defaultCoast) {
       // A molecule's model arriving mid-coast (the hero's spin carried into
       // 3D before its Object Facts are ready) takes the spin over rather
@@ -455,7 +455,7 @@ export class RigController implements LupiCameraRigApi {
 
   /** A pointer went down on the canvas: hold whatever is drifting slowly. */
   beginGesture(): void {
-    this.host.wake?.();
+    // A resting press changes no pixels. The first drag delta wakes the rig.
     this.holding += 1;
     if (this.holding !== 1 || !this.canManipulate()) return;
     if (this.mode === 'coast') {

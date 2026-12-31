@@ -26,7 +26,6 @@ import {
   registerCanvasInputSource,
   registerCaptureGuard,
   registerRecordingGuard,
-  requestLupiFrames,
 } from '@atlas/scene';
 import { useStore, type AppState } from '../store';
 import { coastEnabled, getComfort, glidesAnimate, subscribeComfort } from '../motion/comfort';
@@ -93,7 +92,9 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
         cue('catch');
       },
       onInteraction: () => interaction.current?.(),
-      wake: () => requestLupiFrames(),
+      // Apply the input on the next frame. The camera-rig keeper handles
+      // any subsequent motion, even while the pointer stays down.
+      wake: invalidate,
       liveClientPoint,
     };
     // Start from the store's target when the camera already shows the store
@@ -101,7 +102,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
     const store = useStore.getState();
     const target = near(camera.position.toArray(), store.cameraPosition) ? store.cameraTarget : centerRef.current;
     return new RigController(camera, host, { target: [...target] as Vec3 });
-  }, [camera, get]);
+  }, [camera, get, invalidate]);
 
   useEffect(() => {
     rig.setLimits(minDistance, maxDistance);
@@ -169,10 +170,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
       isMoving: () => rig.isMoving(),
       isIdle: () => !rig.isBusy(),
       catchMotion: () => rig.catch(),
-      beginGesture: () => {
-        rig.beginGesture();
-        invalidate();
-      },
+      beginGesture: () => rig.beginGesture(),
       endGesture: () => {
         rig.endGesture();
         if (rig.needsFrame()) invalidate();
@@ -194,10 +192,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
         rig.dollyBy(dy);
         invalidate();
       },
-      endDrag: (velocity) => {
-        rig.endDrag(velocity);
-        invalidate();
-      },
+      endDrag: (velocity) => rig.endDrag(velocity),
     };
     const marks = createTouchMarks(element, { still: () => getComfort() === 'still' });
     const machine = createGestureMachine(GESTURE, sink);
@@ -207,11 +202,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
       canvas,
       machine,
       marks,
-      onZoom: (factor, x, y) => {
-        rig.wheelZoom(factor, x, y);
-        invalidate();
-      },
-      wake: () => requestLupiFrames(),
+      onZoom: (factor, x, y) => rig.wheelZoom(factor, x, y),
     });
     const previousCursor = element.style.cursor;
     element.style.cursor = 'grab';
