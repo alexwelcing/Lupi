@@ -70,6 +70,7 @@ import {
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from './hooks/useMediaQuery';
 import { clearStreamingFrameCoordinator, requestStreamingFrame } from './streamingFrameCoordinator';
 
+import { FieldControls, useLiveFields } from './app/LiveFields';
 import { AppHeader } from './app/AppHeader';
 import { resolveBackground, type BackgroundAssetAdjustments } from './app/AppBackground';
 import { CameraManager } from './app/CameraManager';
@@ -202,6 +203,7 @@ export function ViewerApp() {
   if (inspection && inspection !== file) setInspection(null);
   const inspecting = !!file && inspection === file && !isEmbeddedMobileViewer;
   const { playing, playbackSpeed, setFrame, nextFrame, togglePlay } = useViewerPlaybackState();
+  const fields = useLiveFields(file, playing);
   const loopMode = useStore(s => s.loopMode);
   const { activePanel, setActivePanel } = useViewerPanelState();
   const {
@@ -693,6 +695,8 @@ export function ViewerApp() {
             isMobile={isMobile}
             clearLoadedFile={clearLoadedFile}
             inspect={inspect}
+            fieldsOpen={!!fields.layer}
+            toggleFields={fields.toggle}
           />
         </div>
       )}
@@ -731,6 +735,9 @@ export function ViewerApp() {
               <ViewerScene
                 file={file}
                 currentFrame={currentFrame}
+                fieldLayer={!isEmbeddedMobileViewer && !inspecting && exportRequest.type === null && !isExportingQuickLook
+                  && rawCurrentFrame && loadedAtomCount >= rawCurrentFrame.natoms && !playing ? fields.layer : null}
+                onFieldStatus={fields.setStatus}
                 interpolatedFrame={interpolatedFrame}
                 interpolatedNextFrame={interpolatedNextFrame}
                 interpolationFactor={interpolationFactor}
@@ -771,6 +778,9 @@ export function ViewerApp() {
               {showScaleBar && !isEmbeddedMobileViewer && <ScaleBarTracker output={scaleBar} center={center} />}
             </ViewerCanvas>
             <FirstFrameOverlay />
+            {fields.layer && !uiStowed && !inspecting && !isEmbeddedMobileViewer && (
+              <FieldControls layer={fields.layer} status={fields.status} change={fields.change} close={fields.toggle} />
+            )}
             {homeGuide && <HomeQuestion guide={homeGuide} mobile={isMobile} />}
 
             {!isEmbeddedMobileViewer && import.meta.env.DEV && showDebugHud && <StateInspector />}

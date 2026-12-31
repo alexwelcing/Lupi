@@ -1,5 +1,24 @@
 # Subatomic view
 
+## Fields in the main viewer
+
+Choose **Fields** (the stacked layers on phones), then **Density** or
+**Potential**. Select an atom to pass a camera-facing slice through its
+position. Rotation, pan, zoom and selection use the existing viewer camera.
+The legend gives the units, spacing and site. It labels a representative
+isotope as an example when the source has no mass number. Playback pauses
+when opening the layer. Resuming playback or loading another file closes it.
+The layer is local to this inspection and excluded from saved thumbnails.
+
+The live layer uses the same whole-frame neutral free-atom reference on
+small and large structures, including hidden atoms. The worker builds both
+fields once per frame. Fine views can switch to direct samples after motion
+stops. A contour connecting two atoms does not establish a chemical bond.
+Use **Subatomic** for Rhizo calculations, profiles, the enlarged nucleus
+and environmental estimates.
+
+## Detailed inspector
+
 In the web viewer, open a molecule and choose **Subatomic** in the header or
 command palette. The inspector uses the current frame and starts on the
 selected atom. It pauses playback and preserves the underlying camera.
@@ -85,6 +104,39 @@ The particle inventory still reports ΣZ − charge for the input frame.
   Tap either section to measure the unsmoothed model at a point, then jump
   to the nearest atom. Profiles use a 16 Å cutoff. The potential of a point
   nucleus is singular at its centre.
+
+### Measuring navigation
+
+Use `?sim=massive_1m&frames=1` to keep the latest motion rate, 95th
+percentile gap and maximum gap visible on a device. The meter uses the
+most recent 240 changed camera intervals in an interaction, measured at
+frame completion. An idle view can show 0 fps and the previous motion
+result together. Display refresh and physical input latency are separate.
+
+While navigating a fully loaded, single-frame matte diagram, the viewer
+can group atoms in spatial cells. The threshold is 400,000 sites, or
+100,000 on software and the lowest device tier. Each visible site
+contributes to its cell's count, centroid, spread and mean color. A label
+identifies the grouped preview. A stationary camera returns to individual
+atoms. The grouping is for display only. Field calculations, picking,
+measurements and captures keep the source geometry. Bonds, special
+materials, active vector overlays and trajectories keep the regular path.
+
+```sh
+node tools/bench-navigation.mjs --strict --screenshots --out=/tmp/lupi-camera
+node tools/bench-navigation.mjs --strict --field=density --out=/tmp/lupi-density
+node tools/bench-navigation.mjs --strict --field=potential --xyz=/path/to/large.xyz --out=/tmp/lupi-potential
+```
+
+Run after the web build. The default is a desktop and a 390 × 844 touch
+viewport at device scale 3 using Chromium's WebGL2 fallback. Pass
+`--backend=webgpu` for the alternate software adapter. Compare changed
+camera renders per second to the input rate. Drag, pan and pinch send
+60 updates per second, discrete wheel zoom sends eight. Strict mode
+requires the grouped path and rejects a jump over 25% of gesture travel
+or more than 250 ms of queued motion after the last input.
+The harness checks for drift and verifies that the viewer stops drawing.
+Use a physical device to evaluate thermal throttling and screen latency.
 
 ### Reproducing the scale check
 

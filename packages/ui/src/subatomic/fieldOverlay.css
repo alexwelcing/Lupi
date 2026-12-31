@@ -1,0 +1,28 @@
+.sub-live-key {
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  color: #c2d5cb;
+}
+.sub-live-key strong { color: #f1f8ef; }
+.sub-live-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.sub-live-ramp {
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 3px;
+  outline: 1px solid #ffffff26;
+}
+.sub-live-ticks {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin: 2px 0 5px;
+}
+.sub-live-ticks span:not(:first-child, :last-child) {
+  position: absolute;
+  transform: translateX(-50%);
+}

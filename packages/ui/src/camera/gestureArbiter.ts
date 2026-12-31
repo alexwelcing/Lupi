@@ -172,10 +172,10 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
     else if (kind === 'dolly') sink.dollyBy(dy);
   }
 
-  /** Leave whatever one pointer was doing (a second finger took over). */
+  /** Another finger took over. End the current drag before changing modes. */
   function endSingle(): void {
     endPress();
-    if (mode === 'orbit' || mode === 'pan' || mode === 'dolly') sink.endDrag(null);
+    if (mode === 'orbit' || mode === 'pan' || mode === 'dolly' || mode === 'two') sink.endDrag(null);
     else if (mode === 'stroke') {
       const p = pointers.values().next().value;
       if (p) stroke(p, 'end');
@@ -379,11 +379,9 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
     up(e) {
       const p = pointers.get(e.id);
       if (!p) return 'none';
-      if (e.x !== p.x || e.y !== p.y) {
-        p.x = e.x;
-        p.y = e.y;
-        p.samples.push({ x: e.x, y: e.y, t: e.t });
-      }
+      // Pointerup can carry the last displacement when moves coalesce.
+      // Apply it while both members of a pinch are still being tracked.
+      if (e.x !== p.x || e.y !== p.y) this.move(e);
       return release(p, e);
     },
 
@@ -665,7 +663,8 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, marks =
       return;
     }
     e.preventDefault();
-    const factor = wheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey, viewportHeight());
+    const mode = e.deltaMode;
+    const factor = wheelZoomFactor(e.deltaY, mode, e.ctrlKey, mode === 2 ? viewportHeight() : 0);
     if (factor !== 1) onZoom(factor, e.clientX, e.clientY);
   };
 

@@ -40,6 +40,16 @@ function press(machine: ReturnType<typeof makeMachine>['machine'], pointerType: 
 const taps = (intents: LupiIntent[]) => intents.filter((i) => i.type === 'canvas.tap').length;
 
 describe('gesture machine', () => {
+  it('releases the two-finger drag when a third finger interrupts it', () => {
+    const { machine, calls } = makeMachine();
+    for (let id = 1; id <= 3; id++) {
+      machine.down({ id, pointerType: 'touch', x: 100 * id, y: 200, t: id, button: 0, shiftKey: false });
+    }
+    expect(calls).toContain('release');
+    machine.cancelAll();
+    expect(calls.filter(c => c === 'release')).toHaveLength(calls.filter(c => c === 'drag').length);
+  });
+
   it('tells taps from drags by the slop (touch 8 px, mouse 3 px)', () => {
     const cases: Array<[PointerKind, number, boolean]> = [
       ['touch', 7, true],

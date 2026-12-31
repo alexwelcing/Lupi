@@ -94,10 +94,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
       },
       onInteraction: () => interaction.current?.(),
       wake: () => requestLupiFrames(),
-      liveClientPoint: (x: number, y: number) => {
-        const element = canvas();
-        return element ? liveClientPoint(x, y, element.getBoundingClientRect()) : { x, y };
-      },
+      liveClientPoint,
     };
     // Start from the store's target when the camera already shows the store
     // pose, else from the structure's centre (what OrbitControls used).
@@ -126,7 +123,7 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
   useEffect(() => {
     const cleanups = [
       registerCameraRig(rig),
-      keepLupiAwake('camera-rig', () => rig.isBusy()),
+      keepLupiAwake('camera-rig', () => rig.needsFrame()),
       registerCanvasInputSource(),
       registerCaptureGuard({ prepare: () => rig.settleNow() }),
       registerRecordingGuard(() => {
@@ -176,7 +173,10 @@ export function LupiCameraRig({ center, minDistance, maxDistance, enabled, onFir
         rig.beginGesture();
         invalidate();
       },
-      endGesture: () => rig.endGesture(),
+      endGesture: () => {
+        rig.endGesture();
+        if (rig.needsFrame()) invalidate();
+      },
       startDrag: () => rig.startDrag(),
       orbitBy: (dx, dy) => {
         rig.orbitBy(dx, dy);

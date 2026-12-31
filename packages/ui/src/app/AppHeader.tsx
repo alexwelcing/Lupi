@@ -11,10 +11,14 @@ export const AppHeader = memo(function AppHeader({
   isMobile,
   clearLoadedFile,
   inspect,
+  fieldsOpen,
+  toggleFields,
 }: {
   isMobile: boolean;
   clearLoadedFile: () => void;
   inspect: () => void;
+  fieldsOpen: boolean;
+  toggleFields: () => void;
 }) {
   const browse = useContext(BrowseReturn);
   const fileName = useStore(state => state.file?.name ?? '');
@@ -48,7 +52,7 @@ export const AppHeader = memo(function AppHeader({
         </svg>
         <span>{browse?.label ?? 'Explore'}</span>
       </button>
-      <div style={{ minWidth: isMobile ? 56 : 0, flex: 1 }}>
+      <div style={{ minWidth: 0, flex: 1 }}>
         <div
           title={fileName}
           style={{
@@ -80,6 +84,15 @@ export const AppHeader = memo(function AppHeader({
           </div>
         )}
       </div>
+      {atomCount > 0 && (
+        <button className="viewer-share" type="button" onClick={toggleFields} title="Density and potential"
+          aria-pressed={fieldsOpen} aria-label="Fields">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
+            <path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5" />
+          </svg>
+          <span>Fields</span>
+        </button>
+      )}
       {atomCount > 0 && (
         <button className="viewer-share" type="button" onClick={inspect} title="Subatomic view"
           aria-haspopup="dialog" aria-label="Subatomic view">

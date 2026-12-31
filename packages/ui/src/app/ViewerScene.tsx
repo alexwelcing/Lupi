@@ -4,8 +4,10 @@ import * as THREE from 'three';
 import { useStore } from '../store';
 import { useSmoothFramePlayback, type InterpolatedFrameState } from '../hooks/useSmoothFramePlayback';
 import { AtomsOptimized, resolveLoadedAtomCount, useAtomPickingHash } from '@atlas/scene/AtomsOptimized';
+import { getCameraRig } from '../camera/rigApi';
 import { SoftwareAtoms, useSoftwareAtoms } from '@atlas/scene/SoftwareAtoms';
 import {
+  NavigationLayer,
   AtomsTransmission,
   MAX_TRANSMISSION_ATOMS,
   transmissionQuality,
@@ -48,6 +50,7 @@ import {
 } from '../measurements';
 import { CameraFocus } from '../CameraFocus';
 import { PlayLayer } from '../play/PlayLayer';
+import { LiveField, type FieldLayer, type FieldOverlayStatus } from './LiveFields';
 import { usePlayStore } from '../play/playStore';
 import { DisplayFollowDriver } from '../play/displayFollow';
 import { AtomGlowDriver } from '../play/AtomGlowDriver';
@@ -243,7 +246,11 @@ export function ViewerScene({
   interactedForFileRef,
   activeVectorField,
   setVectorStats,
+  fieldLayer,
+  onFieldStatus,
 }: {
+  fieldLayer?: FieldLayer | null;
+  onFieldStatus?: (status: FieldOverlayStatus | null) => void;
   file: ReturnType<typeof useStore.getState>['file'];
   currentFrame: Frame | undefined;
   interpolatedFrame: Frame | undefined;
@@ -493,8 +500,8 @@ export function ViewerScene({
     && s.inkStyle === 'off' && s.exportRequest.type === null);
   const motion = usePlayStore(s => s.verb !== 'orbit' || s.displaced);
   const finish = useRemixStore(shownFinish);
-  const software = Boolean(
-    softwareDevice && currentFrame && currentFrame.natoms >= 400_000
+  const staticDiagram = Boolean(
+    currentFrame && currentFrame.natoms >= 100_000
     && frameCount === 1 && fullyLoaded && !playing && !interpolatedNextFrame
     && plainDiagram && postprocessPreset === 'diagram' && materialPreset === 'matte'
     && colorMode !== 'property' && atomTexture === 'none' && !effectOverrides
@@ -502,6 +509,9 @@ export function ViewerScene({
     && !etchTexture && !motion && !finish && !isExportingQuickLook
     && filterShellShape === 'off',
   );
+  const software = softwareDevice && staticDiagram;
+  // Keep native detail on capable hardware below the very-large tier.
+  const fastNavigation = staticDiagram && (software || deviceQualityTier === 0 || currentFrame!.natoms >= 400_000);
   const AtomLayer = software ? SoftwareAtoms : AtomsOptimized;
   const bakeLargeScene = isLargeScene && !software;
   const streaming = useStore(s => s.isStreamingFrames);
@@ -671,6 +681,25 @@ export function ViewerScene({
               elevationDeg={keyLightElevation}
               opacity={0.5}
             />
+          )}
+          {fastNavigation && (
+            <NavigationLayer
+              frame={currentFrame}
+              active={() => getCameraRig()?.isBusy?.() ?? false}
+              background={`linear-gradient(90deg, ${bgTop}, ${bgBottom})`}
+              selected={visibleSelectedAtoms}
+              scale={atomScale}
+              hiddenAtomTypes={hiddenTypeSet}
+              atomTypeScales={atomTypeScales}
+              colorMode={colorMode}
+              colormap={colormap}
+              uniformColor={uniformAtomColor}
+              elementColorOverrides={elementColorOverrides}
+              atomColorSource={atomColorSource}
+            />
+          )}
+          {fieldLayer && onFieldStatus && (
+            <LiveField frame={currentFrame} layer={fieldLayer} selected={visibleSelectedAtoms[0]} onStatus={onFieldStatus} />
           )}
           <AnomalyTracker frame={currentFrame} colorProperty={colorProperty} active={anomalyTracking} />
           {ghostFrame && <GhostAtoms frame={ghostFrame} scale={atomScale * 0.34} />}

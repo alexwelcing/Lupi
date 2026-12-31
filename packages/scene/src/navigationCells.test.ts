@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
+import { drawNavigation, navigationBuffer, navigationCells } from './navigationCells';
+
+const styles = [
+  { color: [1,0,0], radius: .1 },
+  { color: [0,0,1], radius: .1 },
+  { color: [0,1,0], radius: 0 },
+];
+
+describe('interactive atom aggregation', () => {
+  it('accounts for every visible atom including repeated positions, sparse outliers and filtered types', () => {
+    const slots = new Uint8Array(1_000_000);
+    const positions = new Float32Array(3*slots.length);
+    slots.fill(1, 0, 249_999);
+    slots[slots.length-1] = 2;
+    positions[3*(slots.length-2)] = -90;
+    for (const dim of [28,44]) {
+      const cells = navigationCells({ slots, positions, styles }, dim);
+      expect(cells.represented).toBe(999_999);
+      expect([...cells.counts]).toEqual([1, 999_998]);
+      expect(cells.sites[0]).toBe(-90);
+      expect(cells.sites[3]).toBeCloseTo(.1);
+      expect(cells.sites[7+4]).toBeCloseTo(255*.75);
+      expect(cells.sites[7+6]).toBeCloseTo(255*.25);
+    }
+  });
+
+  it('keeps the nearest color, clips the next frame and clears stale pixels', () => {
+    const cells = navigationCells({ slots: new Uint8Array([0,1]), styles,
+      positions: new Float32Array([0,0,-6, 0,0,-1]) }, 28);
+    const buffer = navigationBuffer(41,41);
+    const p = new PerspectiveCamera(50, 1, .01, 100).projectionMatrix;
+    drawNavigation(buffer, cells, new Matrix4(), p, .01, 100);
+    const i = (20*41+20)*4;
+    expect(buffer.rgba[i+2]).toBeGreaterThan(0);
+    expect(buffer.rgba[i]).toBe(0);
+    drawNavigation(buffer, cells, new Matrix4(), p, 2, 100);
+    expect(buffer.rgba[i]).toBeGreaterThan(0);
+    drawNavigation(buffer, cells, new Matrix4(), p, 2, 5);
+    expect(buffer.rgba.every(v => !v)).toBe(true);
+  });
+
+  for (const camera of [new PerspectiveCamera(42, 1.5, .01, 100), new OrthographicCamera(-3,3,2,-2,.01,100)]) {
+    it('matches the inset and zoom of the real ' + camera.type, () => {
+      camera.position.set(0,0,7);
+      camera.zoom = 1.2;
+      camera.setViewOffset(300,200,10,15,270,180);
+      camera.updateMatrixWorld();
+      const point = new Vector3(.7,.4,0);
+      const cells = navigationCells({ positions: new Float32Array(point.toArray()),
+        slots: new Uint8Array([0]), styles }, 28);
+      const buffer = navigationBuffer(270,180);
+      drawNavigation(buffer, cells, camera.matrixWorldInverse, camera.projectionMatrix, camera.near, camera.far);
+      point.project(camera);
+      const u = Math.floor((point.x+1)*135), v = Math.floor((1-point.y)*90);
+      const k = v*270+u;
+      expect(buffer.depth[k]).toBe(Math.min(...buffer.depth));
+    });
+  }
+});

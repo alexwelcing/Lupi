@@ -6,6 +6,7 @@ import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { listUserSavedViews, savedViewMillis } from '../savedViews';
 import { useStore } from '../store';
 import { formatRelativeTime } from './formatRelativeTime';
+import { AccountTrigger } from './AccountTrigger';
 import {
   LupiButton,
   LupiIndexRow,
@@ -155,20 +156,13 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
 
   return (
     <div ref={container} style={{ position: 'relative', flexShrink: 0 }}>
-      <button
-        data-testid="lupi-agent-dock-button"
+      <AccountTrigger
         ref={trigger}
-        type="button"
-        aria-label="Account"
-        aria-expanded={open}
-        aria-controls="lupi-account-panel"
-        aria-haspopup="dialog"
+        compact={compact}
+        expanded={open}
+        signedInColor={user ? lupiUserColors.green : undefined}
         onClick={() => setOpen(value => !value)}
-        style={{ ...button, padding: compact ? '8px 10px' : '9px 14px' }}
-      >
-        {user && <span aria-hidden="true" style={signedInDot} />}
-        Account
-      </button>
+      />
 
       {open && isMobile && (
         <LupiSheet
@@ -256,28 +250,6 @@ function Thumb({ src }: { src?: string }) {
     </span>
   );
 }
-
-const button = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 7,
-  minHeight: 40,
-  padding: '8px 12px',
-  color: '#edf3e6',
-  background: '#23352b',
-  border: '1px solid #556b59',
-  borderRadius: 7,
-  cursor: 'pointer',
-  font: '500 13px/1.4 system-ui,sans-serif',
-} as const;
-
-const signedInDot = {
-  width: 7,
-  height: 7,
-  borderRadius: 999,
-  background: lupiUserColors.green,
-  boxShadow: `0 0 10px ${lupiUserColors.green}`,
-} as const;
 
 const mutedCopy = { margin: 0, color: lupiUserColors.muted, fontSize: 12.5, lineHeight: 1.5 } as const;
 

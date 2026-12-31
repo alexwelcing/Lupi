@@ -80,6 +80,7 @@ export interface LupiCameraRigApi {
   setCoastModel(model: CoastModel | null): void;
   setDetentProvider(provider: DetentProvider | null): void;
   isMoving(): boolean;
+  isBusy?(): boolean;
   /** Stop, re-level, and write the camera and store synchronously. */
   settleNow(): void;
   pose(): CameraPose;

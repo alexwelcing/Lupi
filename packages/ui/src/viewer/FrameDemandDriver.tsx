@@ -33,6 +33,8 @@ import {
 } from '@atlas/scene';
 import { useStore, type AppState } from '../store';
 import { installPlayDevHooks, registerPlayDevHook } from '../play/devHooks';
+import { getCameraRig } from '../camera/rigApi';
+import { motionMeter } from './FrameMeter';
 
 export type ViewerFrameloop = 'always' | 'demand';
 
@@ -65,6 +67,9 @@ export function FrameDemandDriver(): null {
   useFrame(
     (state) => {
       if (driveLupiFrameDemand()) state.invalidate();
+      if (motionMeter && !document.hidden) {
+        motionMeter.sample(performance.now(), state.camera.matrixWorld, getCameraRig()?.isBusy?.() ?? false);
+      }
     },
     { phase: 'finish', id: LUPI_JOB.frameDemand },
   );
@@ -72,6 +77,7 @@ export function FrameDemandDriver(): null {
   useEffect(() => {
     const wake = () => requestLupiFrames();
     const onVisibility = () => {
+      motionMeter?.pause();
       if (document.visibilityState === 'visible') wake();
     };
     let dprQuery: MediaQueryList | null = null;
@@ -111,6 +117,7 @@ export function FrameDemandDriver(): null {
       window.removeEventListener('resize', wake);
       document.removeEventListener('visibilitychange', onVisibility);
       dprQuery?.removeEventListener('change', onDprChange);
+      motionMeter?.pause();
       stopLupiFrameDemand();
     };
   }, [get]);

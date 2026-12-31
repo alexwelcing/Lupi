@@ -1,4 +1,5 @@
 // Scene components
+export { NavigationLayer } from './NavigationLayer';
 export {
   AtomsOptimized,
   DEFAULT_CONTACT_OCCLUSION_STRENGTH,

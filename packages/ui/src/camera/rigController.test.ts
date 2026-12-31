@@ -4,6 +4,9 @@ import type { LupiIntent } from '@atlas/scene';
 import { RigController, type RigHost, type RigStorePatch } from './rigController';
 import type { CoastModel, Vec3 } from './rigApi';
 import { createIsotropicCoast } from './isotropicCoast';
+import { createGestureMachine, wheelZoomFactor } from './gestureArbiter';
+import { GESTURE } from './gestureTokens';
+import { IDENTITY_FRAMING, liveClientPoint, reportViewFraming } from './viewInset';
 
 function makeRig({ coast = true, glides = true }: { coast?: boolean; glides?: boolean } = {}) {
   const store = { position: [0, 0, 10] as Vec3, target: [0, 0, 0] as Vec3, preset: 'iso' };
@@ -28,7 +31,7 @@ function makeRig({ coast = true, glides = true }: { coast?: boolean; glides?: bo
   camera.updateMatrixWorld();
   const rig = new RigController(camera, host, { target: [0, 0, 0] });
   rig.setLimits(2, 60);
-  return { rig, camera, store, writes, intents };
+  return { rig, camera, store, writes, intents, host };
 }
 
 /** Step frames of `dt` until the rig is at rest; returns the seconds it took. */
@@ -52,6 +55,27 @@ function isLevel(camera: PerspectiveCamera): boolean {
 }
 
 describe('RigController', () => {
+  it('sleeps during a stationary press or drag and resumes on the next pan', () => {
+    const { rig, writes } = makeRig();
+    rig.beginGesture();
+    expect(rig.isBusy()).toBe(true);
+    expect(rig.needsFrame()).toBe(false);
+    rig.startDrag();
+    for (const dx of [20, 30]) {
+      rig.panBy(dx, 0);
+      expect(rig.needsFrame()).toBe(true);
+      rig.frame(1/60);
+      expect(rig.needsFrame()).toBe(false);
+      expect(rig.isBusy()).toBe(true);
+      expect(writes).toHaveLength(0);
+    }
+    rig.endDrag(null);
+    rig.endGesture();
+    runToRest(rig, 1/60);
+    expect(writes).toHaveLength(1);
+    expect(rig.needsFrame()).toBe(false);
+  });
+
   it('coasts the same at 30, 60 and 120 Hz', () => {
     const runs = [1 / 30, 1 / 60, 1 / 120].map((dt) => {
       const { rig, camera } = makeRig();
@@ -197,5 +221,156 @@ describe('RigController', () => {
     expect(begun[0][1]).toBeGreaterThan(3);
     expect(begun[0][2]).toBeCloseTo(0, 6);
     expect(rig.isMoving()).toBe(true);
+  });
+});
+
+// A point on the target plane of the initial camera at (0,0,10).
+function atPixel(camera: PerspectiveCamera, x: number, y: number) {
+  const point = new Vector3(x / 400 - 1, 1 - y / 300, 0.5).unproject(camera);
+  const factor = 10 / (10 - point.z);
+  return point.sub(camera.position).multiplyScalar(factor).add(camera.position);
+}
+
+function expectPixel(camera: PerspectiveCamera, point: Vector3, x: number, y: number) {
+  const projected = point.clone().project(camera);
+  expect((1 + projected.x) * 400).toBeCloseTo(x, 5);
+  expect((1 - projected.y) * 300).toBeCloseTo(y, 5);
+}
+
+describe('screen-anchored navigation', () => {
+  it('counts wheel quiet time from the first draw after an idle gap', () => {
+    const { rig, camera, writes } = makeRig();
+    rig.wheelZoom(0.9, 520, 190);
+    rig.frame(1);
+    expect(writes).toHaveLength(0);
+    rig.wheelZoom(0.9, 520, 190);
+    runToRest(rig, 1 / 60);
+    expect(writes).toHaveLength(1);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(8.1, 8);
+  });
+
+  it('takes over from an animated zoom at the displayed scale when a drag starts', () => {
+    const { rig, camera } = makeRig();
+    const point = atPixel(camera, 600, 120);
+    rig.zoomToward(600, 120, 0.5);
+    rig.frame(1 / 60);
+    const caught = camera.position.distanceTo(rig.target);
+    expect(caught).toBeGreaterThan(5);
+    expect(caught).toBeLessThan(10);
+    rig.beginGesture();
+    rig.startDrag();
+    rig.panBy(30, -20);
+    rig.frame(0.3);
+    rig.endDrag(null);
+    rig.endGesture();
+    runToRest(rig, 1 / 60);
+    expectPixel(camera, point, 630, 100);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(caught, 8);
+  });
+
+  it('anchors on the eventual screen position while a phone sheet is opening', () => {
+    const { host, camera, rig } = makeRig();
+    host.liveClientPoint = liveClientPoint;
+    reportViewFraming(IDENTITY_FRAMING, { x: 0, y: 100, scale: 2 / 3 });
+    try {
+      const point = atPixel(camera, 325, 225);
+      rig.wheelZoom(0.75, 350, 350);
+      camera.setViewOffset(800, 600, -200, -300, 1200, 900);
+      runToRest(rig, 1 / 60);
+      expectPixel(camera, point, 350, 350);
+    } finally {
+      reportViewFraming(IDENTITY_FRAMING, IDENTITY_FRAMING);
+    }
+  });
+
+  it('responds on the first draw and reverses exactly without a trailing zoom', () => {
+    const { rig, camera, writes } = makeRig();
+    const point = atPixel(camera, 650, 150);
+    const factor = wheelZoomFactor(-100, 0, false, 600);
+    rig.wheelZoom(factor, 650, 150);
+    rig.frame(1 / 120);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(10 * factor, 8);
+    expectPixel(camera, point, 650, 150);
+    rig.wheelZoom(1 / factor, 650, 150);
+    rig.frame(1 / 60);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(10, 8);
+    expectPixel(camera, point, 650, 150);
+    expect(writes).toHaveLength(0);
+    runToRest(rig, 1 / 60);
+    expect(writes).toHaveLength(1);
+    expect(camera.position.distanceTo(new Vector3(0, 0, 10))).toBeLessThan(1e-8);
+  });
+
+  it('keeps the anchor of each wheel tick when the cursor moves between draws', () => {
+    const replay = (batched: boolean) => {
+      const { rig, camera } = makeRig();
+      rig.wheelZoom(0.5, 200, 300);
+      if (!batched) rig.frame(0.15);
+      rig.wheelZoom(2, 400, 300);
+      rig.frame(0.3);
+      runToRest(rig, 1 / 60);
+      // Zooming out around the centre preserves the first shift.
+      expectPixel(camera, new Vector3(), 500, 300);
+      return rig.pose();
+    };
+    expect(replay(true)).toEqual(replay(false));
+  });
+
+  it('holds the pointer at a zoom limit and immediately frees a reverse tick', () => {
+    const { rig, camera } = makeRig();
+    const point = atPixel(camera, 700, 110);
+    for (let tick = 0; tick < 40; tick++) rig.wheelZoom(0.7, 700, 110);
+    rig.frame(0.3);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(2, 8);
+    rig.wheelZoom(1.1, 700, 110);
+    rig.frame(1 / 90);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(2.2, 8);
+    runToRest(rig, 1 / 60);
+    expectPixel(camera, point, 700, 110);
+  });
+
+  it.each([true, false])('tracks a moving two-finger midpoint through a phone inset (batched %s)', batched => {
+    const { rig, camera, writes } = makeRig();
+    camera.zoom = 1.4;
+    camera.setViewOffset(800, 600, -200, -250, 1200, 900);
+    const point = atPixel(camera, 350, 250);
+    const machine = createGestureMachine(GESTURE, {
+      emit: () => {}, verb: () => 'orbit', canManipulate: () => true,
+      isMoving: () => false, isIdle: () => !rig.isBusy(), catchMotion: () => rig.catch(),
+      beginGesture: () => rig.beginGesture(), endGesture: () => rig.endGesture(),
+      startDrag: () => rig.startDrag(), endDrag: v => rig.endDrag(v),
+      panBy: (x, y) => rig.panBy(x, y), zoomBy: (f, x, y) => rig.zoomBy(f, x, y),
+      orbitBy: (x, y) => rig.orbitBy(x, y), dollyBy: y => rig.dollyBy(y),
+    });
+    const touch = (id: number, x: number, y: number, t: number) =>
+      ({ id, x, y, t, pointerType: 'touch' as const, button: 0, shiftKey: false });
+    machine.down(touch(1, 300, 250, 0));
+    machine.down(touch(2, 400, 250, 1));
+    machine.move(touch(2, 460, 300, 10));
+    if (!batched) rig.frame(1 / 60);
+    machine.move(touch(1, 290, 300, 22));
+    if (!batched) rig.frame(1 / 30);
+    // A slow frame can put the final displacement on pointerup itself.
+    machine.up(touch(2, 490, 300, 34));
+    machine.up(touch(1, 290, 300, 40));
+    runToRest(rig, 0.25);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(5, 8);
+    expectPixel(camera, point, 390, 300);
+    expect(writes).toHaveLength(1);
+  });
+
+  it.each([true, false])('keeps an off-centre pinch anchored on return from the soft limit (capture %s)', capture => {
+    const { rig, camera } = makeRig();
+    const point = atPixel(camera, 630, 230);
+    rig.beginGesture();
+    rig.startDrag();
+    rig.zoomBy(Math.log(0.1), 630, 230);
+    rig.frame(1 / 60);
+    rig.endDrag(null);
+    rig.endGesture();
+    if (capture) rig.settleNow();
+    else runToRest(rig, 1 / 30);
+    expect(camera.position.distanceTo(rig.target)).toBeCloseTo(2, 8);
+    expectPixel(camera, point, 630, 230);
   });
 });
