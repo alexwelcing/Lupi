@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { prepareParserWorker } from '@atlas/parsers/parserWorker';
 import { useStore } from '../store';
+
+function prepareImport() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData) return;
+  prepareParserWorker();
+  void import('@atlas/parsers').catch(() => undefined);
+}
 
 export function DropZoneSection() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -44,7 +52,9 @@ export function DropZoneSection() {
       if (selectedFiles.length === 0) return;
       // The GPU viewer starts when setFile commits. Importing it here
       // competes with the worker and delays the first interactive frame.
-      const diagram = !useStore.getState().file && selectedFiles.some(f => f.size >= 3_000_000)
+      const large = selectedFiles.some(f => f.size >= 3_000_000);
+      if (large) prepareParserWorker();
+      const diagram = !useStore.getState().file && large
         ? import('../relay/openingDiagram').catch(() => null) : null;
       const { detectFileType, parseFile, readDumpHead, analyzeDumpHead } = await import('@atlas/parsers');
       const sorted = selectedFiles.sort((a, b) => {
@@ -217,6 +227,7 @@ export function DropZoneSection() {
         <button
           type="button"
           aria-label={error ? 'Choose another molecular data file' : 'Choose molecular data files'}
+          onDragEnter={prepareImport}
           onDrop={e => {
             e.preventDefault();
             setDragOver(false);
@@ -227,7 +238,7 @@ export function DropZoneSection() {
             setDragOver(true);
           }}
           onDragLeave={() => setDragOver(false)}
-          onClick={() => inputRef.current?.click()}
+          onClick={() => { prepareImport(); inputRef.current?.click(); }}
           style={{
             position: 'relative',
             width: '100%',

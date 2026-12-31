@@ -98,8 +98,12 @@ rock-salt cell (50 × 50 × 50 and 100 × 100 × 50 cells). It opens each
 from the landing page and checks source coordinates, type and unit metadata,
 render counts, pixel coverage, the 14M and 56M neutral electron totals,
 direct measurements and stationary redraws. Pass `--executable=/path/to/chromium`
-to select Chromium. Each JSON line is one run. Report the hardware and
-renderer alongside timings.
+to select Chromium. By default the benchmark populates the file input
+directly, without advance notice. Pass `--picker` to click the real import
+button and supply the file immediately. This also records the interval
+from button click to file selection, when the browser can start downloading
+the parser. Each JSON line is one run. Report the hardware, renderer and
+import mode alongside timings.
 
 For large single-frame local imports an interactive depth-buffered diagram
 can appear during graphics initialization. File selection to diagram paint
