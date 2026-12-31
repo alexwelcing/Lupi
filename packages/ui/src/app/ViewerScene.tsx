@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState, useEffect } from 'react';
+import { type ComponentProps, memo, useCallback, useMemo, useState, useEffect } from 'react';
 import { OrbitControls } from '@react-three/drei/webgpu';
 import * as THREE from 'three';
 import { useStore } from '../store';
@@ -215,6 +215,15 @@ const SpecimenShadow = memo(function SpecimenShadow({
     />
   );
 });
+
+// Reporting a pick hash, bond count or field status can re-render this
+// parent. Don't commit the same geometry and wake the renderer again.
+const AtomImpostors = memo(AtomsOptimized);
+const BondImpostors = memo(Bonds);
+const reportBonds: NonNullable<ComponentProps<typeof Bonds>['onBondsUpdate']> = info =>
+  useStore.getState().reportBondsUpdate(info.source, info.count, info.detail);
+const reportGpuStatus: NonNullable<ComponentProps<typeof Bonds>['onGpuStatusChange']> = status =>
+  useStore.getState().setGpuBondsStatus(status);
 
 export function ViewerScene({
   file,
@@ -512,7 +521,7 @@ export function ViewerScene({
   const software = softwareDevice && staticDiagram;
   // Keep native detail on capable hardware below the very-large tier.
   const fastNavigation = staticDiagram && (software || deviceQualityTier === 0 || currentFrame!.natoms >= 400_000);
-  const AtomLayer = software ? SoftwareAtoms : AtomsOptimized;
+  const AtomLayer = software ? SoftwareAtoms : AtomImpostors;
   const bakeLargeScene = isLargeScene && !software;
   const streaming = useStore(s => s.isStreamingFrames);
   const detail = atomLevelOfDetail({
@@ -762,7 +771,7 @@ export function ViewerScene({
             scale={atomScale}
             maxAtoms={deviceMaxAtoms}
             loadedAtomCount={loadedAtomCount}
-            hiddenAtomTypes={hiddenAtomTypes}
+            hiddenAtomTypes={hiddenTypeSet}
             atomTypeScales={atomTypeScales}
             materialPreset={materialPreset}
             materialIntensity={materialIntensity}
@@ -812,7 +821,7 @@ export function ViewerScene({
           {clusters && (
             <AtomClusters clusters={clusters} fadeNear={clusterFadeNear} fadeFar={clusterFadeFar} />
           )}
-          {bondsDrawn && renderedFrame && <Bonds
+          {bondsDrawn && renderedFrame && <BondImpostors
             frame={renderedFrame}
             nextFrame={interpolatedNextFrame}
             interpolationFactor={interpolationFactor}
@@ -849,14 +858,14 @@ export function ViewerScene({
             useGpu={useGpuBonds}
             inferenceAllowed={bondRenderPlan.inferenceAllowed}
             atomColorSource={atomColorSource}
-            hiddenAtomTypes={hiddenAtomTypes}
+            hiddenAtomTypes={hiddenTypeSet}
             sourceKey={file?.trajectory ?? null}
             recipe={bondRecipe}
             perceivedBonds={perceivedBonds}
             showBondContacts={showBondContacts}
             artifactSpecId={artifactSpecId}
-            onBondsUpdate={(info) => useStore.getState().reportBondsUpdate(info.source, info.count, info.detail)}
-            onGpuStatusChange={(status) => useStore.getState().setGpuBondsStatus(status)}
+            onBondsUpdate={reportBonds}
+            onGpuStatusChange={reportGpuStatus}
             onDrawnBonds={!playing && atomPickingEnabled ? reportDrawnBonds : undefined}
           />}
           {showCell && <SimulationCell bounds={currentFrame.boxBounds} color="#1e3050" opacity={0.3} />}
