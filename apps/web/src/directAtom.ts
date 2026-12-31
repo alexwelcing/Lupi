@@ -66,8 +66,9 @@ export function createAtomCard(
   function render() {
     if (selected === null) return;
     const index = selected;
-    const { z, color } = structure.styles[structure.slots[index]];
+    const { z } = structure.styles[structure.slots[index]];
     const element = __LUPI_DIRECT_ELEMENTS__[z];
+    const { color } = element;
     const mobile = media.matches;
     const { expanded } = atomCardPreferences;
     card.replaceChildren();
@@ -137,7 +138,9 @@ export function createAtomCard(
       const row = add(position, 'div');
       for (let i = 0; i < 3; i++) stat(row, 'xyz'[i], formatCoordinate(structure.positions[index * 3 + i]));
     }
-    if (!card.parentNode) host.append(card);
+    // Keep touch scrolling in the sheet out of the orbit gesture handler.
+    const parent = mobile ? host : host.querySelector('.direct-stage')!;
+    if (card.parentNode !== parent) parent.append(card);
     measure();
   }
 

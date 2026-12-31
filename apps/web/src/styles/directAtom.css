@@ -17,6 +17,7 @@
   box-shadow: 0 16px 40px #0007, inset 0 0 0 1px #ffffff0d;
   line-height: 1.3;
 }
+.direct-atom[data-layout='anchored'] { will-change: transform; }
 .direct-atom[data-layout='sheet'] {
   --label-size: 11px;
   --value-size: 14.4px;

@@ -534,6 +534,9 @@ export default defineConfig(({ command }) => ({
     // Modern browsers preload natively. Older ones still load every module
     // via its import without a page-wide MutationObserver emulating this hint.
     modulePreload: { polyfill: false },
+    // Spend the extra minification time once on the build runner. This
+    // shrinks both the first interactive view and the deferred WebGPU code.
+    minify: 'terser',
     sourcemap: false,
     // Kept tight on purpose: a chunk over this size is a signal to split, not
     // something to silence. (Was 3000, which hid the 2.6MB App chunk entirely.)
@@ -557,11 +560,12 @@ export default defineConfig(({ command }) => ({
           // the marketing critical path) purely to get the helper. Pin it to a
           // tiny dedicated chunk so the entry imports ~nothing and three stays
           // an App-only dependency.
-          if (id.includes('vite/preload-helper')) return 'vendor-preload';
+          // The same two viewport helpers are shared by the homepage and
+          // the viewer. Avoid a separate request for less than 500 bytes.
+          if (id.includes('vite/preload-helper') || /\/(camera\/fitSphere|hooks\/mobile)\.ts$/.test(id)) {
+            return 'vendor-preload';
+          }
           // Keep the reusable camera and raster code in one network request.
-          // The homepage also needs fitSphere. Keep it and the shared mobile
-          // breakpoint together so neither needs a separate tiny request.
-          if (/\/(camera\/fitSphere|hooks\/mobile)\.ts$/.test(id)) return 'viewport';
           // The broad city match below would also match releaseVelocity.ts.
           if (/\/(gestureArbiter|gestureTokens|releaseVelocity|isotropicCoast|moleculeRaster|scaleReading|webglProbe)\.ts$/.test(id)) {
             return 'navigation';

@@ -157,7 +157,7 @@ export function openDirect(
     if (!next) return;
     const label = formatScaleBarLabel(next.length, true);
     if (scale.textContent !== label) scale.textContent = label;
-    scale.style.width = next.pixels + 'px';
+    scale.style.setProperty('--span', String(next.pixels / 100));
   }
   document.body.append(host);
   let surface: ReturnType<typeof createSurface>;
