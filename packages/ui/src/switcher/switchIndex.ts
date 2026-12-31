@@ -1,4 +1,4 @@
-import { molarMass, parsePropertyEvidence, type PropertyEvidence } from '@atlas/core';
+import { molarMass, type PropertyEvidence } from '@atlas/core';
 import { omolTitle } from '@atlas/core/omol25';
 import { markOpenEntry } from '../analytics/openEntry';
 import { LOCAL_MOLECULES, scoreLocalMolecule, type LocalMolecule } from '../landing/moleculeIndex';
@@ -7,9 +7,8 @@ import { elementsFromFormula, omolFacets, omolRecords, omolStructureUrl, type Om
 import { openPubChemMolecule, pubchemAutocomplete } from '../molecules/pubchemLoad';
 import { openMolecule } from '../viewer/openMolecule';
 import { setBaton } from '../relay/baton';
-import { inkModelFor, inkTileFor, inkTileFromModel, inkTileSrc, inkTileViewDir } from '../landing/inkTiles';
-import propertySheet from './property-sheet.json';
-import { facetsOf } from '../library/libraryFacts';
+import { inkTileFor, inkTileSrc, inkTileViewDir } from '../landing/inkTiles';
+import { facetsOf, galleryEvidence } from '../library/libraryFacts';
 
 /**
  * Candidate index for the molecule switcher. Everything here is local and
@@ -35,13 +34,6 @@ export interface SwitchCandidate {
   /** Molar mass computed from the formula, g/mol. */
   molarMass?: number;
   open: () => Promise<void>;
-}
-
-const SHEET = (propertySheet as { entries: Record<string, unknown> }).entries;
-
-/** Reference evidence for a gallery id, sanitized the same way the edge does. */
-export function galleryEvidence(id: string): PropertyEvidence | undefined {
-  return parsePropertyEvidence(SHEET[id]);
 }
 
 export interface SwitchQuery {
@@ -70,8 +62,7 @@ function atomsLabel(atoms: number): string {
  */
 function handInkDrawing(id: string): void {
   if (!inkTileSrc(id)) return;
-  const model = inkModelFor(id);
-  const tile = inkTileFor(id) ?? (model ? inkTileFromModel(model) : null);
+  const tile = inkTileFor(id);
   setBaton({
     galleryId: id,
     source: 'finder',

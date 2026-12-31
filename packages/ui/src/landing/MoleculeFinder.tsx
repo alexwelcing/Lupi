@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } 
 import { CHIPS } from './finderChips';
 import { OMOL25_NEUTRAL_VALIDATION_ROWS } from '@atlas/core/omol25';
 import { useStore } from '../store';
-import { openPubChemMolecule, pubchemAutocomplete } from '../molecules/pubchemLoad';
+import { pubchemAutocomplete } from '../molecules/pubchemAutocomplete';
 import { finderQuery, LOCAL_MOLECULES, pubchemCid, searchLocalMolecules, type LocalMolecule } from './moleculeIndex';
 import { LandingIntentContext } from './landingIntent';
 import { beginRelay, endRelay, peekBaton, setBaton, type RelayBaton } from '../relay/baton';
@@ -203,8 +203,7 @@ function FinderArrow() {
   );
 }
 
-// The wall already warms the shared pose manifest. Fetch only the drawing
-// a pointer or keyboard reaches, never all the matches for each keystroke.
+// Warm the turntable model only when a pointer or keyboard reaches a result.
 function warmDrawing(result: FinderResult | undefined) {
   if (result?.kind === 'local') prefetchInkModel(result.molecule.id);
 }
@@ -306,8 +305,17 @@ export function MoleculeFinder({ onOpen }: { onOpen?: (result: FinderResult) => 
             fromRect,
             ink: inkTileSrc(result.molecule.id) !== null,
           });
-        } else if (result.kind === 'omol') await openOmolPick(result.pick, 'finder');
-        else await openPubChemMolecule(result.cid ? { cid: result.cid } : { name: result.name });
+        } else if (result.kind === 'omol') {
+          await openOmolPick(result.pick, 'finder');
+        } else {
+          const loader = await import('../molecules/pubchemLoad').catch(() => null);
+          if (!rootRef.current) return;
+          if (!loader) {
+            useStore.getState().setError('Couldn’t start the PubChem lookup. Please try again.');
+            return;
+          }
+          await loader.openPubChemMolecule(result.cid ? { cid: result.cid } : { name: result.name });
+        }
       } catch {
         // The store carries the readable error; keep the finder usable.
       } finally {

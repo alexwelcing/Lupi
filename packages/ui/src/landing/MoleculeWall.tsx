@@ -1,9 +1,10 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useState } from 'react';
+import { InkImage } from './InkImage';
 import { displayFormula, LOCAL_MOLECULES, type LocalMolecule } from './moleculeIndex';
 import { lightInkTile, openLocalMolecule, previewRectIn } from './MoleculeFinder';
 import { LandingIntentContext } from './landingIntent';
 import { hasMoleculePage, moleculePagePath } from '../moleculePage/pages';
-import { inkTileSrc, prefetchInkModel, preloadInkTiles } from './inkTiles';
+import { inkTileSrc, prefetchInkModel } from './inkTiles';
 import { StructurePairs } from './StructurePairs';
 import { useNearViewport } from './useNearViewport';
 
@@ -41,8 +42,6 @@ export function MoleculeWall() {
   const intent = useContext(LandingIntentContext);
   const [gridRef, loadArt] = useNearViewport<HTMLUListElement>();
   const shown = expanded ? LOCAL_MOLECULES : LOCAL_MOLECULES.slice(0, FIRST_PAGE);
-  // The ink tiles' poses arrive at idle, before a tap.
-  useEffect(() => preloadInkTiles(), []);
 
   const open = (event: React.MouseEvent<HTMLAnchorElement>, molecule: LocalMolecule) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -85,7 +84,7 @@ export function MoleculeWall() {
               title={molecule.subtitle}
             >
               {inkTileSrc(molecule.id) ? (
-                <img className="ink-tile" src={loadArt ? inkTileSrc(molecule.id)! : undefined} alt="" width="48" height="48" loading="lazy" decoding="async" />
+                <InkImage className="ink-tile" id={molecule.id} size={48} />
               ) : molecule.image ? (
                 <img src={loadArt ? molecule.image : undefined} alt="" width="48" height="48" loading="lazy" decoding="async" />
               ) : (

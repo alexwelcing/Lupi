@@ -1,10 +1,15 @@
 import { useContext, useRef, useState } from 'react';
-import { moleculeInkPath, moleculePagePath } from '../moleculePage/pages';
+import { InkImage } from './InkImage';
+import type { InkModel } from '../moleculePage/ink';
+import { moleculePagePath } from '../moleculePage/pages';
 import { cancelHomeGuide, HOME_QUESTIONS, startHomeGuide } from '../viewer/homeGuide';
 import { LandingIntentContext } from './landingIntent';
 import { openLocalMolecule, previewRectIn } from './MoleculeFinder';
-import { prefetchInkModel } from './inkTiles';
+import { primeInkModels } from './inkTiles';
 import { QUICK_PICK_IDS } from './moleculeIndex';
+
+declare const __LUPI_QUESTION_MODELS__: [string, InkModel][];
+if (typeof __LUPI_QUESTION_MODELS__ !== 'undefined') primeInkModels(__LUPI_QUESTION_MODELS__);
 
 const QUESTIONS = [
   { id: 'water', title: 'Water' },
@@ -55,8 +60,6 @@ export function ExploreQuestions() {
             data-model={id}
             href={moleculePagePath(id)}
             aria-busy={opening === id}
-            onPointerEnter={() => prefetchInkModel(id)}
-            onFocus={() => prefetchInkModel(id)}
             onClick={event => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               event.preventDefault();
@@ -70,7 +73,7 @@ export function ExploreQuestions() {
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
               <path d="M3 12h17m-7-7 7 7-7 7" />
             </svg>
-            <img width="180" height="180" src={moleculeInkPath(id)} alt="" />
+            <InkImage id={id} size={180} eager />
           </a>
         ))}
       </div>
