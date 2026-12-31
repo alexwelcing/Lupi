@@ -256,6 +256,47 @@ describe('AtomsOptimized material resource policy', () => {
     }
   });
 
+  it('uploads every site, including the tail of a million-atom frame, in original order', async () => {
+    const count = 1_000_003;
+    const frame = makeFrame();
+    frame.natoms = count;
+    frame.types = new Int32Array(count);
+    frame.positions = new Float32Array(3 * count);
+    frame.ids = new Int32Array(count);
+    frame.typeSemantics = { kind: 'atomic-number', provenance: 'xyz-element-token' };
+    for (let i = 0; i < count; i++) {
+      frame.ids[i] = i + 1;
+      frame.types[i] = i % 2 ? 17 : 11;
+      frame.positions[3*i] = (i % 100) * 2.82;
+      frame.positions[3*i + 1] = (Math.floor(i / 100) % 100) * 2.82;
+      frame.positions[3*i + 2] = Math.floor(i / 10000) * 2.82;
+    }
+    const renderer = await ReactThreeTestRenderer.create(React.createElement(AtomsOptimized, {
+      frame, hiddenAtomTypes: new Set([17]), atomColorSource: 'element',
+      elementColorOverrides: { 11: '#123456' },
+    }));
+    try {
+      const mesh = renderer.scene.findByType('Mesh').instance as AtomMesh;
+      expect(mesh.geometry.instanceCount).toBe(count);
+      const positions = mesh.geometry.attributes[ATOM_ATTR.position];
+      const data = mesh.geometry.attributes[ATOM_ATTR.data];
+      expect(mesh.geometry.attributes[ATOM_ATTR.target]).toBe(positions);
+      for (const i of [0, 1, 500_001, count - 2, count - 1]) {
+        expect(positions.array.slice(3*i, 3*i + 3)).toEqual(frame.positions.slice(3*i, 3*i + 3));
+        expect(data.array[i * 4 + ATOM_DATA_SLOT]).toBe(i % 2);
+        expect(mesh.geometry.boundingSphere!.containsPoint(new THREE.Vector3().fromArray(frame.positions, 3*i))).toBe(true);
+      }
+      const bag = getLupiUniforms(mesh.material)!;
+      const palette = bag.uPalette.value as THREE.DataTexture;
+      const radii = bag.uRadiusPalette.value as THREE.DataTexture;
+      expect(Array.from((palette.image.data as Uint8Array).slice(0, 3))).toEqual([18, 52, 86]);
+      expect((radii.image.data as Float32Array)[0]).toBeGreaterThan(0);
+      expect((radii.image.data as Float32Array)[1]).toBe(0);
+    } finally {
+      await renderer.unmount();
+    }
+  });
+
   it('keeps stable material resources alive across capacity growth and disposes them on unmount', async () => {
     const frame = makeFrame();
     const hiddenAtomTypes = new Set([1]);

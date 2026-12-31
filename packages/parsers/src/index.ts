@@ -61,7 +61,8 @@ function send(type: string, payload: any): Promise<any> {
 }
 
 /** Rehydrate a structured-cloned parser-worker frame without inferring
- * provenance from its numeric ID buffer. Exported for route-contract tests. */
+ * provenance from its numeric ID buffer. The worker transferred ownership
+ * of the typed arrays. Reuse those views and convert only legacy payloads. */
 export function hydrateWorkerFrame(f: any): Frame {
   return {
     timestep: f.timestep,
@@ -70,12 +71,12 @@ export function hydrateWorkerFrame(f: any): Frame {
     boxTilt: new Float64Array(f.boxTilt),
     triclinic: f.triclinic,
     columns: f.columns,
-    ids: new Int32Array(f.ids),
-    types: new Int32Array(f.types),
-    positions: new Float32Array(f.positions),
-    bonds: new Int32Array(f.bonds),
+    ids: f.ids instanceof Int32Array ? f.ids : new Int32Array(f.ids),
+    types: f.types instanceof Int32Array ? f.types : new Int32Array(f.types),
+    positions: f.positions instanceof Float32Array ? f.positions : new Float32Array(f.positions),
+    bonds: f.bonds instanceof Int32Array ? f.bonds : new Int32Array(f.bonds),
     properties: new Map(
-      f.properties.map((p: any) => [p.name, new Float32Array(p.data)]),
+      f.properties.map((p: any) => [p.name, p.data instanceof Float32Array ? p.data : new Float32Array(p.data)]),
     ),
     identity: extractFrameIdentity(f),
     typeSemantics: extractFrameTypeSemantics(f),

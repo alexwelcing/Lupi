@@ -26,6 +26,7 @@ type FieldFrame = Pick<Frame,
 export const MAX_FIELD_ATOMS = 128;
 const COULOMB_V_ANGSTROM = 14.39964548; // e / (4πε₀) in V Å
 const EXTENT = 16; // Å, beyond which only the net charge contributes
+export { EXTENT as NEUTRAL_EXTENT_ANGSTROM };
 const BINS = 2048;
 const SCALE = BINS / Math.sqrt(Math.sqrt(EXTENT));
 
@@ -78,6 +79,122 @@ function lookup(table: Float64Array, distance: number): number {
   const u = Math.sqrt(Math.sqrt(distance)) * SCALE;
   const i = Math.floor(u);
   return table[i] + (table[i + 1] - table[i]) * (u - i);
+}
+
+/**
+ * Direct point reading for the supplied neutral atoms, independent of any
+ * display grid. Positions and query in Å. The potential of a point nucleus
+ * is +∞ there. An empty source region contributes zero to both quantities.
+ */
+export function neutralValuesAt(
+  positions: Float32Array, numbers: Uint8Array, x: number, y: number, z: number,
+): { density: number; potential: number } | null {
+  if (positions.length !== 3 * numbers.length
+    || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+  let density = 0, potential = 0;
+  let previous = 0, atom: Profile | undefined;
+  for (let i = 0; i < numbers.length; i++) {
+    const n = numbers[i];
+    const dx = positions[3*i] - x, dy = positions[3*i+1] - y, dz = positions[3*i+2] - z;
+    const squared = dx*dx + dy*dy + dz*dz;
+    if (n < 1 || n > 118 || !Number.isFinite(squared)) return null;
+    if (squared >= EXTENT*EXTENT) continue;
+    if (!atom || n !== previous) {
+      atom = profile(n);
+      previous = n;
+    }
+    const r = Math.sqrt(squared);
+    density += n * lookup(atom.density, r);
+    potential += n * lookup(atom.screening, r) / r;
+  }
+  return { density, potential: potential * COULOMB_V_ANGSTROM };
+}
+
+type Axis = readonly [number, number, number];
+
+/**
+ * Direct, row-major section of the neutral reference. Pixel centres are
+ * center + (x + ½ − width/2)·step·right + (height/2 − y − ½)·step·up.
+ * A sphere test excludes distant atoms. Intersect each remaining 16 Å
+ * support sphere with each scanline to bound the exact lookup work.
+ * Return null on excess work, never a section missing contributions.
+ */
+export function neutralSection(
+  positions: Float32Array, numbers: Uint8Array,
+  center: Axis, right: Axis, up: Axis, width: number, height: number, step: number,
+): { density: Float32Array; potential: Float32Array } | null {
+  if (positions.length !== 3*numbers.length || !Number.isInteger(width) || !Number.isInteger(height)
+    || width < 1 || height < 1 || width > 256 || height > 256
+    || !Number.isFinite(step) || step <= 0 || !center.every(Number.isFinite)
+    || !right.every(Number.isFinite) || !up.every(Number.isFinite)) return null;
+  const [rx, ry, rz] = right, [ux, uy, uz] = up;
+  const length = Math.hypot(rx, ry, rz), vertical = Math.hypot(ux, uy, uz);
+  const dot = Math.abs(rx*ux+ry*uy+rz*uz);
+  if (Math.abs(length-1) > 1e-5 || Math.abs(vertical-1) > 1e-5 || dot > 1e-5) return null;
+  const [cx, cy, cz] = center;
+  const midX = (width-1)/2, midY = (height-1)/2;
+  const corner = step * Math.sqrt((midX*length)**2 + (midY*vertical)**2 + 2*midX*midY*dot);
+  if (!Number.isFinite(corner)) return null;
+  const reach = EXTENT + corner;
+  const count = width * height;
+  let budget = 80_000_000;
+  // Detect pathological overlaps before performing millions of radial lookups.
+  // every atom inside this inscribed sphere reaches every pixel.
+  if (corner < EXTENT && numbers.length * count > budget) {
+    let remaining = budget;
+    const full = (EXTENT-corner)**2;
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i]-cx, y = positions[i+1]-cy, z = positions[i+2]-cz;
+      if (x*x + y*y + z*z < full) remaining -= count;
+      if (remaining < 0) return null;
+    }
+  }
+  const px = new Float64Array(count), py = new Float64Array(count), pz = new Float64Array(count);
+  for (let y = 0; y < height; y++) {
+    const v = (midY-y)*step;
+    for (let x = 0; x < width; x++) {
+      const u = (x-midX)*step, p = y*width+x;
+      px[p] = cx + u*rx + v*ux;
+      py[p] = cy + u*ry + v*uy;
+      pz[p] = cz + u*rz + v*uz;
+    }
+  }
+  const density = new Float64Array(count), potential = new Float64Array(count);
+  for (let i = 0; i < numbers.length; i++) {
+    const ax = positions[3*i], ay = positions[3*i+1], az = positions[3*i+2];
+    const n = numbers[i], x = ax-cx, y = ay-cy, z = az-cz;
+    const r2 = x*x + y*y + z*z;
+    if (n < 1 || n > 118 || !Number.isFinite(r2)) return null;
+    if (r2 > reach*reach) continue;
+    budget -= height;
+    if (budget < 0) return null;
+    const atom = profile(n);
+    const rho = atom.density, screen = atom.screening;
+    for (let row = 0; row < height; row++) {
+      const v = (midY-row)*step;
+      const ex = x-v*ux, ey = y-v*uy, ez = z-v*uz;
+      const along = (rx*ex+ry*ey+rz*ez)/length;
+      const radius2 = EXTENT*EXTENT - (ex*ex+ey*ey+ez*ez-along*along);
+      if (radius2 <= 0) continue;
+      const radius = Math.sqrt(radius2);
+      const start = Math.max(0, Math.ceil(midX + (along-radius)/(step*length)));
+      const end = Math.min(width-1, Math.floor(midX + (along+radius)/(step*length)));
+      if (start > end) continue;
+      budget -= end-start+1;
+      if (budget < 0) return null;
+      for (let p = row*width + start; p <= row*width + end; p++) {
+        const dx = px[p]-ax, dy = py[p]-ay, dz = pz[p]-az;
+        const r = Math.sqrt(dx*dx + dy*dy + dz*dz);
+        if (r >= EXTENT) continue;
+        const u = Math.sqrt(Math.sqrt(r)) * SCALE;
+        const j = Math.min(BINS-1, Math.floor(u)), t = u-j;
+        density[p] += n * (rho[j] + t*(rho[j+1]-rho[j]));
+        potential[p] += n * (screen[j] + t*(screen[j+1]-screen[j])) / r;
+      }
+    }
+  }
+  for (let p = 0; p < count; p++) potential[p] *= COULOMB_V_ANGSTROM;
+  return { density: new Float32Array(density), potential: new Float32Array(potential) };
 }
 
 // Inverse-transform stratified samples of total electron mass. The radial

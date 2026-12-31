@@ -1,57 +1,74 @@
-/**
- * ScaleBar — Physical distance reference for publication figures
- *
- * Renders a scale bar with automatic length selection based on
- * the current camera distance and scene bounds.
- */
-
-import { useMemo } from 'react';
+import { useImperativeHandle, useState, type Ref, type RefObject } from 'react';
+import { useFrame } from '@react-three/fiber/webgpu';
+import type { Camera, Vector3 } from 'three';
 import { hasAngstromDistances } from '@atlas/core';
 import type { Frame } from '@atlas/core/types';
+import { LUPI_JOB } from './framePhases';
+
+type Target = Pick<Vector3, 'x' | 'y' | 'z'>;
+type Reading = { length: number; pixels: number };
+export type ScaleBarHandle = (reading: Reading | null) => void;
 
 interface ScaleBarProps {
   frame: Frame;
-  cameraDistance: number;
+  ref: Ref<ScaleBarHandle>;
   visible?: boolean;
   position?: 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
   color?: string;
 }
 
-// Nice round numbers in the frame's declared coordinate units.
-const NICE_NUMBERS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
-
 export function formatScaleBarLabel(length: number, angstrom: boolean): string {
   if (!angstrom) return `${length} source units`;
-  return length >= 1000 ? `${(length / 1000).toFixed(1)} nm` : `${length} \u00c5`;
+  return length >= 1000 ? `${(length / 10).toFixed(1)} nm` : `${length} \u00c5`;
+}
+
+/** One screen-parallel length at the camera target's depth. Use the live
+ * projection, including FOV, zoom and view offsets, in CSS pixels. */
+export function scaleAtTarget(camera: Camera, target: Target, width: number, height: number): Reading | null {
+  const view = camera.matrixWorldInverse.elements;
+  const projection = camera.projectionMatrix.elements;
+  const viewZ = view[2]*target.x + view[6]*target.y + view[10]*target.z + view[14];
+  // Clip w is −viewZ in perspective and 1 for an orthographic camera.
+  const clipW = projection[11]*viewZ + projection[15];
+  const unitsPerPixel = 2 * clipW / (height * Math.abs(projection[5]));
+  const goal = Math.min(width * 0.24, 160) * unitsPerPixel;
+  if (!(goal > 0) || !Number.isFinite(goal)) return null;
+  const decade = 10 ** Math.floor(Math.log10(goal));
+  const length = Number(((goal >= 5*decade ? 5 : goal >= 2*decade ? 2 : 1) * decade).toPrecision(1));
+  return { length, pixels: Math.round(100 * length / unitsPerPixel) / 100 };
+}
+
+/** Read the camera after controls and rendering, only on already drawn frames. */
+export function ScaleBarTracker({ output, center }: {
+  output: RefObject<ScaleBarHandle | null>;
+  center: [number, number, number];
+}) {
+  const fallback = { x: center[0], y: center[1], z: center[2] };
+  useFrame(({ camera, controls, size }) => {
+    const target = (controls as { target?: Target } | null)?.target ?? fallback;
+    output.current?.(scaleAtTarget(camera, target, size.width, size.height));
+  }, { phase: 'finish', id: LUPI_JOB.scaleBar });
+  return null;
 }
 
 export function ScaleBar({
   frame,
-  cameraDistance,
+  ref,
   visible = true,
   position = 'bottom-left',
   color = 'white',
 }: ScaleBarProps) {
-  const usesAngstrom = hasAngstromDistances(frame);
-  const { length, label } = useMemo(() => {
-    // Estimate the visible width at the center plane
-    const fov = 50; // degrees - matches default camera
-    const visibleWidth = 2 * cameraDistance * Math.tan((fov * Math.PI / 180) / 2);
-    
-    // Target scale bar is ~15% of visible width
-    const targetLength = visibleWidth * 0.15;
-    
-    // Find the nicest number below target
-    let bestLength = NICE_NUMBERS[0];
-    for (const n of NICE_NUMBERS) {
-      if (n <= targetLength) bestLength = n;
-      else break;
-    }
-    
-    return { length: bestLength, label: formatScaleBarLabel(bestLength, usesAngstrom) };
-  }, [cameraDistance, usesAngstrom]);
-
-  if (!visible) return null;
+  const [reading, setReading] = useState<Reading | null>(null);
+  useImperativeHandle(ref, () => {
+    let previous: Reading | null = null;
+    return next => {
+      if (next?.length === previous?.length && next?.pixels === previous?.pixels) return;
+      previous = next;
+      setReading(next);
+    };
+  }, []);
+  if (!visible || !reading) return null;
+  const label = formatScaleBarLabel(reading.length, hasAngstromDistances(frame));
 
   // Position styles. The page can raise a bottom-anchored bar with the
   // `--lupi-scalebar-lift` CSS variable (the Play pill owns the desktop
@@ -66,13 +83,12 @@ export function ScaleBar({
 
   const barHeight = 4;
   const fontSize = 12;
-  const minWidth = 60;
-  
-  // Calculate pixel width of the bar (approximate based on screen)
-  const pixelLength = Math.max(minWidth, length * 5); // rough scale
 
   return (
     <div
+      role="img"
+      aria-label={`${label} at the camera target plane`}
+      title="Scale at the camera target plane"
       style={{
         position: 'absolute',
         ...positionStyles[position],
@@ -87,7 +103,7 @@ export function ScaleBar({
       {/* The bar */}
       <div
         style={{
-          width: pixelLength,
+          width: reading.pixels,
           height: barHeight,
           background: color,
           borderRadius: 2,

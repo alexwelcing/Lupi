@@ -36,13 +36,15 @@
  *   per atom.
  */
 
+/// <reference path="./vite-env.d.ts" />
 import { useRef, useMemo, useEffect, useLayoutEffect, useCallback, useId } from 'react';
 import { wrapDelta } from './interpolation';
 import { useFrame, useThree } from '@react-three/fiber/webgpu';
 import * as THREE from 'three';
 import type { MeshBasicNodeMaterial } from 'three/webgpu';
 import type { Frame, ColormapName } from '@atlas/core/types';
-import { SpatialHash3D } from './SpatialHash';
+import { SpatialHash3D, type SpatialGrid } from './SpatialHash';
+import PickingWorker from './pickingWorker.ts?worker';
 
 import { COLORMAPS, DEFAULT_TYPE_COLOR } from './constants';
 import { DEFAULT_PROFILE, getElementProfile } from './materials';
@@ -84,7 +86,7 @@ import { useLupiCommitFrames } from './frameDemand';
 // ─── Types ───────────────────────────────────────────────────────────
 export type AtomQualityTier = 0 | 1 | 2;
 
-interface AtomsOptimizedProps {
+export interface AtomsOptimizedProps {
   frame: Frame;
   nextFrame?: Frame;
   interpolationFactor?: number;
@@ -611,6 +613,64 @@ export function disposeAtomImpostorResources(resources: AtomImpostorResources): 
   );
 }
 
+/**
+ * Both atom renderers pick against the original positions and atom indices.
+ * Schedule this separately from GPU uploads: a late occlusion bake, palette
+ * change or selection must not rebuild a multi-million-atom hash.
+ */
+export function useAtomPickingHash(
+  positions: Float32Array | undefined,
+  count: number,
+  onSpatialHash: AtomsOptimizedProps['onSpatialHash'],
+): void {
+  useEffect(() => {
+    if (!onSpatialHash || !positions) return;
+    // Only the loaded prefix of a streamed frame has meaningful positions.
+    // Publish a fresh hash so the picker sees a state change on each build.
+    let worker: Worker | undefined;
+    const localBuild = () => {
+      const hash = new SpatialHash3D();
+      hash.build(positions, count);
+      onSpatialHash(hash);
+    };
+    const build = () => {
+      if (count >= QUALITY_TIER_FULL_ATOM_LIMIT && typeof Worker !== 'undefined') {
+        try {
+          worker = new PickingWorker();
+          worker.onmessage = ({ data }: MessageEvent<SpatialGrid>) => {
+            worker?.terminate();
+            onSpatialHash(SpatialHash3D.fromGrid(positions, data));
+          };
+          worker.onerror = () => {
+            worker?.terminate();
+            localBuild();
+          };
+          // Keep the frame's arrays on the main thread for rendering.
+          const copy = positions.slice(0, count * 3);
+          worker.postMessage(copy, [copy.buffer]);
+          return;
+        } catch {
+          worker?.terminate();
+          // A restricted browser can still pick via the idle local build.
+        }
+      }
+      localBuild();
+    };
+    if (typeof requestIdleCallback !== 'undefined') {
+      const id = requestIdleCallback(build, { timeout: SPATIAL_HASH_IDLE_TIMEOUT_MS });
+      return () => {
+        cancelIdleCallback(id);
+        worker?.terminate();
+      };
+    }
+    const timer = setTimeout(build, 0);
+    return () => {
+      clearTimeout(timer);
+      worker?.terminate();
+    };
+  }, [positions, count, onSpatialHash]);
+}
+
 export function AtomsOptimized({
   frame,
   nextFrame,
@@ -664,23 +724,17 @@ export function AtomsOptimized({
   useLupiCommitFrames();
   void highlightedAtoms;
   const meshRef = useRef<THREE.Mesh>(null!);
-  const spatialHashRef = useRef(new SpatialHash3D(3.0));
   const atomCountRef = useRef(0);
   const scene = useThree((state) => state.scene);
   const invalidate = useThree((state) => state.invalidate);
   const uniformsJobId = `${LUPI_JOB.atomsUniforms}:${useId()}`;
 
-  // Large-scene callers intentionally remove the picking callback. Release
-  // the previous scene's grid immediately rather than retaining it until the
-  // whole R3F atom layer unmounts.
-  useEffect(() => {
-    if (!onSpatialHash) spatialHashRef.current.clear();
-  }, [onSpatialHash]);
   const canInterpolateToNextFrame = useMemo(
     () => Boolean(nextFrame && framesShareAtomOrder(frame, nextFrame)),
     [frame, nextFrame],
   );
   const renderAtomCount = resolveLoadedAtomCount(frame.natoms, loadedAtomCount);
+  useAtomPickingHash(frame.positions, renderAtomCount, onSpatialHash);
   const candidateTypeRenderTable = useMemo(
     () => buildTypeRenderTable(frame, renderAtomCount),
     [frame, renderAtomCount],
@@ -955,31 +1009,6 @@ export function AtomsOptimized({
   }>({ geometry: null, occlusion: null });
 
   const uploadFrame = useCallback(() => {
-    // Picking is paused during trajectory playback. Do not spend an O(n) pass
-    // rebuilding a spatial hash for every source frame when there is no
-    // consumer; rebuild once the callback returns on pause. The build waits
-    // for idle time, but at most SPATIAL_HASH_IDLE_TIMEOUT_MS: a continuously
-    // rendering canvas on a slow GPU may never go idle, and without the hash
-    // atom picking never arms.
-    let cleanupIdle = () => {};
-    if (onSpatialHash) {
-      const build = () => {
-        // Only the atoms loaded so far: a streamed file fills positions in place,
-        // and a hash over the whole array would bin the unfilled tail at the
-        // origin. A lagging hash is smaller than the drawn count, which the
-        // picker reads as stale.
-        spatialHashRef.current.build(frame.positions, renderAtomCount);
-        onSpatialHash(spatialHashRef.current);
-      };
-      if (typeof requestIdleCallback !== 'undefined') {
-        const idleId = requestIdleCallback(build, { timeout: SPATIAL_HASH_IDLE_TIMEOUT_MS });
-        cleanupIdle = () => cancelIdleCallback(idleId);
-      } else {
-        const timeoutId = setTimeout(build, 0);
-        cleanupIdle = () => clearTimeout(timeoutId);
-      }
-    }
-
     const positions = frame.positions;
     const types = frame.types;
     const nextPos = canInterpolateToNextFrame ? nextFrame!.positions : null;
@@ -1140,10 +1169,9 @@ export function AtomsOptimized({
     };
     applyBoundingSphere();
 
-    return cleanupIdle;
   }, [
     frame, nextFrame, canInterpolateToNextFrame, propData, pMin, pMax,
-    onSpatialHash, capacity, geometry, renderAtomCount, typeRenderTable,
+    capacity, geometry, renderAtomCount, typeRenderTable,
     ensureTargetAttribute, applyBoundingSphere, occlusion,
   ]);
 
@@ -1220,13 +1248,7 @@ export function AtomsOptimized({
   // Materials and their palette textures are component-owned and stable
   // across geometry growth. Their cleanup runs only when the layer's
   // resources retire (component unmount), never on a capacity change.
-  useEffect(() => {
-    const spatialHash = spatialHashRef.current;
-    return () => {
-      disposeAtomImpostorResources(resources);
-      spatialHash.clear();
-    };
-  }, [resources]);
+  useEffect(() => () => disposeAtomImpostorResources(resources), [resources]);
 
   return (
     <mesh

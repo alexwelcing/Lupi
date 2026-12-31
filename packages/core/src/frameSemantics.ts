@@ -39,12 +39,13 @@ export function normalizeDistanceSemantics(
   return semantics ?? LEGACY_DISTANCE_SEMANTICS;
 }
 
+// The element table is static. Avoid a hasOwnProperty call per site
+// whenever the renderer, bond recipes or field worker check a large frame.
+const KNOWN_ELEMENTS = new Uint8Array(119);
+for (const z of Object.keys(ELEMENT_DATA)) KNOWN_ELEMENTS[Number(z)] = 1;
+
 function isKnownAtomicNumber(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isInteger(value) &&
-    Object.prototype.hasOwnProperty.call(ELEMENT_DATA, value)
-  );
+  return typeof value === 'number' && Number.isInteger(value) && KNOWN_ELEMENTS[value] === 1;
 }
 
 function resolveAtomicNumberFromSemantics(
@@ -88,6 +89,12 @@ export function hasCompleteElementMapping(
   const semantics = normalizeAtomTypeSemantics(frame.typeSemantics);
   if (semantics.kind === 'opaque') return false;
 
+  if (semantics.kind === 'atomic-number') {
+    for (let i = 0; i < frame.natoms; i++) {
+      if (KNOWN_ELEMENTS[frame.types[i]] !== 1) return false;
+    }
+    return true;
+  }
   for (let i = 0; i < frame.natoms; i++) {
     if (resolveAtomicNumberFromSemantics(semantics, frame.types[i]) === undefined) return false;
   }

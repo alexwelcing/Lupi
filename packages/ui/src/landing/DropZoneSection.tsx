@@ -42,6 +42,10 @@ export function DropZoneSection() {
       // the selected files entirely.
       const selectedFiles = Array.from(files);
       if (selectedFiles.length === 0) return;
+      // The GPU viewer starts when setFile commits. Importing it here
+      // competes with the worker and delays the first interactive frame.
+      const diagram = !useStore.getState().file && selectedFiles.some(f => f.size >= 3_000_000)
+        ? import('../relay/openingDiagram').catch(() => null) : null;
       const { detectFileType, parseFile, readDumpHead, analyzeDumpHead } = await import('@atlas/parsers');
       const sorted = selectedFiles.sort((a, b) => {
         const ta = detectFileType(a.name);
@@ -91,6 +95,13 @@ export function DropZoneSection() {
             useStore.getState().attachFileSidecars({ thermo, profiles });
           }
         } else if (trajectory) {
+          const opening = trajectory;
+          const showDiagram = diagram && opening.totalFrames === 1 && (opening.frames[0]?.natoms ?? 0) >= 400_000;
+          if (showDiagram && window.innerHeight > 0) {
+            // Match the initial camera to the opening canvas. This also
+            // prevents CameraManager from refitting over a user's zoom.
+            useStore.getState().setCameraViewportAspect(window.innerWidth / window.innerHeight);
+          }
           setFile({
             name: sorted[0].name,
             size: sorted.reduce((s, f) => s + f.size, 0),
@@ -98,6 +109,10 @@ export function DropZoneSection() {
             thermo,
             profiles: profiles.length > 0 ? profiles : undefined,
           });
+          if (diagram && showDiagram) {
+            void diagram.then(module => module?.showOpeningDiagram(opening)).catch(error =>
+              console.warn('[lupi] Opening diagram unavailable', error));
+          }
         } else if (sidecarsOnly && useStore.getState().file) {
           // Output tables dropped onto an already-loaded structure.
           useStore.getState().attachFileSidecars({ thermo, profiles });

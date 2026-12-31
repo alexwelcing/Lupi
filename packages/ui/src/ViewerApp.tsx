@@ -94,7 +94,7 @@ import { LabelPerfHUD } from './LabelPerfHUD';
 import { PropertyLegendHUD } from './PropertyLegendHUD';
 import { BondLegendHUD } from './bonds/BondLegendHUD';
 import { DevProbe } from './DevProbe';
-import { ScaleBar } from '@atlas/scene/ScaleBar';
+import { ScaleBar, ScaleBarTracker, type ScaleBarHandle } from '@atlas/scene/ScaleBar';
 import { emitIntent } from '@atlas/scene';
 import { PlayPill } from './play/PlayPill';
 import { ReplaySheet } from './replay/ReplaySheet';
@@ -140,10 +140,13 @@ async function askPaletteCommand(query: string, signal: AbortSignal): Promise<Co
   };
 }
 
-const SubatomicView = lazy(() => import('./subatomic/SubatomicView'));
+const loadInspector = () => import('./subatomic/SubatomicView');
+const LazySubatomicView = lazy(loadInspector);
 
 export function ViewerApp() {
   const [inspection, setInspection] = useState<LoadedFile | null>(null);
+  const [preparedInspector, setPreparedInspector] = useState<typeof import('./subatomic/SubatomicView').default>();
+  const SubatomicView = preparedInspector ?? LazySubatomicView;
   const inspect = useCallback(() => {
     const state = useStore.getState();
     if (!state.file) return;
@@ -222,6 +225,7 @@ export function ViewerApp() {
   const gpuBondsStatus = useStore(s => s.gpuBondsStatus);
   const showBonds = useStore(s => s.showBonds);
   const showScaleBar = useStore(s => s.showScaleBar);
+  const scaleBar = useRef<ScaleBarHandle | null>(null);
   const studyLensOpen = useStore(s => s.studyLensOpen);
   const colorMode = useStore(s => s.colorMode);
   const colorProperty = useStore(s => s.colorProperty);
@@ -548,6 +552,21 @@ export function ViewerApp() {
   }
   if (rawCurrentFrame) lastResidentRef.current.frame = rawCurrentFrame;
   const currentFrame = file ? (rawCurrentFrame ?? lastResidentRef.current.frame) : undefined;
+  // Warm the inspector UI once a large structure is open. Field work
+  // and allocation still start only on an explicit inspection.
+  const largeStatic = (currentFrame?.natoms ?? 0) >= 400_000 && file?.trajectory.totalFrames === 1;
+  useEffect(() => {
+    if (!largeStatic || isEmbeddedMobileViewer) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
+    // Once loaded, mount directly on click. A new lazy boundary can
+    // otherwise defer an already-cached panel for a Suspense interval.
+    let active = true;
+    void loadInspector().then(module => {
+      if (active) setPreparedInspector(() => module.default);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [largeStatic, isEmbeddedMobileViewer]);
   // The canvas DPR budget's atom count, held per trajectory once a frame is
   // resident, so a varying atom count never resizes the canvas mid-playback.
   const dprBudgetRef = useRef<{
@@ -749,6 +768,7 @@ export function ViewerApp() {
                 near={cameraNear}
               />
               <PresetLegacyBridge />
+              {showScaleBar && !isEmbeddedMobileViewer && <ScaleBarTracker output={scaleBar} center={center} />}
             </ViewerCanvas>
             <FirstFrameOverlay />
             {homeGuide && <HomeQuestion guide={homeGuide} mobile={isMobile} />}
@@ -758,8 +778,8 @@ export function ViewerApp() {
 
             {file && currentFrame && !isEmbeddedMobileViewer && (
               <ScaleBar
+                ref={scaleBar}
                 frame={currentFrame}
-                cameraDistance={cameraDistance}
                 visible={showScaleBar}
                 position="bottom-left"
               />

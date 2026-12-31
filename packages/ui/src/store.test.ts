@@ -524,6 +524,41 @@ describe('Store — File Loading', () => {
     expect(s.playing).toBe(false);
   });
 
+  it('preserves crystal radii for large dense frames and scales a sparse cloud', () => {
+    const trajectory = markChemicalTrajectory(createMockTrajectory(1));
+    const frame = trajectory.frames[0]!;
+    const count = 100 ** 3;
+    frame.natoms = count;
+    frame.periodic = true;
+    frame.types = new Int32Array(count);
+    frame.positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const x = i % 100, y = Math.floor(i / 100) % 100, z = Math.floor(i / 10000);
+      frame.types[i] = (x + y + z) % 2 ? 11 : 17;
+      frame.positions[i * 3] = x * 2.82;
+      frame.positions[i * 3 + 1] = y * 2.82;
+      frame.positions[i * 3 + 2] = z * 2.82;
+    }
+    trajectory.globalBounds = { min: [0, 0, 0], max: [279.18, 279.18, 279.18] };
+    const file = { name: 'lattice.xyz', size: 123, trajectory };
+    getStoreState().setFile(file);
+    expect(getStoreState().atomScale).toBe(1);
+    expect(getStoreState().backgroundPreset).toBe('slate');
+    expect(getStoreState().colorScheme).toBe('element');
+    const { cameraPosition, cameraTarget } = getStoreState();
+    expect(cameraPosition.every((x, i) => x > cameraTarget[i])).toBe(true);
+
+    getStoreState().setCameraState([0, 10, 0], [0, 0, 0]);
+    getStoreState().setFile(file);
+    expect(getStoreState().cameraPosition[0]).toBe(cameraTarget[0]);
+    expect(getStoreState().cameraPosition[2]).toBe(cameraTarget[2]);
+
+    const sparse = createMockTrajectory(1, 20);
+    sparse.globalBounds = trajectory.globalBounds;
+    getStoreState().setFile({ ...file, trajectory: sparse });
+    expect(getStoreState().atomScale).toBeGreaterThan(1);
+  });
+
   it('defaults fresh molecule loads to element coloring even with properties', () => {
     const traj = markChemicalTrajectory(createMockTrajectory(1, 10));
     traj.frames[0]!.properties.set('energy', new Float32Array(10));

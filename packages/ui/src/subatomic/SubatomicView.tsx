@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ELEMENT_DATA, type Frame } from '@atlas/core';
+import { hasAngstromDistances, type Frame } from '@atlas/core';
 import { MAX_FIELD_ATOMS, particleTotals } from '@atlas/core/subatomic';
 import { useFirebaseAuth } from '../auth/useFirebaseAuth';
 import { useStore, type LoadedFile } from '../store';
+import { AtomSummary } from './AtomSummary';
+import { VolumeInspector } from './VolumeInspector';
 import { AxisProfile } from './AxisProfile';
 import { EnvironmentControls } from './EnvironmentControls';
 import { FieldStage, Legend } from './FieldStage';
@@ -14,7 +16,7 @@ const layers = [
   ['cloud', 'Electrons'], ['potential', 'Potential'], ['deformation', 'Density change'], ['nucleus', 'Nucleus'],
 ] as const;
 
-const descriptions: Record<Layer, string> = {
+const descriptions: Record<Exclude<Layer, 'density'>, string> = {
   cloud: 'Brighter regions contain more projected electron density. Each dot samples the cloud. Electrons have no fixed paths.',
   nucleus: 'Protons set the element. Neutrons distinguish its isotopes. The packing is illustrative, with the nucleus greatly enlarged.',
   potential: 'For a positive test charge, blue means lower energy and orange higher energy than at infinity. Force points down the potential gradient.',
@@ -83,7 +85,7 @@ function Inspector({ frame }: { frame: Frame }) {
   const assumed = suggestedSpin(region, charge, electrons);
   const multiplicity = spin ?? assumed.value;
   const calculation = useRef<HTMLElement>(null);
-  const [requested, setRequested] = useState<Layer>('cloud');
+  const [requested, setRequested] = useState<Exclude<Layer, 'density'>>('cloud');
   const [online, setOnline] = useState<Service | false>();
   const hosted = online === 'hosted';
   const [attempt, retry] = useState(0);
@@ -184,26 +186,7 @@ function Inspector({ frame }: { frame: Frame }) {
         <FieldStage region={region} selected={selected} select={select} fields={fields ?? null} layer={layer} pin={showProfile ? pin : undefined} />
       </div>
       <aside className="sub-panel" aria-label="Subatomic details">
-        <div className="sub-selected">
-          <div className="sub-symbol"><sup>{selected.massNumber}</sup>{selected.symbol}</div>
-          <div>
-            <strong>{ELEMENT_DATA[selected.protons].name}</strong>
-            <div>Atom {index + 1} of {frame.natoms.toLocaleString()}</div>
-          </div>
-          <div className="sub-arrows">
-            <button type="button" aria-label="Previous atom" onClick={() => select((index + frame.natoms - 1) % frame.natoms)}>‹</button>
-            <button type="button" aria-label="Next atom" onClick={() => select((index + 1) % frame.natoms)}>›</button>
-          </div>
-        </div>
-        <div className="sub-counts">
-          <span><b>{selected.protons}</b>Protons</span>
-          <span><b>{selected.neutrons}</b>Neutrons</span>
-          <span><b>{validCount ? electrons.toLocaleString() : '—'}</b>e⁻ in frame</span>
-        </div>
-        <p>{selected.isotopeSource === 'explicit' ? 'Source isotope' :
-          selected.isotopeSource === 'abundant' ? 'Most abundant isotope assumed' : 'Example isotope assumed'}
-          {' · '}{charge === frame.chemistry?.totalCharge ? 'source charge' : charge === 0 && totals.assumedNeutral ? 'assumed neutral' : 'custom charge'}
-        </p>
+        <AtomSummary frame={frame} selected={selected} select={select} electrons={electrons} charge={charge} />
         <section className="sub-section">
           <div className="sub-method">
             {layer === 'nucleus' ? 'Illustration' : solution && !compare ? 'Rhizo calculation' : 'Atomic reference'}
@@ -313,7 +296,10 @@ export default function SubatomicView({ file, frameIndex, onClose }: { file: Loa
         <h1>Subatomic</h1>
         <span>{file.name}{file.trajectory.totalFrames > 1 && ' · Frame ' + (frameIndex+1)}</span>
       </header>
-      {frame ? <Inspector frame={frame} /> : <div className="sub-empty">Waiting for this frame…</div>}
+      {!frame ? <div className="sub-empty">Waiting for this frame…</div>
+        : frame.natoms > MAX_FIELD_ATOMS && hasAngstromDistances(frame)
+          ? <VolumeInspector key={frameIndex} frame={frame} />
+          : <Inspector frame={frame} />}
     </dialog>
   );
 }

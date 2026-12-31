@@ -47,6 +47,7 @@ export function CameraManager({
   const flythroughPreview = useStore(s => s.flythroughPreview);
   const file = useStore(s => s.file);
   const previousLayoutHadStyle = useRef(false);
+  const initialized = useRef<THREE.Camera | null>(null);
 
   const applyPerspectiveProjection = useCallback((nextFov?: number) => {
     if (camera instanceof THREE.PerspectiveCamera) {
@@ -92,6 +93,13 @@ export function CameraManager({
   // except UI writes wrapped in withCameraGlide(), which the rig animates.
   // The rig's own write at rest already matches the live camera: projection only.
   useEffect(() => {
+    // The local opening diagram can already own a fitted (or user-edited)
+    // pose. An existing viewport suppresses the provisional refit below.
+    // Apply that pose on mount even if no further store write occurs.
+    const current = useStore.getState();
+    const adopt = Boolean(current.file && current.cameraViewportAspect > 0
+      && initialized.current !== camera && controls);
+    if (controls) initialized.current = camera;
     const unsub = useStore.subscribe(
       (s) => [s.cameraPosition, s.cameraTarget, s.cameraFov, s.cameraPreset] as const,
       () => {
@@ -116,7 +124,7 @@ export function CameraManager({
           controls.update();
         }
       },
-      { equalityFn: shallow },
+      { equalityFn: shallow, fireImmediately: adopt },
     );
     return unsub;
   }, [camera, controls, applyPerspectiveProjection]);

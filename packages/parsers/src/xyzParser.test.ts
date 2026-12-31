@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { ELEMENT_DATA } from '@atlas/core/elements';
 import { XyzParseError, parseXyzBytes, parseXyzProperties, parseXyzText, xyzElementToType } from './xyzParser';
 
 describe('xyzParser', () => {
+  it('decodes all case variants via the byte path and rejects malformed lookalikes', () => {
+    const rows: string[] = [], expected: number[] = [];
+    for (let z = 1; z <= 118; z++) {
+      const symbol = ELEMENT_DATA[z].symbol;
+      for (const token of [symbol, symbol.toUpperCase(), symbol.toLowerCase(), String(z)]) {
+        rows.push(token + ' 1 2 3');
+        expected.push(z);
+      }
+    }
+    const xyz = [String(rows.length), 'Element round trip', ...rows].join('\n');
+    expect(Array.from(parseXyzText(xyz).frames[0].types)).toEqual(expected);
+    for (const token of ['O@', 'C`', 'Xx', 'N!']) {
+      expect(() => parseXyzText('1\ninvalid\n' + token + ' 1 2 3')).toThrow(XyzParseError);
+    }
+  });
   it('parses plain XYZ into typed arrays with padded bounds and synthetic row ids', () => {
     const { frames, stats } = parseXyzText('3\nwater\nO 0.0 0.0 0.1\nH 0.76 0.0 -0.48\nh -0.76 0.0 -0.48\n');
     expect(frames).toHaveLength(1);

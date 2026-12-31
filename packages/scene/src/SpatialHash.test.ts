@@ -41,6 +41,23 @@ describe('SpatialHash3D (typed-array grid)', () => {
     }
   });
 
+  it('rejoins a transferred grid to source positions with the same indices and bounds', () => {
+    const positions = seededPositions(4000, 40);
+    const worker = new SpatialHash3D(2.5);
+    worker.build(positions.slice(), 3999); // A partially streamed frame.
+    const grid = worker.exportGrid();
+    const copy = structuredClone(grid, { transfer: [grid.starts.buffer, grid.items.buffer] });
+    const live = SpatialHash3D.fromGrid(positions, copy);
+    expect(live.positions).toBe(positions);
+    expect(live.size).toBe(3999);
+    expect(live.cellSize).toBe(2.5);
+    expect(live.bounds).toEqual(worker.bounds);
+    expect(live.query(6, -2, 4, 3)).toEqual(bruteForce(positions, 3999, 6, -2, 4, 3));
+    const hitsAt = (i: number) => live.query(positions[3*i], positions[3*i + 1], positions[3*i + 2], 0.01);
+    expect(hitsAt(3998)).toEqual([{ index: 3998, dist: 0 }]);
+    expect(hitsAt(3999)).toEqual([]);
+  });
+
   it('finds the closest atom by expanding search and respects the max radius', () => {
     const positions = new Float32Array([0, 0, 0, 10, 0, 0, 0.5, 0.5, 0]);
     const hash = new SpatialHash3D(1.0);

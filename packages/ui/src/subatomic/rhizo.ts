@@ -27,7 +27,7 @@ function base64url(bytes: Uint8Array) {
 }
 
 export function fieldRequest(region: Region, charge: number, multiplicity: number) {
-  if (!region.angstrom || region.periodic || region.isolationUnknown || region.cropped) throw new Error('An isolated molecule in Å is required.');
+  if (!region.angstrom || region.periodic || region.isolationUnknown || region.cropped || region.volume) throw new Error('An isolated molecule in Å is required.');
   return {
     schema: SCHEMA,
     numbers: region.sites.map(s => s.protons),
@@ -122,7 +122,7 @@ export function eligibility(region: Region) {
   if (!region.angstrom) return 'Fields require coordinates in ångströms.';
   if (region.isolationUnknown) return 'This trajectory has unverified boundary conditions. Rhizo requires an isolated molecule.';
   if (region.periodic) return 'This calculation requires an isolated molecule. The reference omits periodic copies.';
-  if (region.cropped || region.sites.length > 96) return 'Rhizo accepts whole molecules up to 96 atoms.';
+  if (region.volume || region.cropped || region.sites.length > 96) return 'Rhizo accepts whole molecules up to 96 atoms.';
   if (region.sites.some(site => site.protons > 53)) return 'The orbital basis covers hydrogen through iodine.';
   if (orbitalCount(region) > 300) return 'Rhizo supports up to 300 STO-3G orbitals per calculation.';
   for (const [i, { at }] of region.sites.entries()) {

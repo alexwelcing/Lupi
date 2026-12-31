@@ -3,8 +3,8 @@
  * hands the relay stage over to the live view.
  *
  * - The key is the loaded file's `trajectory` object.
- * - A frame counts when a tagged atoms mesh (impostor or transmission) has
- *   instances; the second such rendered frame marks it (the first can still
+ * - A frame counts when a tagged atoms mesh has instances or a software
+ *   raster. The second rendered frame marks it (the first can still
  *   be a backend warm-up on WebGL2). Other chains (the arrival release,
  *   CameraToys' Object Facts) wait on this mark.
  * - With bonds on, the mark also waits for the bonds (they arrive after the
@@ -76,10 +76,17 @@ interface OrbitLike {
 function drawsAtoms(root: Object3D): boolean {
   let found = false;
   root.traverse((object) => {
-    if (found || object.userData?.[LUPI_ARTIFACT_LAYER_KEY] !== LUPI_ARTIFACT_ATOMS_LAYER) return;
+    if (found || !object.visible) return;
+    // A diagram on a software adapter uses one depth-tested plane. It has
+    // no instanced attributes and must never count as an export receipt.
+    if (object.userData?.lupiSoftwareAtoms > 0) {
+      found = true;
+      return;
+    }
+    if (object.userData?.[LUPI_ARTIFACT_LAYER_KEY] !== LUPI_ARTIFACT_ATOMS_LAYER) return;
     const mesh = object as MaybeInstanced;
     const instances = mesh.isInstancedMesh ? (mesh.count ?? 0) : (mesh.geometry?.instanceCount ?? 0);
-    if (object.visible && instances > 0) found = true;
+    if (instances > 0) found = true;
   });
   return found;
 }

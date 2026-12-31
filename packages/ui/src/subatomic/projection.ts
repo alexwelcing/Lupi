@@ -50,9 +50,15 @@ export function pickSite(projection: Projection, layer: Layer, x: number, y: num
   return hit;
 }
 
+export function sectionPoint(projection: Projection, x: number, y: number): Vec3 {
+  const { m, scale, selected: { at }, anchor } = projection;
+  const u = (x - anchor.x) / scale, v = (anchor.y - y) / scale;
+  return [at[0]+u*m[0]+v*m[1], at[1]+u*m[4]+v*m[5], at[2]+u*m[8]+v*m[9]];
+}
+
 export function probe(projection: Projection, fields: Fields, layer: Layer, x: number, y: number) {
   const { grid } = fields;
-  const values = layer === 'deformation' ? grid?.deformation : grid?.potential;
+  const values = layer === 'density' ? grid?.density : layer === 'deformation' ? grid?.deformation : grid?.potential;
   if (!grid || !values) return NaN;
   const { m, scale, selected: { at }, anchor } = projection;
   const u = (x - anchor.x) / scale, v = (anchor.y - y) / scale;
@@ -61,9 +67,10 @@ export function probe(projection: Projection, fields: Fields, layer: Layer, x: n
 
 /** Withhold point estimates within one grid-cell diagonal of a Coulomb
  * singularity. Include nuclei above and below the plane even if hidden. */
-export function probeReadout(projection: Projection, fields: Fields, layer: 'potential' | 'deformation', x: number, y: number) {
+export function probeReadout(projection: Projection, fields: Fields, layer: 'potential' | 'deformation' | 'density', x: number, y: number) {
   const value = probe(projection, fields, layer, x, y);
   if (!fields.grid || !Number.isFinite(value)) return 'Outside grid · no data';
+  if (fields.grid.density) return 'Smoothed ≈ ' + Number(value.toPrecision(3)) + (layer === 'potential' ? ' V' : ' e/Å³');
   if (layer === 'potential') {
     const cutoff = potentialExclusionRadius(fields.grid.step);
     for (const point of projection.sites) {

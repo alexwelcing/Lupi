@@ -5,7 +5,7 @@ command palette. The inspector uses the current frame and starts on the
 selected atom. It pauses playback and preserves the underlying camera.
 Drag or use arrow keys to rotate, use + and − to zoom, and press Home to
 reset. Select a nucleus to move the section, or use the previous and next
-buttons. **Align slice** includes the closest independent neighbour directions.
+buttons. On small structures, **Align slice** includes the closest independent neighbour directions.
 Slice markers and taps include only nuclei within ±0.10 Å of the plane.
 Use the atom arrows to select a site outside that band. Hover readings are
 interpolated grid estimates. Near a nucleus, within one cell diagonal,
@@ -30,7 +30,7 @@ state discards the result. See [privacy](privacy.md).
   priority. Otherwise the label identifies a most-abundant or example
   isotope. See [the NIST data](https://physics.nist.gov/PhysRefData/Compositions/).
   The electron count applies to the frame and equals ΣZ − charge.
-- **Electrons** projects 60,000 samples of a number density. Brighter regions
+- **Electrons** on small structures projects 60,000 samples of a number density. Brighter regions
   have more samples in projection. Zoom, oversampling and the display curve
   affect brightness. Dots carry no individual identities or trajectories.
 - **Potential** maps electrostatic potential in volts relative to infinity.
@@ -49,17 +49,67 @@ state discards the result. See [privacy](privacy.md).
   A static vacuum calculation does not predict temperature- or pressure-driven
   changes in geometry, phase or electronic structure.
 
-The **atomic reference** uses [Lobato et al. radial profiles and EEQ
+For up to 128 sites the **atomic reference** uses [Lobato et al. radial profiles and EEQ
 parameters](../apps/web/public/datasets/subatomic/NOTICE.txt) in a Web
 Worker. Spherical free-atom densities are scaled using estimated populations
 where applicable. The label identifies neutral references that omit charge
 transfer. If the charge fit loses connectivity or fails, the viewer pauses
 the preview and offers **Use neutral free atoms**. That choice omits net
 charge. It prevents a failed fit from silently producing a different model's
-potential. This preview is separate from Rhizo's density subtraction. Large
-frames show the closest 128 sites to the inspected atom. Periodic copies are
-omitted. Unscaled data only supports the nucleus illustration. Unidentified
-atom types do not acquire invented elements.
+potential. This preview is separate from Rhizo's density subtraction.
+Unscaled data only supports the nucleus illustration. Unidentified atom
+types do not acquire invented elements.
+
+## Inspecting large structures
+
+Above 128 atoms, frames with known elements and distances in Å use a
+whole-frame neutral free-atom reference. A worker computes both scalar
+fields once. Every supplied site contributes, including hidden atoms. The
+calculation omits periodic copies, net charge and charge transfer. For
+example, the salt benchmark uses neutral Na and Cl. Its potential cannot
+predict an ionic crystal's electric field, lattice energy or bond strength.
+The particle inventory still reports ΣZ − charge for the input frame.
+
+- **Electrons** projects the integrated density from the volume. Brightness
+  is relative to the peak of the current projection.
+- **Density** (e/Å³) and **Potential** (V) show a section through the chosen
+  atom. The overview uses at most 96 samples per axis, with grid pitch h
+  in Å. Cubic deposition with atomic second-moment corrections and a
+  binomial filter conserves each integral and centroid. Smoothing adds
+  5h²/6 to the variance along each axis. Overlapping peaks in this view
+  cannot establish bonding.
+- Type a one-based atom number and choose **Go**, then **Resolve around**
+  for an atom-scale section. This evaluates the radial profiles directly
+  after movement settles. A work limit protects against degenerate inputs.
+  The label identifies a smoothed preview if direct refinement cannot finish.
+  Tap either section to measure the unsmoothed model at a point, then jump
+  to the nearest atom. Profiles use a 16 Å cutoff. The potential of a point
+  nucleus is singular at its centre.
+
+### Reproducing the scale check
+
+```sh
+pnpm --filter @atlas/web build
+node tools/bench-million.mjs --out=/tmp/lupi-scale
+```
+
+The benchmark creates two periodic XYZ inputs from the shipped 5.64 Å
+rock-salt cell (50 × 50 × 50 and 100 × 100 × 50 cells). It opens each
+from the landing page and checks source coordinates, type and unit metadata,
+render counts, pixel coverage, the 14M and 56M neutral electron totals,
+direct measurements and stationary redraws. Pass `--executable=/path/to/chromium`
+to select Chromium. Each JSON line is one run. Report the hardware and
+renderer alongside timings.
+
+For large single-frame local imports an interactive depth-buffered diagram
+can appear during graphics initialization. File selection to diagram paint
+and file selection to full viewer readiness are timed separately. A second
+clock starts on **Subatomic** and includes the worker and cloud presentation.
+Presentation estimates allow two animation frames. Hardware WebGL completion
+uses a GPU fence. Diagram depth cueing affects only the displayed colours.
+The scale bar measures distance at the camera target plane.
+
+## Molecular calculations
 
 The optional [Lupine Rhizo](https://github.com/alexwelcing/lupine-rhizo)
 service solves a density-fitted all-electron Hartree–Fock single point using

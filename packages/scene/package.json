@@ -8,6 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./Atoms": "./src/Atoms.tsx",
+    "./sphereRaster": "./src/sphereRaster.ts",
+    "./SoftwareAtoms": "./src/SoftwareAtoms.tsx",
     "./Bonds": "./src/Bonds.tsx",
     "./bondDetectCpu": "./src/bondDetectCpu.ts",
     "./SimulationCell": "./src/SimulationCell.tsx",

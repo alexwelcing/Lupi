@@ -79,6 +79,29 @@ const SYMBOL_TO_ATOMIC_NUMBER: ReadonlyMap<string, number> = /* @__PURE__ */ (()
 
 const textDecoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: false });
 
+// XYZ element symbols are one or two ASCII letters. Index their bytes
+// directly instead of allocating a subarray and two strings for every row.
+// Reserve zero for the missing second letter. Fall back to the general
+// decoder for atomic numbers, malformed input and non-ASCII tokens.
+const symbolBytes = new Uint8Array(27 * 27);
+for (const [symbol, z] of SYMBOL_TO_ATOMIC_NUMBER) {
+  const second = symbol.length === 1 ? 0 : symbol.charCodeAt(1) - 96;
+  symbolBytes[(symbol.charCodeAt(0) - 96) * 27 + second] = z;
+}
+
+function speciesAt(bytes: Uint8Array, start: number, end: number) {
+  const length = end - start;
+  if (length === 1 || length === 2) {
+    const a = (bytes[start] | 32) - 96;
+    const b = length === 1 ? 0 : (bytes[start+1] | 32) - 96;
+    if (a > 0 && a <= 26 && (length === 1 || (b > 0 && b <= 26))) {
+      const z = symbolBytes[a * 27 + b];
+      if (z) return z;
+    }
+  }
+  return xyzElementToType(textDecoder.decode(bytes.subarray(start, end)));
+}
+
 /** Decode an element token without inventing chemistry. */
 export function xyzElementToType(token: string): number {
   const trimmed = token.trim();
@@ -398,10 +421,9 @@ export function parseXyzBytes(bytes: Uint8Array, options: XyzParseOptions = {}):
         );
       }
 
-      const speciesToken = textDecoder.decode(bytes.subarray(tokenStarts[layout.speciesToken], tokenEnds[layout.speciesToken]));
       let atomType: number;
       try {
-        atomType = xyzElementToType(speciesToken);
+        atomType = speciesAt(bytes, tokenStarts[layout.speciesToken], tokenEnds[layout.speciesToken]);
       } catch (error) {
         throw new XyzParseError(
           `Invalid XYZ element at line ${lineNumber}: ${(error as Error).message}`,

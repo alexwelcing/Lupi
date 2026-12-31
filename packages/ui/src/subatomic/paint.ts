@@ -1,6 +1,8 @@
 import { Euler, Quaternion } from 'three';
 import type { Fields, Layer, Site } from './data';
 import { cluster, probe, type Projection } from './projection';
+import { projectDensity } from './projectDensity';
+import type { Section } from './volume';
 
 type Context = CanvasRenderingContext2D;
 const HALF = 1024;
@@ -28,6 +30,10 @@ function ramp(negative: number[], positive: number[], limit: number, units: stri
 }
 
 export const FIELD_STYLES = {
+  // The neutral reference resolves large, positive core potentials.
+  // Share this range across its overview, direct section and legend.
+  screened: ramp([80,189,255], [255,166,96], 240, 'V', 3, [1, 3, 9, 24, 75]),
+  density: ramp([0,0,0], [103,238,251], 8, 'e/Å³', .04, [.05,.25,1,4]),
   potential: ramp([80, 189, 255], [255, 166, 96], 24, 'V', .05, [.5, 1, 3, 9]),
   deformation: ramp([235, 118, 206], [76, 232, 172], .2, 'e/Å³', .025, [.025, .05, .1]),
 };
@@ -36,6 +42,31 @@ export function fieldColor(style: typeof FIELD_STYLES.potential, value: number) 
   if (!Number.isFinite(value)) return 0;
   const bin = Math.round(style.fraction(Math.abs(value))*HALF);
   return style.colors[value < 0 ? HALF-bin : HALF+bin];
+}
+
+// Interpolate scalar samples before applying the nonlinear colour ramp.
+// Interpolating colours instead turns contours into disconnected dots.
+// Keep the half-sample boundary flat and saturate point singularities
+// only on display. Tap measurements never pass through this function.
+export function sectionColor(
+  section: Section, layer: 'density' | 'potential', x: number, y: number,
+) {
+  const style = layer === 'density' ? FIELD_STYLES.density : FIELD_STYLES.screened;
+  const values = section[layer], { width, height } = section;
+  const u = Math.max(0, Math.min(width-1, x)), v = Math.max(0, Math.min(height-1, y));
+  const col = Math.floor(u), row = Math.floor(v), a = u-col, b = v-row;
+  const left = row*width+col, right = left + (col < width-1 ? 1 : 0);
+  const stride = row < height-1 ? width : 0;
+  const upper = values[left]*(1-a) + values[right]*a;
+  const lower = values[left+stride]*(1-a) + values[right+stride]*a;
+  // Handle a nucleus on a grid node without multiplying infinity by zero.
+  if (!Number.isFinite(upper) || !Number.isFinite(lower)) {
+    const capped = (i: number) => Math.min(style.limit, values[i]);
+    return fieldColor(style,
+      (capped(left)*(1-a) + capped(right)*a)*(1-b) +
+      (capped(left+stride)*(1-a) + capped(right+stride)*a)*b);
+  }
+  return fieldColor(style, upper*(1-b) + lower*b);
 }
 
 function buffer(w: number, h: number) {
@@ -131,13 +162,30 @@ export function createPainter() {
   }
   const glowLayer = buffer(1, 1);
 
-  function slice(ctx: Context, proj: Projection, fields: Fields, layer: 'potential' | 'deformation', moving: boolean) {
+  function volume(ctx: Context, proj: Projection, grid: NonNullable<Fields['grid']>, moving: boolean) {
+    const { width, height, pitch, bins, peak } = projectDensity(grid, proj, moving);
+    if (!peak) return;
+    resize(width, height);
+    const pixels = image.data;
+    for (let i = 0; i < bins.length; i++) {
+      const t = Math.sqrt(bins[i] / peak);
+      pixels[4*i] = 20 + 160*t*t*t;
+      pixels[4*i+1] = 90 + 164*t;
+      pixels[4*i+2] = 144 + 111*t;
+      pixels[4*i+3] = 255*Math.min(1, 2.8*t);
+    }
+    texture.putImageData(image, 0, 0);
+    const w = width*pitch, h = height*pitch;
+    ctx.drawImage(texture.canvas, (proj.w-w)/2, (proj.h-h)/2, w, h);
+  }
+
+  function slice(ctx: Context, proj: Projection, fields: Fields, layer: 'potential' | 'deformation' | 'density', moving: boolean) {
     const { w, h } = proj;
     const ratio = Math.min(1, (moving ? 220 : 620)/Math.max(w, h));
     const nx = Math.ceil(w*ratio), ny = Math.ceil(h*ratio);
     resize(nx, ny);
     const data = new Uint32Array(image.data.buffer);
-    const style = FIELD_STYLES[layer];
+    const style = layer === 'potential' && fields.grid?.density ? FIELD_STYLES.screened : FIELD_STYLES[layer];
     for (let y = 0; y < ny; y++) {
       for (let x = 0; x < nx; x++) {
         const value = probe(proj, fields, layer, (x+.5)*w/nx, (y+.5)*h/ny);
@@ -166,7 +214,7 @@ export function createPainter() {
     }
   }
 
-  return (ctx: Context, proj: Projection, view: Quaternion, fields: Fields | null, layer: Layer, moving: boolean) => {
+  return (ctx: Context, proj: Projection, view: Quaternion, fields: Fields | null, layer: Layer, moving: boolean, section?: Section) => {
     const { w, h, selected } = proj;
     ctx.clearRect(0,0,w,h);
     if (layer === 'nucleus') {
@@ -174,10 +222,26 @@ export function createPainter() {
       return;
     }
     if (fields) {
-      if (layer === 'cloud') cloud(ctx, proj, fields.points, moving);
+      if (section && (layer === 'density' || layer === 'potential')) {
+        const ratio = Math.min(1, 768 / Math.max(w, h));
+        const nx = Math.ceil(w*ratio), ny = Math.ceil(h*ratio);
+        resize(nx, ny);
+        const pixels = new Uint32Array(image.data.buffer);
+        for (let y=0; y<ny; y++) {
+          const v = (y+.5)*section.height/ny-.5;
+          for (let x=0; x<nx; x++) {
+            pixels[x+y*nx] = sectionColor(section, layer, (x+.5)*section.width/nx-.5, v);
+          }
+        }
+        texture.putImageData(image, 0, 0);
+        const pw = section.width*section.step*proj.scale, ph = section.height*section.step*proj.scale;
+        ctx.drawImage(texture.canvas, (w-pw)/2, (h-ph)/2, pw, ph);
+      } else if (layer === 'cloud' && fields.grid?.density) volume(ctx, proj, fields.grid, moving);
+      else if (layer === 'cloud') cloud(ctx, proj, fields.points, moving);
       else if (fields.grid) slice(ctx, proj, fields, layer, moving);
     }
     for (const { x, y, site } of layer === 'cloud' ? proj.sites : proj.section) {
+      if (fields?.grid?.density) break;
       const r = Math.max(4, Math.min(44, proj.scale * (.058 + .048 * Math.cbrt(site.massNumber))));
       if (layer === 'cloud') {
         nucleus(ctx, site, view, x, y, r);
@@ -190,7 +254,7 @@ export function createPainter() {
         ctx.fillStyle = '#f6ffff'; ctx.fillText(site.symbol, x, y);
       }
     }
-    const radius = layer === 'cloud'
+    const radius = fields?.grid?.density ? 7 : layer === 'cloud'
       ? Math.max(10, Math.min(44, proj.scale*(.058 + .048*Math.cbrt(selected.massNumber))))+6 : 15;
     ctx.strokeStyle = '#102525bb';
     ctx.lineWidth = 3.5;
