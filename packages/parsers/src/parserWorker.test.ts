@@ -33,7 +33,15 @@ describe('file import intent', () => {
     expect(trajectory?.globalBounds.max).toEqual([Math.fround(0.8), 0.5, 0]);
   });
 
+  it('accepts the explicit four-column XYZ layout, preserving metadata', async () => {
+    const text = '2\nProperties=species:S:1:pos:R:3 pbc="F F F"\nC 0 0 0\nO 1.3 0 0';
+    const { trajectory } = await parseFile(new File([text], 'example.xyz'));
+    expect(created).toHaveLength(0);
+    expect(trajectory?.frames).toEqual(parseXyzText(text).frames);
+  });
+
   it.each([
+    '1\nProperties=species:S:1:pos:R:3 Properties=species:S:1:pos:R:3:q:R:1\nO 0 0 0 0',
     '1\n\nC 0 0 0\n1\n\nH 1 1 1',
     '1\nProperties=species:S:1:pos:R:3:forces:R:3\nC 0 0 0 1 2 3',
     '1\n' + 'x'.repeat(4096) + '\nC 0 0 0',

@@ -489,11 +489,13 @@ export function detectFormatFromContent(head: string): 'dump' | 'xyz' | 'data' |
 
 // The existing format probe contains most small molecules in full. Require
 // exactly one frame and a bounded row count before parsing on this thread.
-// A Properties declaration can request arbitrary widths even in a tiny file.
+// An explicit XYZ layout still has four tokens. Other Properties declarations
+// can request arbitrary widths even in a tiny file.
 function isSmallSingleXyz(text: string): boolean {
   const rows = text.trimEnd().split('\n');
   const count = Number(rows[0]);
-  return count > 0 && count <= 256 && count === rows.length - 2 && !/properties\s*=/i.test(rows[1]);
+  if (!(count > 0 && count <= 256 && count === rows.length - 2)) return false;
+  return !/properties\s*=(?!species:S:1:pos:R:3(?:\s|$))/i.test(rows[1]);
 }
 
 /** Auto-parse a file: sniff content first, fall back to the filename. */
