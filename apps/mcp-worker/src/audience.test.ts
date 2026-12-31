@@ -1,9 +1,110 @@
-import { describe, expect, it, vi } from 'vitest';
+import { runInNewContext } from 'node:vm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleAudienceRequest, type AudienceCollectorBinding } from './audience';
+import { TRACKER_SOURCE } from './audience-tracker';
 
 const event = { id: 'event_00000001', site: 'lupi', visitor: 'visit_00000001', session: 'session_00000001', type: 'feature', name: 'save_view', path: '/library', source: 'search.example', device: 'desktop', automation: false };
 const request = (body: string = JSON.stringify(event), headers: Record<string, string> = {}) => new Request('https://lupi.live/api/audience/events?token=do-not-forward', { method: 'POST', headers: { origin: 'https://lupi.live', 'content-type': 'text/plain', ...headers }, body });
 function headerNames(headers: Headers) { const names: string[] = []; headers.forEach((_value, name) => names.push(name)); return names.sort(); }
+
+describe('engagement clock', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  function tracker(privacy = {}) {
+    vi.useFakeTimers({ now: 0 });
+    const events: { type: string; path: string; activeSeconds?: number }[] = [];
+    const handlers = new Map<string, (event: { isTrusted: boolean }) => void>();
+    const addEventListener = handlers.set.bind(handlers);
+    const location = new URL('https://lupi.live/');
+    const document = {
+      addEventListener, visibilityState: 'visible',
+      currentScript: { src: 'https://lupi.live/audience.js', getAttribute: (key: string) => key === 'data-site' ? 'lupi' : null },
+    };
+    const window = { addEventListener, audience: undefined as unknown as { exclude(value: boolean): void } };
+    runInNewContext(TRACKER_SOURCE, {
+      window, document, location, navigator: privacy, history: {}, URL, Date, setTimeout, clearTimeout, setInterval,
+      fetch: (_url: string, { body }: { body: string }) => { events.push(JSON.parse(body)); },
+    });
+    return {
+      events, document, location, audience: window.audience,
+      emit: (name: string, isTrusted = true) => handlers.get(name)!({ isTrusted }),
+      seconds: () => events.filter(e => e.type === 'engagement').map(e => e.activeSeconds),
+    };
+  }
+
+  it('sleeps before input, keeps the active cadence and stops at the last interaction plus 30s', () => {
+    const { emit, seconds } = tracker();
+    emit('pointermove', false);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(2500);
+    emit('pointerdown');
+    vi.advanceTimersByTime(27500);
+    expect(seconds()).toEqual([12, 15]);
+    vi.advanceTimersByTime(1000);
+    for (let i = 0; i < 50; i++) emit('pointermove');
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(2000);
+    expect(seconds()).toEqual([12, 15]);
+    vi.advanceTimersByTime(28000);
+    expect(seconds()).toEqual([12, 15, 15, 15, 1]);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(3600000);
+    emit('keydown');
+    vi.advanceTimersByTime(30000);
+    expect(seconds().slice(-3)).toEqual([14, 15, 1]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('flushes the old route and preserves partial seconds across suspension without background timers', () => {
+    const { document, emit, events, location, seconds } = tracker();
+    emit('keydown');
+    vi.advanceTimersByTime(2500);
+    location.pathname = '/next';
+    emit('popstate');
+    expect(events[1]).toMatchObject({ path: '/', activeSeconds: 2 });
+    vi.advanceTimersByTime(1250);
+    document.visibilityState = 'hidden';
+    emit('visibilitychange');
+    emit('scroll');
+    expect(events[3]).toMatchObject({ path: '/next', activeSeconds: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(60000);
+    document.visibilityState = 'visible';
+    emit('visibilitychange');
+    expect(vi.getTimerCount()).toBe(0);
+    emit('touchstart');
+    vi.advanceTimersByTime(250);
+    emit('blur');
+    expect(seconds()).toEqual([2, 1, 1]);
+    expect(vi.getTimerCount()).toBe(0);
+    emit('focus');
+    emit('wheel');
+    emit('pagehide');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('cancels pending time on exclusion and never wakes under DNT or GPC', () => {
+    const privacy = { doNotTrack: '1', globalPrivacyControl: false };
+    const { emit, events, audience, seconds } = tracker(privacy);
+    emit('keydown');
+    privacy.doNotTrack = '0';
+    privacy.globalPrivacyControl = true;
+    emit('pointerdown');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(events).toEqual([]);
+    privacy.globalPrivacyControl = false;
+    emit('keydown');
+    vi.advanceTimersByTime(4500);
+    audience.exclude(true);
+    emit('pointerdown');
+    expect(vi.getTimerCount()).toBe(0);
+    audience.exclude(false);
+    expect(vi.getTimerCount()).toBe(0);
+    emit('keydown');
+    vi.advanceTimersByTime(10500);
+    expect(seconds()).toEqual([0, 10]);
+  });
+});
 
 describe('cookieless first-party audience routes', () => {
   it('serves the owned memory-only tracker without setting cookies', async () => {

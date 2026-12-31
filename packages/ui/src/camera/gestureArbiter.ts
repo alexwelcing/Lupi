@@ -96,6 +96,8 @@ export interface GestureMachine {
   /** The mouse left the canvas (or moved onto DOM over it). */
   hoverEnd(): void;
   isTracking(id: number): boolean;
+  /** Only a pending press or an orbit can use coalesced motion on release. */
+  needsSamples(): boolean;
   /** The current drag, or null. */
   drag(): GestureDrag | null;
 }
@@ -109,8 +111,6 @@ interface Tracked {
   sy: number;
   x: number;
   y: number;
-  lastX: number;
-  lastY: number;
   caught: boolean;
   noTap: boolean;
   /** event.timeStamp of the press (ms). */
@@ -208,7 +208,9 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
       if (verbStrokes(sink.verb())) sink.orbitBy(dx, dy);
       else sink.panBy(dx, dy);
     }
-    two = { ...two, mx, my, dist };
+    two.mx = mx;
+    two.my = my;
+    two.dist = dist;
   }
 
   /** A pointer (the only one left) starts over as a fresh press that can no longer tap. */
@@ -218,8 +220,6 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
     if (!p) return;
     p.sx = p.x;
     p.sy = p.y;
-    p.lastX = p.x;
-    p.lastY = p.y;
     p.noTap = true;
     p.samples = [{ x: p.x, y: p.y, t }];
   }
@@ -298,8 +298,6 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
         sy: e.y,
         x: e.x,
         y: e.y,
-        lastX: e.x,
-        lastY: e.y,
         caught: false,
         noTap: pointers.size > 0,
         t0: e.t,
@@ -327,15 +325,24 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
       return { tracked: true, caught: false };
     },
 
+    needsSamples() {
+      return mode === 'pending' || mode === 'orbit';
+    },
+
     move(e) {
       const p = pointers.get(e.id);
       if (!p) return;
-      const samples = e.samples && e.samples.length > 0 ? e.samples : [{ x: e.x, y: e.y, t: e.t }];
-      for (const s of samples) p.samples.push({ x: s.x, y: s.y, t: s.t });
-      const keepFrom = e.t - SAMPLE_KEEP_MS;
-      let drop = 0;
-      while (drop < p.samples.length - 1 && (p.samples[drop].t < keepFrom || p.samples.length - drop > SAMPLE_KEEP_MAX)) drop += 1;
-      if (drop > 0) p.samples.splice(0, drop);
+      if (this.needsSamples()) {
+        const samples = p.samples;
+        if (e.samples?.length) {
+          for (const sample of e.samples) samples.push(sample);
+        } else samples.push({ x: e.x, y: e.y, t: e.t });
+        const keepFrom = e.t - SAMPLE_KEEP_MS;
+        let drop = Math.max(0, samples.length - SAMPLE_KEEP_MAX);
+        while (drop < samples.length - 1 && samples[drop].t < keepFrom) drop++;
+        if (drop) samples.splice(0, drop);
+      }
+      const dx = e.x - p.x, dy = e.y - p.y;
       p.x = e.x;
       p.y = e.y;
       switch (mode) {
@@ -355,16 +362,12 @@ export function createGestureMachine(tokens: GestureTokens = GESTURE, sink: Gest
           } else {
             mode = 'inert';
           }
-          p.lastX = p.x;
-          p.lastY = p.y;
           return;
         }
         case 'orbit':
         case 'pan':
         case 'dolly':
-          apply(mode, p.x - p.lastX, p.y - p.lastY);
-          p.lastX = p.x;
-          p.lastY = p.y;
+          apply(mode, dx, dy);
           return;
         case 'stroke':
           stroke(p, 'move');
@@ -504,7 +507,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer,
   };
 
   const coalesced = (e: PointerEvent): PointerSample[] | undefined => {
-    const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+    const list = machine.needsSamples() && e.getCoalescedEvents?.();
     if (!list || list.length === 0) return undefined;
     return list.map((c) => ({ x: c.clientX, y: c.clientY, t: c.timeStamp }));
   };
@@ -569,7 +572,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, viewer,
     finish(e, true);
   };
   const onLostCapture = (e: PointerEvent) => {
-    if (machine.isTracking(e.pointerId)) finish(e, true);
+    finish(e, true);
   };
   const onClickCapture = (e: MouseEvent) => {
     if (swallowClickUntil === 0) return;

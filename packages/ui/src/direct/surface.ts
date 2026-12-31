@@ -28,7 +28,7 @@ function allowCoast() {
 /** A perspective canvas in source Å. Keep input in CSS pixels even when changing sample density. */
 export function createSurface(
   canvas: HTMLCanvasElement, model: DirectStructure, onTap: (atom: number | null | 'play', shift?: boolean, double?: boolean) => void,
-  onScale: (pixelsPerAngstrom: number) => void,
+  onScale: (pixelsPerAngstrom: number, width: number) => void,
   { cameraPosition = [0, 0, 50], cameraTarget = [0, 0, 0], cameraFov = 50 }: Initial = {},
 ) {
   const stage = canvas.parentElement!;
@@ -224,6 +224,7 @@ export function createSurface(
     // A resized viewport can match the previous refined backing dimensions.
     // Without a motion footprint, reset even when those dimensions coincide.
     if (!motion || canvas.width !== w || canvas.height !== h) {
+      canvas.style.padding = '';
       canvas.width = w;
       canvas.height = h;
       motion = undefined;
@@ -243,7 +244,7 @@ export function createSurface(
     projectOverlay();
     if (!lastScale) reframe?.();
     const pixels = 1 / units();
-    if (lastScale !== pixels) { lastScale = pixels; onScale(pixels); }
+    if (lastScale !== pixels) { lastScale = pixels; onScale(pixels, width); }
   }
 
   // Refine offscreen in short strips. Input cancels the next strip, and
@@ -269,9 +270,17 @@ export function createSurface(
       if (row === rows) {
         settle = 0;
         motion = undefined;
-        canvas.width = w;
-        canvas.height = h;
-        context!.putImageData(result, x, y);
+        // Keep the full hit target but back only the visible patch.
+        // Trim whole CSS pixels on an integral display grid, leaving
+        // a transparent gutter for interpolation. Any fractional scale
+        // needs the original canvas to preserve browser pixel rounding.
+        const crop = w === 2*width && h === 2*height && Number.isInteger(window.devicePixelRatio);
+        const trim = (n: number) => crop ? Math.max(0, Math.floor(n/2)-1) : 0;
+        const l = trim(x), r = trim(w-x-cols), t = trim(y), b = trim(h-y-rows);
+        if (crop) canvas.style.padding = `${t}px ${r}px ${b}px ${l}px`;
+        canvas.width = w - 2*(l+r);
+        canvas.height = h - 2*(t+b);
+        context!.putImageData(result, x - 2*l, y - 2*t);
         expiry = window.setTimeout(() => { scratch = undefined; }, 2000);
       }
     }
@@ -310,7 +319,7 @@ export function createSurface(
     if (!raf) raf = requestAnimationFrame(tick);
   }
   function resize() {
-    const rect = canvas.getBoundingClientRect();
+    const rect = stage.getBoundingClientRect();
     left = rect.left;
     top = rect.top;
     if (rect.width === width && rect.height === height) return;
@@ -404,7 +413,7 @@ export function createSurface(
   canvas.style.cursor = 'grab';
   const arbiter = attachGestureArbiter({ element: stage, canvas, machine, onZoom: zoom });
   const observer = new ResizeObserver(resize);
-  observer.observe(canvas);
+  observer.observe(stage);
   resize();
   return {
     allowMotion: allowCoast,
