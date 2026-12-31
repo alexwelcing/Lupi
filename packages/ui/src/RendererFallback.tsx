@@ -10,7 +10,9 @@
  * interactive chrome.
  */
 
+import { useContext, useLayoutEffect, useState } from 'react';
 import type { FallbackCopy } from './renderCapability';
+import { RendererFallbackContext } from './relay/rendererFallback';
 
 export function RendererFallback({
   copy,
@@ -21,6 +23,14 @@ export function RendererFallback({
    *  path where a transient GL failure may recover on remount). */
   onRetry?: () => void;
 }) {
+  const opening = useContext(RendererFallbackContext);
+  const [directId, setDirectId] = useState<string>();
+  useLayoutEffect(() => {
+    if (!opening?.current) return;
+    setDirectId(opening.current.id);
+    opening.current.close();
+  }, [opening]);
+
   return (
     <div
       role="alert"
@@ -72,6 +82,11 @@ export function RendererFallback({
         {copy.body}
       </p>
 
+      {directId && (
+        <a href={`/?sim=${encodeURIComponent(directId)}`} style={{ color: '#d5ef9c', padding: 10 }}>
+          Reopen molecule without GPU tools
+        </a>
+      )}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
         {copy.actionHref && (
           <a

@@ -424,6 +424,8 @@ export interface GestureArbiterOptions {
   machine: GestureMachine;
   /** Wheel, trackpad pinch (ctrl+wheel) and Safari gesture zoom: a distance factor toward the client point. */
   onZoom(factor: number, clientX: number, clientY: number): void;
+  /** Disable hover scheduling on surfaces that only pick on a press. */
+  hover?: boolean;
   marks?: TouchMarks | null;
 }
 
@@ -468,13 +470,10 @@ export function wheelZoomFactor(deltaY: number, deltaMode: number, ctrlKey: bool
   return Math.exp(clamped * 0.0015);
 }
 
-export function attachGestureArbiter({ element, canvas, machine, onZoom, marks = null }: GestureArbiterOptions): GestureArbiter {
+export function attachGestureArbiter({ element, canvas, machine, onZoom, hover = true, marks = null }: GestureArbiterOptions): GestureArbiter {
   const mac = isMacLike();
   const saved = ELEMENT_STYLES.map((name) => [name, element.style.getPropertyValue(name)] as const);
-  element.style.setProperty('touch-action', 'none');
-  element.style.setProperty('user-select', 'none');
-  element.style.setProperty('-webkit-user-select', 'none');
-  element.style.setProperty('-webkit-touch-callout', 'none');
+  for (const name of ELEMENT_STYLES) element.style.setProperty(name, 'none');
 
   let swallowClickUntil = 0;
   let hovering = false;
@@ -592,7 +591,7 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, marks =
       if (e.pointerType !== 'mouse') marks?.move(e.pointerId, e.clientX, e.clientY);
       return;
     }
-    if (e.pointerType !== 'mouse' || e.buttons !== 0) return;
+    if (!hover || e.pointerType !== 'mouse' || e.buttons !== 0) return;
     if (!isCanvasTarget(e.target)) {
       endHover();
       return;
@@ -631,8 +630,6 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, marks =
   const onLostCapture = (e: PointerEvent) => {
     if (machine.isTracking(e.pointerId)) finish(e, true);
   };
-  const onPointerLeave = () => endHover();
-
   const onClickCapture = (e: MouseEvent) => {
     if (swallowClickUntil === 0) return;
     const live = performance.now() <= swallowClickUntil;
@@ -692,40 +689,28 @@ export function attachGestureArbiter({ element, canvas, machine, onZoom, marks =
     if (document.visibilityState === 'hidden') onBlur();
   };
 
-  element.addEventListener('pointerdown', onPointerDown);
-  element.addEventListener('pointermove', onPointerMove);
-  element.addEventListener('pointerup', onPointerUp);
-  element.addEventListener('pointercancel', onPointerCancel);
-  element.addEventListener('lostpointercapture', onLostCapture);
-  element.addEventListener('pointerleave', onPointerLeave);
-  element.addEventListener('wheel', onWheel, { passive: false });
-  element.addEventListener('contextmenu', onContextMenu);
-  element.addEventListener('gesturestart', onGestureStart);
-  element.addEventListener('gesturechange', onGestureChange);
-  window.addEventListener('pointerdown', onAnyPointerDown, true);
-  window.addEventListener('click', onClickCapture, true);
-  window.addEventListener('blur', onBlur);
-  document.addEventListener('visibilitychange', onVisibility);
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  element.addEventListener('pointerdown', onPointerDown, options);
+  element.addEventListener('pointermove', onPointerMove, options);
+  element.addEventListener('pointerup', onPointerUp, options);
+  element.addEventListener('pointercancel', onPointerCancel, options);
+  element.addEventListener('lostpointercapture', onLostCapture, options);
+  if (hover) element.addEventListener('pointerleave', endHover, options);
+  element.addEventListener('wheel', onWheel, { ...options, passive: false });
+  element.addEventListener('contextmenu', onContextMenu, options);
+  element.addEventListener('gesturestart', onGestureStart, options);
+  element.addEventListener('gesturechange', onGestureChange, options);
+  window.addEventListener('pointerdown', onAnyPointerDown, { ...options, capture: true });
+  window.addEventListener('click', onClickCapture, { ...options, capture: true });
+  window.addEventListener('blur', onBlur, options);
+  document.addEventListener('visibilitychange', onVisibility, options);
 
   return {
     dispose() {
-      machine.cancelAll();
-      marks?.clear();
+      controller.abort();
+      onBlur();
       if (hoverFrame) cancelAnimationFrame(hoverFrame);
-      element.removeEventListener('pointerdown', onPointerDown);
-      element.removeEventListener('pointermove', onPointerMove);
-      element.removeEventListener('pointerup', onPointerUp);
-      element.removeEventListener('pointercancel', onPointerCancel);
-      element.removeEventListener('lostpointercapture', onLostCapture);
-      element.removeEventListener('pointerleave', onPointerLeave);
-      element.removeEventListener('wheel', onWheel);
-      element.removeEventListener('contextmenu', onContextMenu);
-      element.removeEventListener('gesturestart', onGestureStart);
-      element.removeEventListener('gesturechange', onGestureChange);
-      window.removeEventListener('pointerdown', onAnyPointerDown, true);
-      window.removeEventListener('click', onClickCapture, true);
-      window.removeEventListener('blur', onBlur);
-      document.removeEventListener('visibilitychange', onVisibility);
       for (const [name, value] of saved) {
         if (value) element.style.setProperty(name, value);
         else element.style.removeProperty(name);

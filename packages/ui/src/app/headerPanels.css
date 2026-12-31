@@ -1,3 +1,8 @@
+.lupine-app-root .viewer-action:is([aria-pressed='true'], [aria-expanded='true'], [data-active='true']),
+.viewer-fields .viewer-fields-actions button[aria-pressed='true'] {
+  background: var(--lupi-accent);
+  color: #142619;
+}
 .viewer-share-link {
   width: 100%;
   min-width: 0;

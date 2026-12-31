@@ -76,6 +76,9 @@ function Inspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
   const focus = frame.natoms > MAX_FIELD_ATOMS ? index : 0;
   const region = useMemo(() => regionFor(frame, focus), [frame, focus]);
   const totals = useMemo(() => particleTotals(frame), [frame]);
+  const blocked = useMemo(() => region && eligibility(region), [region]);
+  const canCalculate = !!region && !!totals && !blocked;
+  const orbitals = useMemo(() => region && canCalculate ? orbitalCount(region) : 0, [region, canCalculate]);
   const [chargeInput, setCharge] = useState(String(frame.chemistry?.totalCharge ?? 0));
   const charge = chargeInput === '' ? NaN : Number(chargeInput);
   const [spin, setSpin] = useState(frame.chemistry?.spinMultiplicity ?? null);
@@ -100,6 +103,12 @@ function Inspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
   const reference = preview?.fields;
 
   useEffect(() => {
+    if (!canCalculate) {
+      setOnline(undefined);
+      setPending(false);
+      setSolution(null);
+      return;
+    }
     const controller = new AbortController();
     rhizoAvailable(controller.signal).catch(() => false as const).then(service => {
       if (!controller.signal.aborted) setOnline(service);
@@ -108,7 +117,7 @@ function Inspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
       controller.abort();
       inFlight.current?.abort();
     };
-  }, [attempt]);
+  }, [attempt, canCalculate]);
 
   if (!region || !totals) return (
     <div className="sub-empty" role="status">
@@ -121,8 +130,6 @@ function Inspector({ frame, pose }: { frame: Frame; pose: InspectionPose }) {
   const fields = !validCount ? null : solution && !compare ? solution : reference;
   const layer = !region.angstrom || fields === null ? 'nucleus'
     : requested === 'deformation' && !fields?.grid?.deformation ? 'cloud' : requested;
-  const blocked = eligibility(region);
-  const orbitals = orbitalCount(region);
   const invalid = !Number.isInteger(charge) || Math.abs(charge) > 8 || !spinFits(electrons, multiplicity, orbitals);
   const showProfile = !compare && solution?.calculationId && region.sites.length > 1;
   const comparable = layer === 'potential' || layer === 'cloud';

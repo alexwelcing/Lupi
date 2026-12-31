@@ -584,7 +584,7 @@ export default defineConfig(({ command }) => ({
           }
           // Keep the reusable camera and raster code in one network request.
           // The broad city match below would also match releaseVelocity.ts.
-          if (/\/(gestureArbiter|gestureTokens|releaseVelocity|isotropicCoast|moleculeRaster|scaleReading|webglProbe)\.ts$/.test(id)) {
+          if (/\/(gestureArbiter|gestureTokens|releaseVelocity|isotropicCoast|moleculeRaster|scaleReading)\.ts$/.test(id)) {
             return 'navigation';
           }
           if (id.includes('music_room')) return 'env-music-room';

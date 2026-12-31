@@ -21,16 +21,21 @@ afterEach(() => {
 });
 
 describe('detectRenderCapability', () => {
-  it('reports renderable when a WebGL2 context is available', () => {
+  it('checks WebGL2 with a one-pixel buffer and releases it immediately', () => {
+    const loseContext = vi.fn();
     const fakeGl = {
-      getExtension: () => ({ loseContext: () => {} }),
+      getExtension: () => ({ loseContext }),
     };
-    stubGetContext((id) => (id === 'webgl2' ? fakeGl : null));
+    stubGetContext(function (this: HTMLCanvasElement, id) {
+      expect([this.width, this.height]).toEqual([1, 1]);
+      return id === 'webgl2' ? fakeGl : null;
+    });
 
     const cap = detectRenderCapability();
     expect(cap.canRender).toBe(true);
     expect(cap.canRenderWebGL).toBe(true);
     expect(cap.reason).toBe('none');
+    expect(loseContext).toHaveBeenCalledOnce();
   });
 
   it('does not count WebGL1 alone: the WebGPURenderer fallback needs WebGL2', () => {

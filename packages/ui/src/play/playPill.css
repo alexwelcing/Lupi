@@ -25,6 +25,25 @@
 }
 .lupi-play-pill__unlatch:hover { background: rgba(213, 239, 156, 0.12); }
 
+.lupi-play-pill__status {
+  gap: 6px;
+  transition: max-width 220ms cubic-bezier(0.2, 0.85, 0.2, 1), padding 220ms ease, opacity 160ms ease;
+}
+.lupi-play-pill__status[data-empty='true'] { max-width: 0; padding: 0; opacity: 0; }
+.lupi-play-pill__status-text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.lupi-play-pill__stow-icon { flex: 0 0 auto; }
+.lupi-play-pill[data-stowed='true'] .lupi-play-pill__status[data-empty='true'] + .lupi-play-pill__stow {
+  border-left: 0;
+  border-radius: 22px;
+  padding: 0 15px 0 14px;
+}
 .lupi-play-pill__status[data-kind='displaced'] { color: #f1f8e2; }
 .lupi-play-pill__status[data-kind='displaced'] .lupi-play-pill__status-text { font-style: italic; }
 .lupi-play-pill__status[data-kind='flash'] { color: var(--lupi-pill-lime); font-weight: 650; }
@@ -245,6 +264,16 @@
 
 /* With the axes gizmo on (bottom right), the pill stops short of it. */
 .lupine-app-root:has(.lupine-axes-gizmo) .lupi-play-pill { max-width: calc(100vw - 150px); }
+
+@media (max-width: 640px), (max-height: 500px) and (max-width: 900px) {
+  .lupine-app-root:has(.lupine-axes-gizmo) .lupi-play-pill { max-width: calc(100vw - 126px); }
+  /* The Again button uses only its icon. The foil chip keeps its name. */
+  .lupi-play-pill__remix[data-remix='again'] .lupi-play-pill__remix-label { display: none; }
+  .lupi-play-pill__remix { padding: 0 12px; }
+  /* A panel or style sheet occupies the bottom of a phone screen. */
+  .lupine-app-root[data-panel-open='true'] .lupi-play-pill,
+  .lupine-app-root[data-style-open='true'] .lupi-play-pill { visibility: hidden; pointer-events: none; }
+}
 
 /* Phone portrait: the pill's row is too narrow to share with the axes gizmo
    once the status speaks, so the gizmo rides one row higher (global.css
