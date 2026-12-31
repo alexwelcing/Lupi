@@ -88,6 +88,19 @@ describe('measurement link intake', () => {
     expect(useStore.getState().activePanel).toBeNull();
   });
 
+  it('skips verification when navigation supersedes a pending import', async () => {
+    window.history.replaceState(null, '', await urlForWater());
+    const spy = vi.spyOn(webcrypto.subtle, 'digest');
+    useStore.setState({ file: water(), activeCardId: id, activePanel: null });
+    stop = watchMeasurementLinks();
+    window.history.replaceState(null, '', '?sim=water');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.dynamicImportSettled();
+    expect(spy).not.toHaveBeenCalled();
+    expect(useStore.getState().measurement).toBeNull();
+    expect(useStore.getState().activePanel).toBeNull();
+  });
+
   it('discards a late verification after manual picking or navigation', async () => {
     const url = await urlForWater();
     window.history.replaceState(null, '', url);
@@ -100,6 +113,7 @@ describe('measurement link intake', () => {
     });
     useStore.setState({ file, activeCardId: id, activePanel: null });
     stop = watchMeasurementLinks();
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
     const manual = captureMeasurement(file.trajectory.frames[0]!, 0, 'distance', [1, 2]);
     useStore.getState().setMeasurement(manual);
     expect(window.location.search).toBe('?sim=water');

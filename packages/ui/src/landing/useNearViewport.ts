@@ -18,5 +18,6 @@ export function useNearViewport<T extends HTMLElement>(rootMargin = '240px') {
     return () => observer.disconnect();
   }, [ready, rootMargin]);
 
-  return [ref, ready] as const;
+  // A keyboard or scripted activation can precede the intersection callback.
+  return [ref, ready, setReady] as const;
 }

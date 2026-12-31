@@ -6,7 +6,12 @@ import { isBillionAtomsRoute, isEmojiRoute } from './viewer/viewerRoutes';
 export function loadApp() {
   if (isEmojiRoute()) return import('./EmojiPlayground');
   if (isBillionAtomsRoute()) return import('./BillionAtomsPage');
-  return import('./ViewerApp');
+  // Only asset export embeds the release SHA. Keeping its dynamic import
+  // here lets browsers reuse the viewer when only that identity changes.
+  return import('./ViewerApp').then(viewer => {
+    viewer.bindAssetExport(() => import('./mcp/exportAsset'));
+    return viewer;
+  });
 }
 
 export default lazy(loadApp);

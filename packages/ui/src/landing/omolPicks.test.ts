@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { openMolecule } = vi.hoisted(() => ({
@@ -131,8 +131,33 @@ describe('OmolShelf', () => {
   });
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     if (connection) Object.defineProperty(navigator, 'connection', connection);
     else delete (navigator as { connection?: unknown }).connection;
+  });
+
+  it.each(['approach', 'focus', 'toggle'])('prepares the six hidden picks on %s, keeping the shelf links available', trigger => {
+    let approach!: () => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) {
+        approach = () => callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe() {}
+      disconnect = disconnect;
+    });
+    const { container } = render(createElement(OmolShelf));
+    const details = container.querySelector<HTMLDetailsElement>('#omol25 details')!;
+    expect(screen.getByRole('link', { name: /Browse OMol25/ })).toBeTruthy();
+    expect(details.querySelectorAll('.omol-tile')).toHaveLength(0);
+    if (trigger === 'approach') act(approach);
+    else if (trigger === 'focus') fireEvent.focus(details.querySelector('summary')!);
+    else {
+      details.open = true;
+      fireEvent(details, new Event('toggle'));
+    }
+    expect(details.querySelectorAll('a.omol-tile')).toHaveLength(6);
+    expect(disconnect).toHaveBeenCalled();
   });
 
   it('renders six linked ink tiles, the actions and the truth, with no canvas', () => {

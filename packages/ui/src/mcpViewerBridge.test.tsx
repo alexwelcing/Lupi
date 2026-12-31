@@ -11,7 +11,9 @@ import {
   MCP_REQUEST_EVENT,
   MCP_SUCCESS_EVENT,
 } from './mcp/protocol';
-import { isLocalAssessmentOrigin } from './mcp/tools';
+import { bindAssetExport, isLocalAssessmentOrigin } from './mcp/tools';
+
+bindAssetExport(() => import('./mcp/exportAsset'));
 
 describe('MCP viewer bridge', () => {
   beforeEach(() => {

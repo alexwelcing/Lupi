@@ -7,6 +7,11 @@
  * artifact means without coupling either runtime to the other's machinery.
  */
 
+// The viewer checks format support before it needs the export contract.
+import { RENDER_FORMAT_RULES_V1, type RenderFormatV1, type RenderAlphaModeV1 } from './renderFormats';
+
+export * from './renderFormats';
+
 const COLORMAPS_V1 = [
   'viridis', 'inferno', 'coolwarm', 'plasma', 'magma', 'cividis', 'neon',
   'sunset', 'vaporwave', 'ocean', 'fire', 'ice', 'forest', 'cyberpunk',
@@ -44,58 +49,6 @@ export type RenderJsonValueV1 =
 export interface RenderJsonObjectV1 {
   readonly [key: string]: RenderJsonValueV1;
 }
-
-export type RenderFormatV1 = 'png' | 'jpeg' | 'webp' | 'glb' | 'usdz';
-export type RenderRasterFormatV1 = 'png' | 'jpeg' | 'webp';
-export type RenderModelFormatV1 = 'glb' | 'usdz';
-export type RenderAlphaModeV1 = 'opaque' | 'transparent' | 'not-applicable';
-
-export interface RenderFormatRuleV1 {
-  readonly kind: 'raster' | 'model';
-  readonly mimeType: string;
-  readonly extension: string;
-  readonly alphaModes: readonly RenderAlphaModeV1[];
-  readonly dimensions: 'required' | 'forbidden';
-}
-
-/** Contract-level format rules. Renderer capabilities may narrow these rules. */
-export const RENDER_FORMAT_RULES_V1 = {
-  png: {
-    kind: 'raster',
-    mimeType: 'image/png',
-    extension: 'png',
-    alphaModes: ['opaque', 'transparent'],
-    dimensions: 'required',
-  },
-  jpeg: {
-    kind: 'raster',
-    mimeType: 'image/jpeg',
-    extension: 'jpg',
-    alphaModes: ['opaque'],
-    dimensions: 'required',
-  },
-  webp: {
-    kind: 'raster',
-    mimeType: 'image/webp',
-    extension: 'webp',
-    alphaModes: ['opaque', 'transparent'],
-    dimensions: 'required',
-  },
-  glb: {
-    kind: 'model',
-    mimeType: 'model/gltf-binary',
-    extension: 'glb',
-    alphaModes: ['not-applicable'],
-    dimensions: 'forbidden',
-  },
-  usdz: {
-    kind: 'model',
-    mimeType: 'model/vnd.usdz+zip',
-    extension: 'usdz',
-    alphaModes: ['not-applicable'],
-    dimensions: 'forbidden',
-  },
-} as const satisfies Readonly<Record<RenderFormatV1, RenderFormatRuleV1>>;
 
 export type RenderLayerSupportV1 = 'supported' | 'unsupported';
 export type RenderLayerDataDigestDispositionV1 =
@@ -351,8 +304,8 @@ export class RenderArtifactValidationError extends Error {
   }
 }
 
-const FORMAT_IDS = Object.keys(RENDER_FORMAT_RULES_V1) as RenderFormatV1[];
-const LAYER_IDS = Object.keys(RENDER_LAYER_REGISTRY_V1) as RenderLayerIdV1[];
+const FORMAT_IDS = /* @__PURE__ */ Object.keys(RENDER_FORMAT_RULES_V1) as RenderFormatV1[];
+const LAYER_IDS = /* @__PURE__ */ Object.keys(RENDER_LAYER_REGISTRY_V1) as RenderLayerIdV1[];
 const SHA256_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const SPEC_ID_PATTERN = /^spec-sha256:[0-9a-f]{64}$/;
 const RENDERER_FINGERPRINT_PATTERN = /^renderer-sha256:[0-9a-f]{64}$/;

@@ -1,4 +1,3 @@
-import { measurementSource, readMeasurementLink } from '../measurementRecord';
 import type { MolecularMeasurement } from '../measurements';
 import { useStore } from '../store';
 
@@ -28,12 +27,19 @@ export function watchMeasurementLinks() {
 
     const attempt = { href, ruler: null as MolecularMeasurement | null };
     active = attempt;
-    const source = measurementSource(state.file, state.activeCardId);
-    const measurement = await readMeasurementLink(source, searchParams).catch(() => null);
-    const live = useStore.getState();
-    if (active !== attempt || window.location.href !== href || live.file !== state.file
-      || live.activeCardId !== state.activeCardId || live.loading || live.frame !== 0
-      || live.measurement || live.measurementTool || live.playing) return;
+    // Only a matching link needs the record verifier. Recheck after
+    // loading it so a superseded link never starts hashing a stale frame.
+    const current = () => {
+      const live = useStore.getState();
+      return active === attempt && window.location.href === href && live.file === state.file
+        && live.activeCardId === state.activeCardId && !live.loading && live.frame === 0
+        && !live.measurement && !live.measurementTool && !live.playing;
+    };
+    const measurement = await import('../measurementRecord').then(({ measurementSource, readMeasurementLink }) => {
+      if (!current()) return null;
+      return readMeasurementLink(measurementSource(state.file, state.activeCardId), searchParams);
+    }).catch(() => null);
+    if (!current()) return;
 
     attempt.ruler = measurement;
     useStore.setState({
