@@ -42,13 +42,26 @@
   position: absolute;
   bottom: calc(24px + var(--lupi-scalebar-lift));
   left: 24px;
+  /* Reserve the maximum scaleReading width for the phone sheet's framing. */
+  width: min(24vw, 160px);
   color: white;
   font: bold 12px system-ui, sans-serif;
   text-shadow: 0 1px 3px #000;
   white-space: nowrap;
   pointer-events: none;
 }
-.direct-scale::before { content: ''; display: block; border-radius: 2px; background: white; height: 4px; margin-bottom: 4px; }
+.direct-scale::before {
+  content: '';
+  display: block;
+  width: 100px;
+  height: 4px;
+  margin-bottom: 4px;
+  border-radius: 2px;
+  background: white;
+  transform-origin: left;
+  transform: scaleX(var(--span, 0));
+  will-change: transform;
+}
 @media (max-width: 760px) {
   .direct-view [data-command='account'] svg { display: block; }
 }

@@ -158,8 +158,11 @@ export function createSurface(
     const b = clamp(Math.ceil(origin + (hi + pad) * scale), a+1, pixels);
     if (previous === undefined) return [a, b-a];
     if (start !== undefined && start <= a && start + previous >= b) return [start, previous];
+    // A pinch starting from rest would otherwise grow first one axis,
+    // then the other. Reserve room once, only when already zooming in.
+    const reserve = previous || (lastScale && 1 / units() > lastScale ? b-a : 0);
     const size = b-a <= previous ? previous
-      : Math.min(pixels, 64 * Math.ceil(Math.max(b-a, previous*1.5) / 64));
+      : Math.min(pixels, 64 * Math.ceil(Math.max(b-a, reserve*1.5) / 64));
     // Share the spare pixels between both edges so a centered zoom can
     // continue for several frames without moving or clearing the patch.
     return [clamp(Math.floor((a+b-size)/2), 0, pixels-size), size];
