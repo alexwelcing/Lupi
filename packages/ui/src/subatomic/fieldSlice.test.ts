@@ -160,6 +160,20 @@ describe('refined field raster', () => {
     rasterSection(out, 1, 2, section, 'density', { plane: section, spanX: .25, spanY: .5 });
     expect([...out]).toEqual([color('density', 3.5/8), color('density', 11.5/8)]);
   });
+
+  it.each(['density', 'potential'] as const)('matches the log palette across every %s bin boundary', layer => {
+    const { scale, limit } = OVERLAY_STYLES[layer];
+    const log = Math.log1p(limit/scale);
+    const width = 2*(RAMP_SIZE-1);
+    const values = Float32Array.from({ length: width }, (_, i) => {
+      const edge = scale*Math.expm1((Math.floor(i/2)+.5)*log/(RAMP_SIZE-1));
+      return edge*(i % 2 ? 1.000001 : .999999);
+    });
+    const section = { ...plane, width, height: 1, step: 1, density: values, potential: values };
+    const out = new Uint32Array(width);
+    rasterSection(out, width, 1, section, layer, { plane: section, spanX: width, spanY: 1 });
+    expect(out).toEqual(Uint32Array.from(values, value => color(layer, value)));
+  });
 });
 
 afterEach(() => vi.useRealTimers());

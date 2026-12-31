@@ -57,6 +57,15 @@ export function moleculeRaster(
       data[4*k+3] = 255*fade;
     }
 
+    // A cylinder cross section at distance h along the bond is buried
+    // inside its atom while h² + r² < radius². Leave a margin for Float32
+    // depth rounding. A near-clipped atom was skipped and cannot hide it.
+    function buried(radius: number, z: number, r: number) {
+      if (z - radius <= near) return 0;
+      const inner = radius - Math.abs(z) * 1e-6;
+      return inner > r ? Math.sqrt(inner*inner-r*r) : 0;
+    }
+
     function paint(a: number, b: number, r: number, kind: number) {
       const stick = a !== b;
       const ax = centers[a*3], ay = centers[a*3+1], az = centers[a*3+2];
@@ -75,13 +84,19 @@ export function moleculeRaster(
       const ca = styles[slots[a]].color, cb = styles[slots[b]].color;
       const dash = BOND_KIND_DASH[kind];
 
-      // Bound the perspective projection conservatively even near an
-      // off-axis silhouette. A cylinder fits inside its two endpoint balls'
-      // convex hull. If it crosses the eye plane, test the full viewport.
-      const fa = perspective ? 1/az : 1, fb = perspective ? 1/bz : 1;
-      const ua = ax*fa, va = ay*fa, ub = bx*fb, vb = by*fb;
-      const ra = perspective ? r * (1 + Math.max(Math.abs(ua), Math.abs(va))) / (az-r) : r;
-      const rb = perspective ? r * (1 + Math.max(Math.abs(ub), Math.abs(vb))) / (bz-r) : r;
+      // Shorten only the bounds. Keep the original endpoints for ray
+      // depths, cap tests, dashes and picking the correct half of a bond.
+      const cutA = stick ? buried(styles[slots[a]].radius, az, r) : 0;
+      const cutB = stick ? buried(styles[slots[b]].radius, bz, r) : 0;
+      if (stick && cutA + cutB >= length) return;
+      const za = az + cutA*nz, zb = bz - cutB*nz;
+      const fa = perspective ? 1/za : 1, fb = perspective ? 1/zb : 1;
+      const ua = (ax+cutA*nx)*fa, va = (ay+cutA*ny)*fa, ub = (bx-cutB*nx)*fb, vb = (by-cutB*ny)*fb;
+      // The remaining cylinder lies in the convex hull of its endpoint
+      // balls. Projecting a ball around (u*z,v*z,z) moves its image by
+      // at most r*sqrt(1+u²+v²)/(z-r) in the normalized image plane.
+      const ra = perspective ? r * Math.sqrt(1 + ua*ua + va*va) / (za-r) : r;
+      const rb = perspective ? r * Math.sqrt(1 + ub*ub + vb*vb) / (zb-r) : r;
       const full = perspective && front <= 0;
       const left = full ? 0 : Math.max(0, Math.ceil(ox+sx*Math.min(ua-ra,ub-rb)));
       const right = full ? width-1 : Math.min(width-1, Math.floor(ox+sx*Math.max(ua+ra,ub+rb)));
@@ -123,7 +138,8 @@ export function moleculeRaster(
 
       // A long, oblique stick occupies only a thin strip of its rectangle.
       const slope = stick && !full && vb !== va ? (ub-ua)/(vb-va) : 0;
-      const strip = (1 + Math.abs(slope)) * Math.max(ra,rb);
+      // Convert the perpendicular radius to a horizontal span.
+      const strip = Math.sqrt(1+slope*slope) * Math.max(ra,rb);
       for (let row = top; row <= bottom; row++) {
         const v = (oy-row)/sy;
         const dy = perspective ? v : 0, y = perspective ? ay : ay-v;

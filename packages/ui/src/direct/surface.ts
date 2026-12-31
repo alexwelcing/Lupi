@@ -156,10 +156,16 @@ export function createSurface(
   // The live colour and depth ranges never overlap. Release after a pause.
   let scratch: ArrayBuffer | undefined;
   let expiry = 0;
-  function buffers(w: number, h: number, depth = w*h) {
+  function buffers(w: number, h: number, strip?: number) {
     const bytes = 4*w*h;
     clearTimeout(expiry);
-    if (!scratch || scratch.byteLength < bytes + depth*4) scratch = new ArrayBuffer(bytes + depth*4);
+    const depth = strip ?? w*h;
+    const required = bytes + depth*4;
+    if (!scratch || scratch.byteLength < required) {
+      // Grow storage independently of the uploaded rectangle.
+      const capacity = !strip && scratch ? Math.min(8 * canvas.width * canvas.height, scratch.byteLength * 1.5) : 0;
+      scratch = new ArrayBuffer(Math.max(required, capacity));
+    }
     return {
       image: new ImageData(new Uint8ClampedArray(scratch, 0, bytes), w, h),
       depth: new Float32Array(scratch, bytes, depth),
@@ -167,7 +173,7 @@ export function createSurface(
   }
 
   // Round outwards on the full viewport's pixel grid. A moving patch stays
-  // put while it contains the model and grows geometrically during a pinch.
+  // put while it remains a good fit for the visible model.
   function axis(length: number, pixels: number, shift: number, lo: number, hi: number,
                 previous?: number, start?: number) {
     if (!Number.isFinite(pad)) return [0, pixels];
@@ -176,12 +182,13 @@ export function createSurface(
     const a = clamp(Math.floor(origin + (lo - pad) * scale), 0, pixels-1);
     const b = clamp(Math.ceil(origin + (hi + pad) * scale), a+1, pixels);
     if (previous === undefined) return [a, b-a];
-    if (start !== undefined && start <= a && start + previous >= b) return [start, previous];
-    // A pinch starting from rest would otherwise grow first one axis,
-    // then the other. Reserve room once, only when already zooming in.
-    const reserve = previous || (lastScale && 1 / units() > lastScale ? b-a : 0);
-    const size = b-a <= previous ? previous
-      : Math.min(pixels, 64 * Math.ceil(Math.max(b-a, reserve*1.5) / 64));
+    // Keep a little room for the next few frames. Shrink on zoom-out
+    // with one band of slack so an edge oscillating across a boundary
+    // does not rebuild the patch on every frame.
+    const span = b-a;
+    const size = previous >= span && previous - span < 64
+      ? previous : Math.min(pixels, 32 * Math.ceil(span / 32));
+    if (size === previous && start !== undefined && start <= a && start + size >= b) return [start, size];
     // Share the spare pixels between both edges so a centered zoom can
     // continue for several frames without moving or clearing the patch.
     return [clamp(Math.floor((a+b-size)/2), 0, pixels-size), size];
@@ -228,10 +235,15 @@ export function createSurface(
       canvas.width = w;
       canvas.height = h;
       motion = undefined;
-    } else if (motion.x < x || motion.y < y ||
-        motion.x + motion.image.width > x + cols || motion.y + motion.image.height > y + rows) {
-      // When the patch grows over the old one, putImageData clears it.
-      context!.clearRect(motion.x, motion.y, motion.image.width, motion.image.height);
+    } else {
+      // The new pixels replace the overlap. Only erase exposed edges.
+      const { x: l, y: t, image } = motion;
+      const r = l + image.width, b = t + image.height;
+      const right = Math.max(l, x+cols), bottom = Math.max(t, y+rows);
+      if (l < x) context!.clearRect(l, t, Math.min(r, x)-l, image.height);
+      if (r > right) context!.clearRect(right, t, r-right, image.height);
+      if (t < y) context!.clearRect(l, t, image.width, Math.min(b, y)-t);
+      if (b > bottom) context!.clearRect(l, bottom, image.width, b-bottom);
     }
     if (!motion || motion.image.width !== cols || motion.image.height !== rows) {
       const { image, depth } = buffers(cols, rows);

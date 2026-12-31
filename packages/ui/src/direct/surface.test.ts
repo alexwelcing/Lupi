@@ -24,11 +24,13 @@ it('matches an uncropped view after interrupting a refinement and moving the mol
   // Preserve pixels outside each upload, as a canvas does between resizes.
   let screen = new ImageData(width, height);
   let buffer: ArrayBufferLike | undefined;
+  let uploaded = 0;
   ctx.clearRect = (x, y, w, h) => {
     for (let i = y; i < y+h; i++) screen.data.fill(0, 4*(i*screen.width+x), 4*(i*screen.width+x+w));
   };
   ctx.putImageData = (image: ImageData, x: number, y: number) => {
     buffer = image.data.buffer;
+    uploaded = image.width * image.height;
     // CSS padding still belongs to the full hit target. Composite the
     // cropped result back at its physical pixel offset for comparison.
     const edge = (n: string) => 2 * (parseFloat(n) || 0);
@@ -54,24 +56,33 @@ it('matches an uncropped view after interrupting a refinement and moving the mol
     vi.advanceTimersToNextTimer(); // First strip started, motion pixels still on screen.
     expect(screen.width).toBe(width);
     const frame = { x: 137, y: -18, scale: .82 };
-    surface.frame(frame);
     const camera = new PerspectiveCamera(50, width/height, .01, 10_000);
     camera.position.fromArray(surface.pose().cameraPosition);
     camera.updateMatrixWorld();
-    camera.zoom = frame.scale;
-    camera.updateProjectionMatrix();
-    camera.projectionMatrix.elements[8] = -2*frame.x/width;
-    camera.projectionMatrix.elements[9] = 2*frame.y/height;
-
-    for (const scale of [1, 2]) {
-      if (scale === 1) vi.advanceTimersToNextFrame();
-      else vi.advanceTimersByTime(500);
+    function check(view: typeof frame, scale = 1) {
+      if (scale === 1) {
+        surface.frame(view);
+        vi.advanceTimersToNextFrame();
+      } else vi.advanceTimersByTime(500);
+      camera.zoom = view.scale;
+      camera.updateProjectionMatrix();
+      camera.projectionMatrix.elements[8] = -2*view.x/width;
+      camera.projectionMatrix.elements[9] = 2*view.y/height;
       const full = new ImageData(width*scale, height*scale);
       moleculeRaster(full, 2)(model.positions, model.slots, model.styles, { pairs: model.bonds, radius: model.bondRadius },
         camera.matrixWorldInverse, camera.projectionMatrix, camera.near, camera.far);
       expect(screen.data.length).toBe(full.data.length);
       expect(screen.data.findIndex((v, i) => v !== full.data[i]), `First mismatched byte at ${scale}×`).toBe(-1);
     }
+    check(frame);
+    const large = uploaded;
+    // Cross an edge of the last upload, then move clear of it. The
+    // shrinking patch must erase every old pixel on all four sides.
+    check({ x: 124, y: 8, scale: .32 });
+    expect(uploaded).toBeLessThan(large);
+    check({ x: -163, y: 76, scale: .32 });
+    check(frame);
+    check(frame, 2);
     expect(canvas.width * canvas.height).toBeLessThan(screen.width * screen.height);
     const settled = buffer;
     surface.frame({ ...frame, scale: .6 });
