@@ -860,6 +860,7 @@ export function ViewerScene({
             atomColorSource={atomColorSource}
             hiddenAtomTypes={hiddenTypeSet}
             sourceKey={file?.trajectory ?? null}
+            singleFrame={frameCount === 1 && fullyLoaded && !streaming && !interpolatedNextFrame}
             recipe={bondRecipe}
             perceivedBonds={perceivedBonds}
             showBondContacts={showBondContacts}

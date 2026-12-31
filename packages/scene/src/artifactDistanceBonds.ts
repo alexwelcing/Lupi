@@ -10,10 +10,9 @@ export function distanceBondCutoff(maxRadius: number, tolerance: number): number
   return Math.min(6, 2 * (maxRadius || 1.4) + tolerance + 0.5);
 }
 
-/** Bounded deterministic, non-periodic distance guides. The normal viewer
- * remains asynchronous; only the artifact builds this synchronous snapshot.
+/** Bounded non-periodic distance guides for artifacts and small stills.
  * Never return a truncated graph or promote the inference to source bonds. */
-export function artifactDistanceBondSnapshot(frame: Frame, tolerance: number) {
+export function artifactDistanceBondSnapshot(frame: Frame, tolerance: number, cutoff?: number) {
   if (frame.periodic !== false || frame.bonds.length || frame.natoms > ARTIFACT_BOND_MAX_ATOMS
     || frame.natoms < 1 || !canInferCovalentBonds(frame)) return null;
   const types = new Int32Array(frame.natoms);
@@ -30,7 +29,7 @@ export function artifactDistanceBondSnapshot(frame: Frame, tolerance: number) {
   try {
     const out = detectBondsCpu({
       positions: frame.positions, types, natoms: frame.natoms,
-      maxBondLength: distanceBondCutoff(maxRadius, tolerance),
+      maxBondLength: cutoff ?? distanceBondCutoff(maxRadius, tolerance),
       covalentRadii: radii, tolerance,
     });
     if (out.truncated || out.count > ARTIFACT_BOND_MAX_PAIRS) return null;
