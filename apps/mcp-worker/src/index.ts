@@ -631,7 +631,7 @@ export const MCP_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'lupi.search_molecules',
-    description: 'Search the built-in molecule shortcuts exposed by the agent-native MCP control plane.',
+    description: 'Search Lupi by name or formula. Share viewerUrl to open a gallery structure in 3D. A procedural shortcut has no gallery link. The separate load.molecule recipe may use different coordinates.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -958,7 +958,7 @@ async function handleSingleJsonRpc(
         if (name !== 'lupi.status' && name !== 'lupi.search_molecules' && name !== 'lupi.viewer_manifest') {
           await assertAuthorized(request, env);
         }
-        const toolResult = await callTool(name, args, env);
+        const toolResult = await callTool(name, args, env, request);
         return result(toolContent(toolResult));
       }
       default:
@@ -983,12 +983,13 @@ async function callTool(
   name: string,
   args: Record<string, unknown>,
   env: Env,
+  request: Request,
 ): Promise<unknown> {
   switch (name) {
     case 'lupi.status':
       return statusPayload(env);
     case 'lupi.search_molecules':
-      return searchMolecules(args);
+      return searchMolecules(args, env, request);
     case 'lupi.assess_asset':
       return await assessMoleculeAsset(args, env);
     case 'lupi.render_molecule_asset':
@@ -1807,18 +1808,35 @@ function assertEdgeRenderCapability(spec: RenderRequestSpecV1): void {
   }
 }
 
-function searchMolecules(args: Record<string, unknown>) {
+async function searchMolecules(args: Record<string, unknown>, env: Env, request: Request) {
   const query = String(args.query ?? args.text ?? '').trim().toLowerCase();
   const limit = clampInt(readNumber(args.limit) ?? 10, 1, 25);
-  const hits = TEMPLATE_INDEX
-    .filter((item) => !query || item.name.toLowerCase().includes(query) || item.formula.toLowerCase().includes(query) || item.tags.some((tag) => tag.includes(query)))
+  const origin = normalizeOrigin(env.LUPI_PUBLIC_ORIGIN || DEFAULT_PUBLIC_ORIGIN);
+  const manifest = await readMoleculePagesManifest(request, env);
+  // Only link entries in the deployed gallery. Preserve the older render
+  // recipes, which can differ from the gallery in atom order and geometry.
+  const pages = new Map(manifest?.pages.map(page => [page.id, page]));
+  const gallery = [...pages.values()].filter(page => !TEMPLATE_INDEX.some(item => item.id === page.id));
+  const hits = [...TEMPLATE_INDEX, ...gallery]
+    .map(item => {
+      const keys = [item.id, item.name.toLowerCase(), item.formula.toLowerCase()];
+      const match = keys.some(key => key.includes(query)) || ('tags' in item && item.tags.some(tag => tag.includes(query)));
+      return { item, match, exact: keys.includes(query) };
+    })
+    .filter(hit => hit.match)
+    .sort((a, b) => Number(b.exact) - Number(a.exact))
     .slice(0, limit)
-    .map((item) => ({
-      ...item,
-      load: item.id === 'copper-fcc'
-        ? { molecule: { inputType: 'procedural', input: item.name, atomCount: 5000, element: 'Cu', lattice: 'fcc' } }
-        : { molecule: { inputType: 'template', input: item.name } },
-    }));
+    .map(({ item }) => {
+      const { id, name, formula } = item;
+      const viewerUrl = pages.has(id) ? `${origin}/?sim=${id}` : undefined;
+      if ('file' in item) {
+        return { id, name, formula, viewerUrl, tags: ['gallery'], load: { kind: 'url', url: item.file } };
+      }
+      const molecule = id === 'copper-fcc'
+        ? { inputType: 'procedural', input: name, atomCount: 5000, element: 'Cu', lattice: 'fcc' }
+        : { inputType: 'template', input: name };
+      return { ...item, viewerUrl, load: { molecule } };
+    });
   return { query, returned: hits.length, molecules: hits };
 }
 

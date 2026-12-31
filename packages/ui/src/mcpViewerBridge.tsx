@@ -12,6 +12,7 @@ import {
   resolveAtomicNumber,
 } from '@atlas/core';
 import { requestLupiFrames, validateSourceBondTopology } from '@atlas/scene';
+import caffeineXyz from '../../../apps/web/public/gallery/curated/popular/caffeine.xyz?raw';
 import { useStore, type InkStyle, type LoadedFile } from './store';
 import { COLOR_SCHEMES, type ColorSchemeId } from './coloring';
 import type { MoleculeHit, MoleculeQuery, MoleculeSourceId } from './molecules/types';
@@ -243,32 +244,7 @@ const TEMPLATE_MOLECULES: Array<{
     smiles: 'CN1C=NC2=C1C(=O)N(C(=O)N2C)C',
     description: 'Compact organic template with carbon, nitrogen, oxygen, and hydrogen.',
     tags: ['stimulant', 'organic', 'alkaloid'],
-    atoms: [
-      { element: 'C', x: 1.028, y: -0.063, z: -0.111 },
-      { element: 'N', x: 2.396, y: 0.141, z: -0.069 },
-      { element: 'C', x: 3.081, y: -0.954, z: -0.672 },
-      { element: 'N', x: 2.419, y: -1.972, z: -1.224 },
-      { element: 'C', x: 1.081, y: -1.853, z: -1.092 },
-      { element: 'C', x: 0.316, y: -2.892, z: -1.572 },
-      { element: 'O', x: -0.889, y: -2.770, z: -1.514 },
-      { element: 'N', x: 0.437, y: -0.764, z: -0.589 },
-      { element: 'C', x: 0.888, y: 0.533, z: 1.282 },
-      { element: 'O', x: 2.800, y: 1.108, z: 0.533 },
-      { element: 'C', x: 4.477, y: 0.508, z: 0.398 },
-      { element: 'C', x: 3.064, y: -0.753, z: -2.787 },
-      { element: 'C', x: -0.831, y: -0.416, z: -0.684 },
-      { element: 'C', x: -1.184, y: 0.962, z: -0.233 },
-      { element: 'H', x: -0.871, y: 1.712, z: -0.981 },
-      { element: 'H', x: -0.729, y: 1.251, z: 0.726 },
-      { element: 'H', x: -2.267, y: 1.021, z: -0.109 },
-      { element: 'H', x: 0.408, y: -0.117, z: 1.864 },
-      { element: 'H', x: 0.706, y: 1.502, z: 1.762 },
-      { element: 'H', x: 1.965, y: 0.439, z: 1.433 },
-      { element: 'H', x: 4.735, y: 1.445, z: 0.900 },
-      { element: 'H', x: 4.658, y: 0.640, z: -0.674 },
-      { element: 'H', x: 5.133, y: -0.261, z: 0.753 },
-      { element: 'H', x: 2.544, y: -1.599, z: -3.250 },
-    ],
+    atoms: parseXYZ(caffeineXyz),
   },
 ];
 

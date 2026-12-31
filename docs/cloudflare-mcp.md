@@ -173,6 +173,13 @@ public retrieval surface.
 - `lupi.get_asset`
 - `lupi.viewer_manifest`
 
+Ask `lupi.search_molecules` for a name or formula such as `caffeine` or
+`C8H10N4O2`. Share the returned `viewerUrl` to open that gallery example in
+3D. Gallery files use their own coordinates and atom order. A separate
+`load.molecule` recipe refers to a render template or procedural model.
+Results without a gallery entry, including the generated copper lattice,
+omit the viewer link.
+
 The browser manifest intentionally remains a separate 31-tool interactive
 surface. A shared render specification does not imply a shared tool inventory.
 
