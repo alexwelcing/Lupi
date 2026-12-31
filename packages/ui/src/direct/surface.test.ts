@@ -14,7 +14,7 @@ it('matches an uncropped view after interrupting a refinement and moving the mol
   stage.innerHTML = '<div class="direct-shadow"></div><canvas></canvas>';
   const canvas = stage.querySelector('canvas')!;
   const width = 487, height = 375;
-  canvas.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+  stage.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
   const ctx = canvas.getContext('2d')!;
   vi.spyOn(canvas, 'getContext').mockReturnValue(ctx);
   vi.stubGlobal('ImageData', function(data: number | Uint8ClampedArray, w: number, h: number) {
@@ -29,7 +29,19 @@ it('matches an uncropped view after interrupting a refinement and moving the mol
   };
   ctx.putImageData = (image: ImageData, x: number, y: number) => {
     buffer = image.data.buffer;
-    if (screen.width !== canvas.width || screen.height !== canvas.height) screen = new ImageData(canvas.width, canvas.height);
+    // CSS padding still belongs to the full hit target. Composite the
+    // cropped result back at its physical pixel offset for comparison.
+    const edge = (n: string) => 2 * (parseFloat(n) || 0);
+    const left = edge(canvas.style.paddingLeft), top = edge(canvas.style.paddingTop);
+    const w = canvas.width + left + edge(canvas.style.paddingRight);
+    const h = canvas.height + top + edge(canvas.style.paddingBottom);
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(y).toBeGreaterThanOrEqual(0);
+    expect(x + image.width).toBeLessThanOrEqual(canvas.width);
+    expect(y + image.height).toBeLessThanOrEqual(canvas.height);
+    if (screen.width !== w || screen.height !== h) screen = new ImageData(w, h);
+    x += left;
+    y += top;
     for (let i = 0, row = image.width*4; i < image.height; i++) {
       screen.data.set(image.data.subarray(i*row, (i+1)*row), 4*((y+i)*screen.width+x));
     }
@@ -60,16 +72,24 @@ it('matches an uncropped view after interrupting a refinement and moving the mol
       expect(screen.data.length).toBe(full.data.length);
       expect(screen.data.findIndex((v, i) => v !== full.data[i]), `First mismatched byte at ${scale}×`).toBe(-1);
     }
+    expect(canvas.width * canvas.height).toBeLessThan(screen.width * screen.height);
     const settled = buffer;
     surface.frame({ ...frame, scale: .6 });
     vi.advanceTimersToNextFrame();
+    expect(canvas.style.padding).toBe('');
     expect(buffer).toBe(settled);
     vi.advanceTimersByTime(500);
     expect(buffer).toBe(settled);
     vi.advanceTimersByTime(2100);
+    // Rounding a cropped edge on a fractional display can shift the
+    // molecule relative to the field and to screen-space picking.
+    vi.stubGlobal('devicePixelRatio', 2.75);
     surface.frame(frame);
     vi.advanceTimersToNextFrame();
     expect(buffer).not.toBe(settled);
+    vi.advanceTimersByTime(500);
+    expect(canvas.style.padding).toBe('');
+    expect([canvas.width, canvas.height]).toEqual([2*width, 2*height]);
   } finally {
     surface.dispose();
     vi.useRealTimers();
@@ -116,7 +136,7 @@ it('preserves the bond midpoint colour when an asymmetric pair changes the crop'
   stage.innerHTML = '<div class="direct-shadow"></div><canvas></canvas>';
   const canvas = stage.querySelector('canvas')!;
   const width = 269, height = 143;
-  canvas.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+  stage.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
   const ctx = canvas.getContext('2d')!;
   vi.spyOn(canvas, 'getContext').mockReturnValue(ctx);
   vi.stubGlobal('ImageData', function(data: Uint8ClampedArray, w: number, h: number) {

@@ -172,8 +172,8 @@ export function openDirect(
       run({ key, metaKey, ctrlKey, shiftKey, altKey });
     }
   }
-  function updateScale(pixelsPerAngstrom: number) {
-    const next = scaleReading(innerWidth, 1 / pixelsPerAngstrom);
+  function updateScale(pixelsPerAngstrom: number, width: number) {
+    const next = scaleReading(width, 1 / pixelsPerAngstrom);
     if (!next) return;
     const label = formatScaleBarLabel(next.length, true);
     if (scale.textContent !== label) scale.textContent = label;

@@ -27,7 +27,7 @@ function makeMachine({ moving = false }: { moving?: boolean } = {}) {
     dollyBy: () => calls.push('dolly'),
     endDrag: () => calls.push('release'),
   };
-  return { machine: createGestureMachine(GESTURE, sink), intents, calls };
+  return { machine: createGestureMachine(GESTURE, sink), sink, intents, calls };
 }
 
 /** Press, move `px` to the right in one step, lift. */
@@ -84,6 +84,33 @@ describe('gesture adapter', () => {
       pinch(4);
       expect(tracked).not.toHaveBeenCalled();
       expect(onZoom).toHaveBeenCalledWith(0.5, 110, 120);
+    } finally {
+      arbiter.dispose();
+    }
+  });
+
+  it('stops requesting coalesced events during pinch and resumes for the remaining finger', () => {
+    const { arbiter, canvas, calls } = setup(false);
+    const coalesced = vi.fn(() => []);
+    function touch(type: string, id: number, x: number) {
+      const event = new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: id, clientX: x });
+      Object.defineProperty(event, 'getCoalescedEvents', { value: coalesced });
+      canvas.dispatchEvent(event);
+    }
+    try {
+      touch('pointerdown', 1, 20);
+      touch('pointerdown', 2, 80);
+      touch('pointermove', 1, 30);
+      touch('pointermove', 2, 100);
+      touch('pointerup', 2, 110);
+      expect(calls).toContain('pan');
+      expect(calls).toContain('zoom');
+      expect(coalesced).not.toHaveBeenCalled();
+      touch('pointermove', 1, 40);
+      touch('pointermove', 1, 60);
+      touch('pointerup', 1, 60);
+      expect(coalesced).toHaveBeenCalledTimes(2);
+      expect(calls.slice(-4)).toEqual(['orbit', 'orbit', 'release', 'end']);
     } finally {
       arbiter.dispose();
     }
@@ -174,6 +201,34 @@ describe('gesture adapter', () => {
 });
 
 describe('gesture machine', () => {
+  it.each(['pan', 'dolly', 'stroke', 'inert'])('ignores velocity history during %s', kind => {
+    const { machine, sink } = makeMachine();
+    if (kind === 'stroke') sink.verb = () => 'poke';
+    if (kind === 'inert') sink.canManipulate = () => false;
+    const button = kind === 'pan' ? 2 : kind === 'dolly' ? 1 : 0;
+    const p = { id: 1, pointerType: 'mouse' as const, x: 0, y: 0, t: 0, button, shiftKey: false };
+    machine.down(p);
+    machine.move({ ...p, x: 10, t: 10 });
+    expect(machine.drag()).toBe(kind === 'inert' ? null : kind);
+    const samples = vi.fn(() => []);
+    machine.move({ ...p, x: 20, t: 20, get samples() { return samples(); } });
+    expect(samples).not.toHaveBeenCalled();
+  });
+
+  it('retains coalesced orbit samples and resets release velocity after a pinch', () => {
+    const { machine, sink } = makeMachine();
+    const release = vi.spyOn(sink, 'endDrag');
+    const p = { id: 1, pointerType: 'touch' as const, x: 0, y: 0, t: 0, button: 0, shiftKey: false };
+    machine.down(p);
+    machine.move({ ...p, x: 30, t: 10 });
+    machine.down({ ...p, id: 2, x: 80, t: 11 });
+    machine.move({ ...p, x: 50, t: 12 });
+    machine.up({ ...p, id: 2, x: 90, t: 20 });
+    machine.move({ ...p, x: 60, t: 30, samples: [{ x: 55, y: 0, t: 25 }, { x: 60, y: 0, t: 30 }] });
+    machine.up({ ...p, x: 60, t: 33 });
+    expect(release.mock.calls).toEqual([[null], [null], [{ vx: 1000, vy: 0 }]]);
+  });
+
   it('releases the two-finger drag when a third finger interrupts it', () => {
     const { machine, calls } = makeMachine();
     for (let id = 1; id <= 3; id++) {

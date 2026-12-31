@@ -23,6 +23,8 @@ export const TRACKER_SOURCE = String.raw`(function () {
     var currentPath = '/';
     var lastInteraction = null;
     var lastTick = Date.now();
+    var started = lastTick;
+    var timer = null;
     var pendingSeconds = 0;
     var focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
     var pageVisible = document.visibilityState !== 'hidden';
@@ -95,20 +97,41 @@ export const TRACKER_SOURCE = String.raw`(function () {
       } catch (_) {}
       return true;
     }
+    function stop(now) {
+      if (timer !== null) clearTimeout(timer);
+      timer = lastInteraction = null;
+      lastTick = now;
+    }
     function accrue(now) {
-      if (blocked()) { pendingSeconds = 0; lastInteraction = null; lastTick = now; return; }
+      if (blocked()) { pendingSeconds = 0; stop(now); return false; }
       if (visible() && lastInteraction !== null) {
         var to = Math.min(now, lastInteraction + IDLE_MS);
         var from = Math.max(lastTick, lastInteraction);
         if (to > from) pendingSeconds = Math.min(30, pendingSeconds + (to - from) / 1000);
+        if (now >= lastInteraction + IDLE_MS) stop(now);
       }
       lastTick = now;
+      return true;
+    }
+    // Keep the page's 15s cadence, waking earlier only to finish an idle
+    // window. A new interaction can extend that window without resetting
+    // the timer on every pointer move.
+    function schedule(now) {
+      var next = now + 15000 - (now - started) % 15000;
+      timer = setTimeout(safe(function () {
+        timer = null;
+        var time = Date.now();
+        if (time >= next || time >= lastInteraction + IDLE_MS) flush(currentPath);
+        if (lastInteraction !== null) schedule(time);
+      }), Math.min(next, lastInteraction + IDLE_MS) - now);
     }
     function interact(event) {
       if (event && event.isTrusted === false) return;
       var now = Date.now();
-      accrue(now);
-      if (!blocked() && visible()) lastInteraction = now;
+      if (accrue(now) && visible()) {
+        lastInteraction = now;
+        if (timer === null) schedule(now);
+      }
     }
     function flush(path) {
       accrue(Date.now());
@@ -157,8 +180,7 @@ export const TRACKER_SOURCE = String.raw`(function () {
     }
     function suspend() {
       flush(currentPath);
-      lastInteraction = null;
-      lastTick = Date.now();
+      stop(Date.now());
     }
     window.audience = {
       version: 2,
@@ -171,8 +193,7 @@ export const TRACKER_SOURCE = String.raw`(function () {
         if (!next && memoryExcluded) { memoryVisitor = null; memorySession = null; }
         memoryExcluded = next;
         pendingSeconds = 0;
-        lastInteraction = null;
-        lastTick = Date.now();
+        stop(Date.now());
         if (!blocked()) { lastRoute = null; changed(); }
       })
     };
@@ -187,10 +208,10 @@ export const TRACKER_SOURCE = String.raw`(function () {
     }), true);
     document.addEventListener('visibilitychange', safe(function () {
       if (document.visibilityState === 'hidden') { suspend(); pageVisible = false; }
-      else { pageVisible = true; lastTick = Date.now(); lastInteraction = null; }
+      else { pageVisible = true; stop(Date.now()); }
     }));
     window.addEventListener('blur', safe(function () { suspend(); focused = false; }));
-    window.addEventListener('focus', safe(function () { focused = true; lastTick = Date.now(); lastInteraction = null; }));
+    window.addEventListener('focus', safe(function () { focused = true; stop(Date.now()); }));
     window.addEventListener('pagehide', safe(suspend));
     window.addEventListener('popstate', safe(changed));
     window.addEventListener('hashchange', safe(changed));
@@ -201,7 +222,6 @@ export const TRACKER_SOURCE = String.raw`(function () {
         history[method] = function () { var result = original.apply(this, arguments); safe(changed)(); return result; };
       } catch (_) {}
     });
-    setInterval(safe(function () { flush(currentPath); }), 15000);
     changed();
     try { window.dispatchEvent(new CustomEvent('lupi:audience-ready')); } catch (_) {}
   } catch (_) {}
