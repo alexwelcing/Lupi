@@ -741,6 +741,7 @@ export interface AppState {
   setFile: (file: LoadedFile | null, options?: {
     initialShowBonds?: boolean;
     preserveStreamingTelemetry?: boolean;
+    rememberAtmosphere?: boolean;
   }) => void;
   setGhostFile: (file: LoadedFile | null) => void;
   /** Attach output-file sidecars (thermo tables, ave/chunk profiles) to the
@@ -1464,7 +1465,7 @@ export const useStore = create<AppState>()(
         ...(atomCount > 0 && atomCount < 25_000 ? sceneLookPatch(lookForInkStyle(inkStyle), atomCount) : {}),
         // The opening look resets all four atmosphere controls. Keep an
         // enabled, remembered frame before fitting the camera to the scene.
-        ...((preferences?.persistSettings ?? current.persistSettings) && shell !== 'off' ? {
+        ...(options?.rememberAtmosphere && (preferences?.persistSettings ?? current.persistSettings) && shell !== 'off' ? {
           filterShellShape: shell,
           filterShellPreset: preferences?.filterShellPreset ?? current.filterShellPreset,
           filterShellOpacity: preferences?.filterShellOpacity ?? current.filterShellOpacity,

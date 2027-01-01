@@ -1,5 +1,6 @@
 import { isGlimbinUrl } from '@atlas/parsers/moleculeUrl';
 import { artifactToLoadedFile } from '../MlipArtifactLoader';
+import { directModelUrl } from '../direct/modelUrl';
 import { useStore, type KnowledgeLabel } from '../store';
 import {
   clearStreamingFrameCoordinator,
@@ -549,7 +550,12 @@ export async function loadGalleryExample(
       trajectory,
       thermo: result.thermo ?? null,
       sourceUrl: url,
-    }, { initialShowBonds: example.initialShowBonds });
+    }, {
+      initialShowBonds: example.initialShowBonds,
+      // Match eligible Home tiles and direct links without changing how
+      // uploads, shared snapshots or research datasets open.
+      rememberAtmosphere: !!directModelUrl(example.id),
+    });
     // Look across the (001) planes instead of down their normal. Both controls
     // use the same bounds, including on a fresh measurement-link visit.
     if (isFccControl(example.id, example.file)) parsedStore.setCameraPreset('side');

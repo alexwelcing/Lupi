@@ -109,6 +109,9 @@ describe('Store — settings persistence', () => {
     remember({ fss: 'sphere' });
     window.localStorage.setItem(OFF, '1');
     expect(directSettings()).toEqual({});
+    getStoreState().setFile(sampleFile(), { rememberAtmosphere: true });
+    stopPersistence = initSettingsPersistence();
+    expect(getStoreState()).toMatchObject({ persistSettings: false, filterShellShape: 'off' });
   });
 
   it.each(['viewer first', 'file first'])('keeps the saved atmosphere through the opening look (%s)', order => {
@@ -116,7 +119,7 @@ describe('Store — settings persistence', () => {
     const atmosphere = { fss: 'sphere', fsp: 'cryo', fso: 0.52, fsr: 1.4 };
     remember(atmosphere);
     if (order === 'viewer first') stopPersistence = initSettingsPersistence();
-    getStoreState().setFile(sampleFile());
+    getStoreState().setFile(sampleFile(), { rememberAtmosphere: true });
     if (order === 'file first') stopPersistence = initSettingsPersistence();
 
     expect(getStoreState()).toMatchObject({
@@ -128,10 +131,18 @@ describe('Store — settings persistence', () => {
     getStoreState().decodeFromURL(btoa(JSON.stringify({ fss: 'box' })));
     expect(getStoreState().filterShellShape).toBe('cube');
     getStoreState().setFilterShellShape('off');
-    getStoreState().setFile(sampleFile());
+    getStoreState().setFile(sampleFile(), { rememberAtmosphere: true });
     vi.advanceTimersByTime(250);
     expect(readStoredRecord()?.delta).not.toHaveProperty('fss');
     expect(directSettings()).not.toBeNull();
+  });
+
+  it('does not add a device atmosphere to the source of a shared view', () => {
+    remember({ fss: 'cube', fsp: 'graphite' });
+    stopPersistence = initSettingsPersistence();
+    expect(getStoreState().filterShellShape).toBe('cube');
+    getStoreState().setFile({ ...sampleFile(), sourceUrl: 'lupi-view://sample.xyz' });
+    expect(getStoreState().filterShellShape).toBe('off');
   });
 
   it('respects a source that starts without guides and does not revive an old property', () => {
