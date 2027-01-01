@@ -1,4 +1,4 @@
-import { cameraPreferences, readSettingsStorage, sanitizeNumberRange, SETTINGS_STORAGE_KEY, SETTINGS_OFF_KEY } from './settingsStorage';
+import { cameraPreferences, readSettingsStorage, sanitizeFilterShellShape, sanitizeNumberRange, SETTINGS_STORAGE_KEY, SETTINGS_OFF_KEY } from './settingsStorage';
 /**
  * LUPI - global viewer state (Zustand).
  *
@@ -117,11 +117,6 @@ function sanitizeElementColorOverrides(value: unknown): Record<number, string> {
     next[atomicNumber] = color;
   }
   return next;
-}
-
-function sanitizeFilterShellShape(value: unknown): FilterShellShape {
-  if (value === 'sphere' || value === 'cube' || value === 'off') return value;
-  return value === 'box' ? 'cube' : 'off';
 }
 
 function sanitizeFilterShellPreset(value: unknown): FilterShellPreset {
@@ -746,6 +741,7 @@ export interface AppState {
   setFile: (file: LoadedFile | null, options?: {
     initialShowBonds?: boolean;
     preserveStreamingTelemetry?: boolean;
+    rememberAtmosphere?: boolean;
   }) => void;
   setGhostFile: (file: LoadedFile | null) => void;
   /** Attach output-file sidecars (thermo tables, ave/chunk profiles) to the
@@ -1388,7 +1384,9 @@ export const useStore = create<AppState>()(
       // The gallery can finish before ViewerApp loads. Apply preferences
       // beneath the new file's defaults in the same store update.
       const preferences = file ? firstFilePreferences() : undefined;
-      const inkStyle = preferences?.inkStyle ?? get().inkStyle;
+      const current = get();
+      const inkStyle = preferences?.inkStyle ?? current.inkStyle;
+      const shell = preferences?.filterShellShape ?? current.filterShellShape;
       set({
         ...preferences,
         file,
@@ -1465,6 +1463,14 @@ export const useStore = create<AppState>()(
         // An Illustrate look carries over to the next molecule (the Play
         // tray's Ink is a way of seeing, not a per-file setting).
         ...(atomCount > 0 && atomCount < 25_000 ? sceneLookPatch(lookForInkStyle(inkStyle), atomCount) : {}),
+        // The opening look resets all four atmosphere controls. Keep an
+        // enabled, remembered frame before fitting the camera to the scene.
+        ...(options?.rememberAtmosphere && (preferences?.persistSettings ?? current.persistSettings) && shell !== 'off' ? {
+          filterShellShape: shell,
+          filterShellPreset: preferences?.filterShellPreset ?? current.filterShellPreset,
+          filterShellOpacity: preferences?.filterShellOpacity ?? current.filterShellOpacity,
+          filterShellRadius: preferences?.filterShellRadius ?? current.filterShellRadius,
+        } : {}),
       });
       // Fit the camera to the newly-loaded bounds immediately. URL-state
       // restore (decodeFromURL) may override this in a subsequent tick, but
