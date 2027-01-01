@@ -13,6 +13,7 @@ import {
 } from './store';
 import { createMockTrajectory } from '@atlas/core/test-utils';
 import { PAPER_PLATE_PRESET_ID } from './backgroundPresets';
+import { directSettings } from './settingsStorage';
 import { getStoreState } from './test-utils';
 
 const OFF = 'lupi:settings:off:v1';
@@ -90,6 +91,47 @@ describe('Store — settings persistence', () => {
       frame: 0, colorScheme: 'element', atomColorSource: 'element', showBonds: true,
       uniformAtomColor: '#ae46a9', playbackSpeed: 2, inkStyle: 'hatch', backgroundPreset: PAPER_PLATE_PRESET_ID,
     });
+  });
+
+  it.each(['sphere', 'cube', 'box'])('routes a remembered %s atmosphere to the full viewer', fss => {
+    remember({ fss });
+    expect(directSettings()).toBeNull();
+  });
+
+  it('keeps ordinary camera settings on the quick path and ignores opted-out atmospheres', () => {
+    const camera = { cp3: [0, 0, 6], fsp: 'prism', fso: 0.38 };
+    for (const fss of [undefined, 'off', 'invalid']) {
+      remember({ ...camera, fss });
+      expect(directSettings()).toMatchObject(camera);
+    }
+    remember({ fss: 'sphere' }, false);
+    expect(directSettings()).toEqual({});
+    remember({ fss: 'sphere' });
+    window.localStorage.setItem(OFF, '1');
+    expect(directSettings()).toEqual({});
+  });
+
+  it.each(['viewer first', 'file first'])('keeps the saved atmosphere through the opening look (%s)', order => {
+    vi.useFakeTimers();
+    const atmosphere = { fss: 'sphere', fsp: 'cryo', fso: 0.52, fsr: 1.4 };
+    remember(atmosphere);
+    if (order === 'viewer first') stopPersistence = initSettingsPersistence();
+    getStoreState().setFile(sampleFile());
+    if (order === 'file first') stopPersistence = initSettingsPersistence();
+
+    expect(getStoreState()).toMatchObject({
+      filterShellShape: 'sphere', filterShellPreset: 'cryo', filterShellOpacity: 0.52, filterShellRadius: 1.4,
+    });
+    getStoreState().setPlaybackSpeed(2);
+    vi.advanceTimersByTime(250);
+    expect(readStoredRecord()?.delta).toMatchObject(atmosphere);
+    getStoreState().decodeFromURL(btoa(JSON.stringify({ fss: 'box' })));
+    expect(getStoreState().filterShellShape).toBe('cube');
+    getStoreState().setFilterShellShape('off');
+    getStoreState().setFile(sampleFile());
+    vi.advanceTimersByTime(250);
+    expect(readStoredRecord()?.delta).not.toHaveProperty('fss');
+    expect(directSettings()).not.toBeNull();
   });
 
   it('respects a source that starts without guides and does not revive an old property', () => {

@@ -1,3 +1,5 @@
+import type { FilterShellShape } from './store';
+
 // Storage shape under `lupi:settings:v1` (the version lives in the key):
 //   { "persist": boolean, "delta": Record<string, unknown> }
 // `delta` uses the exact short-key vocabulary of the shareable-URL `?s=`
@@ -50,9 +52,15 @@ export function cameraPreferences(s: Record<string, unknown>) {
   };
 }
 
+export function sanitizeFilterShellShape(value: unknown): FilterShellShape {
+  if (value === 'sphere' || value === 'cube' || value === 'off') return value;
+  return value === 'box' ? 'cube' : 'off';
+}
+
 /** Changes to the bond recipe or rendering mode require the full viewer. */
 export function directSettings() {
   const settings = readSettingsStorage();
   const delta = settings?.persist ? settings.delta : {};
+  if (sanitizeFilterShellShape(delta.fss) !== 'off') return null;
   return delta.ink || delta.eco || delta.bt || delta.bc || delta.brp ? null : delta;
 }
